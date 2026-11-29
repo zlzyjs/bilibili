@@ -18,6 +18,7 @@ async function loadWatchPage() {
   let viewerName = signedIn ? currentAccount.name : '';
   let videoAuthor, collectionOwner;
   let reportedDanmaku = new Set(), reportFeedbackTimer;
+  const hiddenDanmaku = new Set();
   let justBlockedRow;
   const ownsDanmaku = row => viewerId != null && String(row.userId) === String(viewerId);
   const fixedDanmakuSeconds = 5;
@@ -106,13 +107,19 @@ async function loadWatchPage() {
     noticeTimer = setTimeout(() => { status.hidden = true; }, 2500);
   };
   let activeDanmaku = null, activeLine = null, actionTimer;
+  const shieldMenu = el('danmaku-shield-menu');
+  const shieldButton = el('danmaku-shield-single');
+  shieldMenu.hidden = true;
   function hideDanmakuActions() {
+    clearTimeout(actionTimer);
     el('danmaku-actions').hidden = true;
+    shieldMenu.hidden = true;
     if (activeLine) activeLine.style.animationPlayState = '';
     shell.classList.remove('inspecting-danmaku');
     activeDanmaku = null; activeLine = null;
   }
   function showDanmakuActions(d, line) {
+    if (!shieldMenu.hidden || hiddenDanmaku.has(String(d.id))) return;
     clearTimeout(actionTimer);
     if (activeLine && activeLine !== line) activeLine.style.animationPlayState = '';
     activeDanmaku = d; activeLine = line; line.style.animationPlayState = 'paused';
@@ -140,7 +147,39 @@ async function loadWatchPage() {
     const top = Math.max(8, Math.min(rect.bottom - frame.top + 10, frame.height - height - 8));
     toolbar.setAttribute('style', 'left:' + left + 'px;top:' + top + 'px');
   }
-  function delayHideActions() { clearTimeout(actionTimer); actionTimer = setTimeout(hideDanmakuActions, 220); }
+  function delayHideActions() {
+    if (!shieldMenu.hidden) return;
+    clearTimeout(actionTimer);
+    actionTimer = setTimeout(hideDanmakuActions, 220);
+  }
+  function openDanmakuShieldMenu(event, d, line) {
+    event.preventDefault();
+    hideDanmakuActions();
+    activeDanmaku = d;
+    activeLine = line;
+    line.style.animationPlayState = 'paused';
+    shell.classList.add('inspecting-danmaku');
+    el('danmaku-shield-text').textContent = d.content;
+    shieldMenu.hidden = false;
+    const frame = shell.getBoundingClientRect(), rect = line.getBoundingClientRect();
+    const keyboard = event.clientX === 0 && event.clientY === 0;
+    const left = Math.max(6, Math.min((keyboard ? rect.left : event.clientX) - frame.left + 4,
+      frame.width - shieldMenu.offsetWidth - 6));
+    const top = Math.max(6, Math.min((keyboard ? rect.bottom : event.clientY) - frame.top + 4,
+      frame.height - shieldMenu.offsetHeight - 6));
+    shieldMenu.style.left = left + 'px';
+    shieldMenu.style.top = top + 'px';
+    if (keyboard) shieldButton.focus({ preventScroll: true });
+  }
+  shieldButton.onclick = () => {
+    if (shieldMenu.hidden || !activeDanmaku) return;
+    hiddenDanmaku.add(String(activeDanmaku.id));
+    tracks.remove(activeLine);
+    hideDanmakuActions();
+  };
+  document.addEventListener('pointerdown', event => {
+    if (!shieldMenu.hidden && !shieldMenu.contains(event.target)) hideDanmakuActions();
+  });
   function clearOnscreenDanmaku() {
     hideDanmakuActions();
     tracks.clear();
@@ -217,20 +256,19 @@ async function loadWatchPage() {
     button.addEventListener('blur', hide);
   }
   function reportDanmaku(container, target, button) {
-    const uid = viewerId, reportedVideo = id;
+    const uid = viewerId, revision = videoRevision;
     const complete = (message, shield) => {
-      if (viewerId !== uid || reportedVideo !== id) return;
+      if (viewerId !== uid || revision !== videoRevision) return;
       reportedDanmaku.add(String(target.id));
       if (button) {
-        const feedback = el('danmaku-report-feedback');
         el('sender-tooltip').hidden = true;
         button.setAttribute('aria-label', '举报该弹幕的发送者');
-        showDanmakuTip(feedback, button, message);
-        clearTimeout(reportFeedbackTimer);
-        reportFeedbackTimer = setTimeout(() => { feedback.hidden = true; }, 2000);
-      } else {
-        notice(message);
       }
+      const feedback = el('danmaku-report-feedback');
+      feedback.textContent = message;
+      feedback.hidden = false;
+      clearTimeout(reportFeedbackTimer);
+      reportFeedbackTimer = setTimeout(() => { feedback.hidden = true; }, 2000);
       if (shield) watchSidebar.shieldDanmaku(target);
     };
     if (reportedDanmaku.has(String(target.id))) complete('已举报', false);
@@ -329,7 +367,7 @@ async function loadWatchPage() {
   function showTimedDanmaku() {
     if (!enabled || player.seeking) return;
     const time = player.currentTime;
-    if (activeDanmaku && modeOf(activeDanmaku) !== 'scroll' && time >= activeDanmaku.timestamp + fixedDanmakuSeconds) hideDanmakuActions();
+    if (shieldMenu.hidden && activeDanmaku && modeOf(activeDanmaku) !== 'scroll' && time >= activeDanmaku.timestamp + fixedDanmakuSeconds) hideDanmakuActions();
     tracks.expireFixed(time);
     if (activeLine) return;
     let placed = 0;
@@ -344,6 +382,7 @@ async function loadWatchPage() {
   }
   const modeOf = row => row.mode === 'top' || row.mode === 'bottom' ? row.mode : 'scroll';
   function displayDanmaku(d, mode) {
+    if (hiddenDanmaku.has(String(d.id))) return false;
     const line = node('span', 'flying-danmaku' + (ownsDanmaku(d) ? ' own-danmaku' : ''), d.content);
     line.dataset.userId = d.userId;
     line.dataset.danmakuId = d.id;
@@ -353,6 +392,7 @@ async function loadWatchPage() {
     line.tabIndex = 0; line.setAttribute('aria-label', d.content + '，查看弹幕操作');
     line.addEventListener('mouseenter', () => showDanmakuActions(d, line)); line.addEventListener('focus', () => showDanmakuActions(d, line));
     line.addEventListener('mouseleave', delayHideActions); line.addEventListener('blur', delayHideActions);
+    line.addEventListener('contextmenu', event => openDanmakuShieldMenu(event, d, line));
     line.addEventListener('animationend', () => { if (activeLine === line) hideDanmakuActions(); });
     return true;
   }
@@ -449,6 +489,11 @@ async function loadWatchPage() {
     } catch { notice('当前浏览器无法开启全屏'); }
   };
   document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !shieldMenu.hidden) {
+      event.preventDefault();
+      hideDanmakuActions();
+      return;
+    }
     if (event.key === 'Escape' && shell.classList.contains('web-full')) {
       shell.classList.remove('web-full');
       syncFullscreenLayout();
@@ -556,6 +601,23 @@ async function loadWatchPage() {
     }));
     if (!rows.length) el('danmaku-list').append(node('p', 'status', ownView ? '你还没有在此视频发送弹幕' : '暂无弹幕'));
   }
+  const descriptionText = el('video-description');
+  const descriptionToggle = el('video-description-toggle');
+  function setDescriptionExpanded(expanded) {
+    descriptionText.classList.toggle('is-collapsed', !expanded);
+    descriptionToggle.setAttribute('aria-expanded', String(expanded));
+    descriptionToggle.textContent = expanded ? '收起' : '展开更多';
+  }
+  function updateDescriptionToggle() {
+    if (!descriptionText.clientWidth) return;
+    const style = getComputedStyle(descriptionText);
+    const previewHeight = Math.round(parseFloat(style.lineHeight) * Number(style.getPropertyValue('--preview-lines')));
+    descriptionToggle.hidden = descriptionText.scrollHeight <= previewHeight;
+    if (descriptionToggle.hidden) setDescriptionExpanded(false);
+  }
+  descriptionToggle.onclick = () => setDescriptionExpanded(descriptionToggle.getAttribute('aria-expanded') !== 'true');
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(updateDescriptionToggle).observe(descriptionText);
+
   async function loadVideo() {
     const revision = ++videoRevision, videoId = id;
     const current = () => revision === videoRevision;
@@ -585,9 +647,14 @@ async function loadWatchPage() {
     if (mustWatch) accolades.push(accolade('/popular/must-watch', '入站必刷', 'popular-medal', 'must-watch'));
     if (bestSiteRank) accolades.push(accolade('/popular/rank', '全站排行榜最高第' + bestSiteRank + '名', 'popular-podium', 'rank'));
     el('video-meta').replaceChildren(...accolades, metaStat('play', video.plays), metaStat('danmaku', video.danmaku), node('time', '', video.publishedAt?.replace('T', ' ') || ''));
-    el('video-description').textContent = description || '-';
+    descriptionText.textContent = description || '-';
+    setDescriptionExpanded(false);
+    descriptionToggle.hidden = true;
+    updateDescriptionToggle();
     el('video-tags').replaceChildren(link('/channel/' + video.categoryId, video.category), ...tags.map(t => link('/search?tag=' + encodeURIComponent(t), t)));
     el('fullscreen-title').textContent = video.title; el('watch-author-name').textContent = video.author; el('watch-author-link').href = '/space/' + video.authorId;
+    el('watch-author-avatar-link').href = el('watch-author-link').href;
+    el('watch-avatar').alt = video.author + '的头像';
     el('watch-avatar').src = '/api/authors/' + video.authorId + '/avatar'; el('watch-avatar').onerror = e => { e.target.removeAttribute('src'); e.target.alt = 'UP'; };
     api('/authors/' + video.authorId).then(a => { if (!current()) return; el('watch-signature').textContent = a.signature || '这个人很神秘，什么都没有写'; }).catch(() => { if (current()) el('watch-signature').textContent = ''; });
     el('player-author-avatar').src = '/api/authors/' + video.authorId + '/avatar';
@@ -772,7 +839,7 @@ async function loadWatchPage() {
   }
   window.addEventListener('accountchange', refreshQueue);
   await refreshQueue();
-  setupWatchComments(id);
+  setupWatchComments(id, () => videoAuthor);
   restoreFloatingPlayer = setupWatchScroll(player, shell);
   async function loadRelated() {
     const revision = videoRevision;
@@ -833,7 +900,7 @@ async function loadWatchPage() {
     renderDanmaku(); updateHeatmap();
     for (const key of ['like','coin','favorite','share']) el(key + '-count').textContent = '—';
     // Invalidate old comment requests immediately, before fetching the new video.
-    setupWatchComments(id);
+    setupWatchComments(id, () => videoAuthor);
     const loaded = await loadVideo();
     if (revision !== videoRevision) return;
     const nextCollection = loaded ? await api('/videos/' + encodeURIComponent(id) + '/collection').catch(() => null) : null;
