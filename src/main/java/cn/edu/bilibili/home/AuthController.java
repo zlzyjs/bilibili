@@ -139,6 +139,7 @@ class AuthController {
     @PostMapping("/login")
     ResponseEntity<?> login(@RequestBody Credentials input, HttpServletRequest request) {
         if (!validCsrf(request)) return csrfError();
+        if (!validCaptcha(request, input.captcha())) return error(HttpStatus.BAD_REQUEST, "验证码错误或已过期，请刷新重试");
         if (!validPhone(input.phone()) || !validPassword(input.password())) {
             return error(HttpStatus.BAD_REQUEST, "请输入有效的 11 位手机号和密码");
         }
@@ -239,7 +240,7 @@ class AuthController {
     }
 
     record Registration(String phone, String name, String password, String confirmation, String captcha) {}
-    record Credentials(String phone, String password) {}
+    record Credentials(String phone, String password, String captcha) {}
     record Signature(String value) {}
     record Member(String uid, String name, String level) {}
     record MemberSummary(String uid, String name, String level, long experience, Long nextExp,

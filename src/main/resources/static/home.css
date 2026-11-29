@@ -336,6 +336,7 @@ body:not(.inner-page) .home-logo{display:none}
 .login-fields > * + *{border-top:1px solid var(--line)}
 .login-fields > label > span,.password-field > label{flex:none;font-size:15px}
 .login-fields input{width:100%;min-width:0;border:0;outline:0;background:none;font-size:15px;padding:14px 0}
+#login-dialog .login-fields input:focus-visible{outline:0;box-shadow:none}
 .password-field input::-ms-reveal{display:none}
 .login-fields input::placeholder{color:#b6b9bd}
 .login-fields > :focus-within::after{content:"";position:absolute;inset:0;border:1px solid #62ace2;border-radius:inherit;pointer-events:none}
@@ -511,7 +512,7 @@ body:not(.inner-page) .home-logo{display:none}
 }
 
 /* Keep registration errors inside the existing input area. Focus reveals the value for editing. */
-#register-form .registration-input{position:relative;flex:1;min-width:0}
-#register-form .registration-input-error{position:absolute;inset:0;display:flex;align-items:center;background:#fff;color:#b42318;font-size:12px;line-height:1.35;pointer-events:none;overflow-wrap:anywhere}
-#register-form .registration-input-error[hidden],#register-form .registration-input:focus-within .registration-input-error{display:none}
-#register-form input[aria-invalid="true"]::placeholder{color:#b42318}
+:is(#register-form,#login-form) .registration-input{position:relative;flex:1;min-width:0}
+:is(#register-form,#login-form) .registration-input-error{position:absolute;inset:0;display:flex;align-items:center;background:#fff;color:#b42318;font-size:12px;line-height:1.35;pointer-events:none;overflow-wrap:anywhere}
+:is(#register-form,#login-form) .registration-input-error[hidden],:is(#register-form,#login-form) .registration-input:focus-within .registration-input-error{display:none}
+:is(#register-form,#login-form) input[aria-invalid="true"]::placeholder{color:#b42318}

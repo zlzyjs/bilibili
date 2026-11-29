@@ -193,7 +193,8 @@ function showAuthView(view) {
   if (!loginDialog.open) loginDialog.showModal();
   const first = view === 'login' ? loginForm.elements.phone
     : view === 'register' ? registerForm.elements.phone : el('registered-uid');
-  if (view === 'register') refreshCaptcha();
+  loginFields.forEach(clearRegistrationError);
+  if (view === 'register' || view === 'login') refreshCaptcha(view === 'login' ? loginForm : registerForm);
   first.focus();
 }
 
@@ -272,14 +273,15 @@ passwordToggles.forEach((toggle) => {
 });
 
 const registrationFields = [...registerForm.querySelectorAll('input')];
-for (const input of registrationFields) {
+const loginFields = [...loginForm.querySelectorAll('input')];
+for (const input of [...registrationFields, ...loginFields]) {
   const wrapper = document.createElement('div');
   wrapper.className = 'registration-input';
   input.before(wrapper);
   wrapper.append(input);
   const error = document.createElement('span');
   error.className = 'registration-input-error';
-  error.id = 'register-error-' + input.name;
+  error.id = input.form.id + '-error-' + input.name;
   error.hidden = true;
   error.setAttribute('aria-live', 'polite');
   wrapper.append(error);
@@ -289,13 +291,13 @@ for (const input of registrationFields) {
 
 function clearRegistrationError(input) {
   input.removeAttribute('aria-invalid');
-  el('register-error-' + input.name).hidden = true;
-  el('register-error-' + input.name).textContent = '';
+  el(input.getAttribute('aria-errormessage')).hidden = true;
+  el(input.getAttribute('aria-errormessage')).textContent = '';
 }
 
 function showRegistrationError(input, message) {
   input.setAttribute('aria-invalid', 'true');
-  const error = el('register-error-' + input.name);
+  const error = el(input.getAttribute('aria-errormessage'));
   error.textContent = message;
   error.hidden = false;
 }
@@ -306,11 +308,27 @@ function resetRegistrationValidation() {
   el('register-message').textContent = '';
 }
 
-function refreshCaptcha() {
-  el('register-captcha').src = '/api/auth/captcha?t=' + Date.now();
-  registerForm.elements.captcha.value = '';
+function refreshCaptcha(form = registerForm) {
+  el(form === loginForm ? 'login-captcha' : 'register-captcha').src = '/api/auth/captcha?t=' + Date.now();
+  form.elements.captcha.value = '';
 }
-el('refresh-captcha').onclick = refreshCaptcha;
+el('refresh-captcha').onclick = () => refreshCaptcha(registerForm);
+el('refresh-login-captcha').onclick = () => refreshCaptcha(loginForm);
+loginForm.addEventListener('input', event => {
+  if (loginFields.includes(event.target)) clearRegistrationError(event.target);
+});
+
+function validateLogin() {
+  loginFields.forEach(clearRegistrationError);
+  let valid = true;
+  const check = (field, condition, message) => {
+    if (!condition) { showRegistrationError(loginForm.elements.namedItem(field), message); valid = false; }
+  };
+  check('phone', /^1[3-9][0-9]{9}$/.test(loginForm.elements.phone.value), '请输入有效的11位手机号');
+  check('password', Boolean(loginForm.elements.password.value), '请输入密码');
+  check('captcha', /^[0-9]{6}$/.test(loginForm.elements.captcha.value), '请输入6位动态验证码');
+  return valid;
+}
 
 function validateRegistration() {
   const name = registerForm.elements.namedItem('name');
@@ -361,6 +379,7 @@ async function submitAuth(event, action, messageId) {
   const form = event.currentTarget;
   const submit = form.querySelector('button[type="submit"]');
   if (submit.disabled) return;
+  if (action === 'login' && !validateLogin()) return;
   if (action === 'register') {
     registrationSubmitted = true;
     if (!validateRegistration()) return;
@@ -382,7 +401,7 @@ async function submitAuth(event, action, messageId) {
       if (studioLogin) location.replace(studioLogin);
     }
   } catch (error) {
-    if (action === 'register') refreshCaptcha();
+    refreshCaptcha(form);
     const message = error.status ? error.message : '连接失败，请稍后重试';
     if (action === 'register') {
       const field = /验证码/.test(message) ? 'captcha' : /手机号/.test(message) ? 'phone'
@@ -390,7 +409,12 @@ async function submitAuth(event, action, messageId) {
         : /密码/.test(message) ? 'password' : null;
       if (field) showRegistrationError(registerForm.elements.namedItem(field), message);
       else accountNotice(message);
-    } else el(messageId).textContent = message;
+    } else {
+      const field = /验证码/.test(message) ? 'captcha' : /手机号/.test(message) && !/或密码/.test(message) ? 'phone'
+        : /密码/.test(message) ? 'password' : null;
+      if (field) showRegistrationError(loginForm.elements.namedItem(field), message);
+      else accountNotice(message);
+    }
   } finally {
     submit.disabled = false;
   }
