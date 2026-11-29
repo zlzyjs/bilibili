@@ -188,11 +188,12 @@ function showAuthView(view) {
   loginForm.hidden = view !== 'login';
   registerForm.hidden = view !== 'register';
   registerResult.hidden = view !== 'result';
-  el('login-title').textContent = { login: 'UID 登录', register: '注册账号', result: '注册成功' }[view];
+  el('login-title').textContent = { login: '手机号登录', register: '注册账号', result: '注册成功' }[view];
   for (const id of ['login-message', 'copy-message']) el(id).textContent = '';
   if (!loginDialog.open) loginDialog.showModal();
-  const first = view === 'login' ? loginForm.elements.uid
-    : view === 'register' ? registerForm.elements.namedItem('name') : el('registered-uid');
+  const first = view === 'login' ? loginForm.elements.phone
+    : view === 'register' ? registerForm.elements.phone : el('registered-uid');
+  if (view === 'register') refreshCaptcha();
   first.focus();
 }
 
@@ -270,27 +271,66 @@ passwordToggles.forEach((toggle) => {
   });
 });
 
+const registrationFields = [...registerForm.querySelectorAll('input')];
+for (const input of registrationFields) {
+  const wrapper = document.createElement('div');
+  wrapper.className = 'registration-input';
+  input.before(wrapper);
+  wrapper.append(input);
+  const error = document.createElement('span');
+  error.className = 'registration-input-error';
+  error.id = 'register-error-' + input.name;
+  error.hidden = true;
+  error.setAttribute('aria-live', 'polite');
+  wrapper.append(error);
+  input.removeAttribute('aria-describedby');
+  input.setAttribute('aria-errormessage', error.id);
+}
+
+function clearRegistrationError(input) {
+  input.removeAttribute('aria-invalid');
+  el('register-error-' + input.name).hidden = true;
+  el('register-error-' + input.name).textContent = '';
+}
+
+function showRegistrationError(input, message) {
+  input.setAttribute('aria-invalid', 'true');
+  const error = el('register-error-' + input.name);
+  error.textContent = message;
+  error.hidden = false;
+}
+
 function resetRegistrationValidation() {
   registrationSubmitted = false;
-  registerForm.querySelectorAll('[aria-invalid]').forEach((input) => input.removeAttribute('aria-invalid'));
+  registrationFields.forEach(clearRegistrationError);
   el('register-message').textContent = '';
 }
 
+function refreshCaptcha() {
+  el('register-captcha').src = '/api/auth/captcha?t=' + Date.now();
+  registerForm.elements.captcha.value = '';
+}
+el('refresh-captcha').onclick = refreshCaptcha;
+
 function validateRegistration() {
   const name = registerForm.elements.namedItem('name');
+  const phone = registerForm.elements.phone;
+  const captcha = registerForm.elements.captcha;
   const password = el('register-password');
   const confirmation = el('register-confirmation');
   const messages = [];
-  for (const input of [name, password, confirmation]) input.removeAttribute('aria-invalid');
+  registrationFields.forEach(clearRegistrationError);
 
   function addError(input, message) {
-    input.setAttribute('aria-invalid', 'true');
+    showRegistrationError(input, message);
     messages.push(message);
   }
 
+  if ((registrationSubmitted || phone.value) && !/^1[3-9][0-9]{9}$/.test(phone.value)) addError(phone, '请输入有效的 11 位手机号');
+  if (registrationSubmitted && !/^[0-9]{6}$/.test(captcha.value)) addError(captcha, '请输入 6 位动态验证码');
   if (registrationSubmitted && name.validity.valueMissing) addError(name, '请输入昵称');
   if (registrationSubmitted || password.value) {
-    if ([...password.value].length < 8) addError(password, '密码至少需要 8 个字符');
+    if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])[\s\S]{8,}$/.test(password.value)) addError(password, '密码至少8位，须包含大小写字母和数字');
     else if (new TextEncoder().encode(password.value).length > 72) {
       addError(password, '密码不能超过 72 个 UTF-8 字节');
     }
@@ -301,18 +341,18 @@ function validateRegistration() {
   }
 
   const message = el('register-message');
-  const text = messages.join('。');
-  if (message.textContent !== text) message.textContent = text;
+  message.textContent = '';
   return messages.length === 0;
 }
 
 registerForm.addEventListener('focusout', (event) => {
   if (!registrationSubmitted && event.target.matches('.password-field input')
-      && !event.target.parentElement.contains(event.relatedTarget)) {
+      && !event.target.closest('.password-field').contains(event.relatedTarget)) {
     validateRegistration();
   }
 });
-registerForm.addEventListener('input', () => {
+registerForm.addEventListener('input', event => {
+  if (registrationFields.includes(event.target)) clearRegistrationError(event.target);
   if (registrationSubmitted) validateRegistration();
 });
 
@@ -326,7 +366,7 @@ async function submitAuth(event, action, messageId) {
     if (!validateRegistration()) return;
   }
   const data = Object.fromEntries(new FormData(form));
-  delete data.confirmation;
+
   submit.disabled = true;
   el(messageId).textContent = '';
   try {
@@ -334,7 +374,7 @@ async function submitAuth(event, action, messageId) {
     renderAccount(account);
     form.reset();
     if (action === 'register') {
-      el('registered-uid').value = account.uid;
+      el('registered-uid').value = data.phone;
       el('registered-space').href = el('nav-account-space').href;
       showAuthView('result');
     } else {
@@ -342,7 +382,15 @@ async function submitAuth(event, action, messageId) {
       if (studioLogin) location.replace(studioLogin);
     }
   } catch (error) {
-    el(messageId).textContent = error.status ? error.message : '连接失败，请稍后重试';
+    if (action === 'register') refreshCaptcha();
+    const message = error.status ? error.message : '连接失败，请稍后重试';
+    if (action === 'register') {
+      const field = /验证码/.test(message) ? 'captcha' : /手机号/.test(message) ? 'phone'
+        : /昵称/.test(message) ? 'name' : /两次|再次/.test(message) ? 'confirmation'
+        : /密码/.test(message) ? 'password' : null;
+      if (field) showRegistrationError(registerForm.elements.namedItem(field), message);
+      else accountNotice(message);
+    } else el(messageId).textContent = message;
   } finally {
     submit.disabled = false;
   }
@@ -354,10 +402,10 @@ el('copy-uid').onclick = async () => {
   const uid = el('registered-uid');
   try {
     await navigator.clipboard.writeText(uid.value);
-    el('copy-message').textContent = 'UID 已复制';
+    el('copy-message').textContent = '手机号已复制';
   } catch {
     uid.select();
-    el('copy-message').textContent = '已选中 UID，请手动复制';
+    el('copy-message').textContent = '已选中手机号，请手动复制';
   }
 };
 async function doLogout(button) {

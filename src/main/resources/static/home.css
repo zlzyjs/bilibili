@@ -509,3 +509,9 @@ body:not(.inner-page) .home-logo{display:none}
   body:not(.inner-page) .channels{min-height:130px}
   body:not(.inner-page) .categories a{font-size:15px}
 }
+
+/* Keep registration errors inside the existing input area. Focus reveals the value for editing. */
+#register-form .registration-input{position:relative;flex:1;min-width:0}
+#register-form .registration-input-error{position:absolute;inset:0;display:flex;align-items:center;background:#fff;color:#b42318;font-size:12px;line-height:1.35;pointer-events:none;overflow-wrap:anywhere}
+#register-form .registration-input-error[hidden],#register-form .registration-input:focus-within .registration-input-error{display:none}
+#register-form input[aria-invalid="true"]::placeholder{color:#b42318}

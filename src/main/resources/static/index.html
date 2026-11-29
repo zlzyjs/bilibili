@@ -392,7 +392,7 @@
     <h2 id="login-title">密码登录</h2>
     <form id="login-form" class="login-form" method="post">
       <div class="login-fields">
-        <label><span>UID</span><input name="uid" autocomplete="username" inputmode="numeric" placeholder="请输入注册时获得的 UID" required maxlength="20" pattern="[1-9][0-9]{0,19}" autofocus></label>
+        <label><span>手机号</span><input name="phone" type="tel" autocomplete="username" inputmode="numeric" placeholder="请输入 11 位手机号" required maxlength="11" pattern="1[3-9][0-9]{9}" autofocus></label>
         <div class="password-field">
           <label for="login-password">密码</label>
           <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" required maxlength="128">
@@ -404,10 +404,11 @@
     </form>
     <form id="register-form" class="login-form" method="post" novalidate hidden>
       <div class="login-fields">
+        <label><span>手机号</span><input name="phone" type="tel" autocomplete="tel" inputmode="numeric" placeholder="请输入 11 位手机号" required maxlength="11" pattern="1[3-9][0-9]{9}"></label>
         <label><span>昵称</span><input name="name" autocomplete="nickname" placeholder="请输入 1 至 16 个字符" required></label>
         <div class="password-field">
           <label for="register-password">密码</label>
-          <input id="register-password" name="password" type="password" autocomplete="new-password" placeholder="至少 8 个字符" aria-describedby="register-message" required>
+          <input id="register-password" name="password" type="password" autocomplete="new-password" placeholder="至少8位，含大小写字母和数字" aria-describedby="register-message" required>
           <button type="button" class="password-toggle" aria-controls="register-password" aria-label="显示密码" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-password-eye"/><path class="password-toggle-slash" d="M3 3l18 18"/></svg></button>
         </div>
         <div class="password-field">
@@ -415,14 +416,15 @@
           <input id="register-confirmation" name="confirmation" type="password" autocomplete="new-password" placeholder="请再次输入密码" aria-describedby="register-message" required>
           <button type="button" class="password-toggle" aria-controls="register-confirmation" aria-label="显示确认密码" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-password-eye"/><path class="password-toggle-slash" d="M3 3l18 18"/></svg></button>
         </div>
+        <label><span>验证码</span><input name="captcha" inputmode="numeric" autocomplete="off" placeholder="输入验证码" maxlength="6" required><button id="refresh-captcha" type="button" class="secondary" aria-label="刷新验证码"><img id="register-captcha" width="120" height="40" alt="验证码，点击刷新"></button></label>
       </div>
       <p id="register-message" class="login-message" role="status"></p>
       <div class="login-actions"><button type="button" id="back-to-login" class="secondary">返回登录</button><button type="submit" class="login-primary">注册</button></div>
     </form>
     <section id="register-result" class="login-form" hidden>
-      <label class="register-uid">下次登录请使用此 UID<input id="registered-uid" readonly></label>
+      <label class="register-uid">下次登录请使用此手机号<input id="registered-uid" readonly></label>
       <p id="copy-message" class="login-message" role="status"></p>
-      <div class="login-actions"><button id="copy-uid" type="button" class="secondary">复制 UID</button><a id="registered-space" class="login-primary" target="_self">进入我的空间</a></div>
+      <div class="login-actions"><button id="copy-uid" type="button" class="secondary">复制手机号</button><a id="registered-space" class="login-primary" target="_self">进入我的空间</a></div>
     </section>
     <img class="login-mascot mascot-left" src="/assets/login-22-open.png" alt="" aria-hidden="true">
     <img class="login-mascot mascot-right" src="/assets/login-33-open.png" alt="" aria-hidden="true">
