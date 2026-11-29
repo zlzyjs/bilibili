@@ -204,7 +204,7 @@ function setupCommentTools(form, input, updateSend, signal) {
   };
 }
 
-function setupCommentMentionCards({ onFollowChange, preferAbove = false, signal } = {}) {
+function setupCommentMentionCards({ onFollowChange, preferAbove = false, centerOnAnchor = false, signal } = {}) {
   const listen = (target, name, fn, options = {}) => target.addEventListener(name, fn, { ...options, signal });
   const card = node('aside', 'comment-mention-card');
   card.setAttribute('aria-label', '用户资料');
@@ -231,7 +231,8 @@ function setupCommentMentionCards({ onFollowChange, preferAbove = false, signal 
   function place(anchor) {
     const rect = anchor.getBoundingClientRect();
     const width = document.documentElement.clientWidth;
-    card.style.left = Math.max(8, Math.min(rect.left, width - card.offsetWidth - 8)) + 'px';
+    const left = centerOnAnchor ? rect.left + (rect.width - card.offsetWidth) / 2 : rect.left;
+    card.style.left = Math.max(8, Math.min(left, width - card.offsetWidth - 8)) + 'px';
     const height = card.offsetHeight;
     const below = rect.bottom + 6;
     const above = rect.top - height - 6;

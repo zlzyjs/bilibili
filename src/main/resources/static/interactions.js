@@ -415,6 +415,7 @@ function setupAuthorInteractions(id, root, renderFollowers, signal) {
   const refreshQuietly = () => refresh().catch(() => {});
   window.addEventListener('accountchange', refreshQuietly, { signal });
   refreshQuietly();
+  return apply;
 }
 
 function setupPeopleList(button, id, kind, title) {
@@ -710,7 +711,14 @@ function setupVideoInteractions(id, author, player, duration, onDanmaku, authorN
     return Math.max(0, Math.floor(2 - coinsGiven));
   };
   const showCoinLimit = () => accountNotice('对本稿件的投币枚数已用完', 'coin-limit', coin);
-  if (root) setupAuthorInteractions(author, root, followers => { el('watch-followers').textContent = shortCount(followers); }, signal);
+  if (root) {
+    const applyAuthorState = setupAuthorInteractions(author, root,
+      followers => { el('watch-followers').textContent = shortCount(followers); }, signal);
+    const authorCard = setupCommentMentionCards({
+      signal, centerOnAnchor: true, onFollowChange: (_uid, result) => applyAuthorState(result)
+    });
+    authorCard.bind(el('watch-author-avatar-link'), author);
+  }
   const renderLikeCount = count => { el('like-count').textContent = shortCount(count); };
   bindLike(like, 'video', id, renderLikeCount, false, enabled => showVideoLikeCelebration(like, enabled));
   let favoriteRevision = 0;

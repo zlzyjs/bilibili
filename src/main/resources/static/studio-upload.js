@@ -9,6 +9,10 @@ async function uploadVideo() {
   const categories = await api('/api/categories');
   const status = node('p', 'upload-status');
   status.setAttribute('role', 'status');
+  const completedActions = group('studio-tools',
+    link('/studio/videos?state=pending', '查看审核中的稿件', 'studio-btn'),
+    link('/studio/upload', '继续投稿', 'studio-btn'));
+  completedActions.hidden = true;
   const fileInput = node('input');
   fileInput.type = 'file';
   fileInput.accept = '.mp4,video/mp4';
@@ -196,7 +200,7 @@ async function uploadVideo() {
     group('upload-spec upload-spec-resolution', node('strong', '', '视频分辨率'), node('p', '', '推荐分辨率：1080P、4K，高分辨率更清晰流畅～')));
   const tab = group('upload-tabs', node('span', 'upload-active-tab', '视频投稿'));
   const footer = node('p', 'upload-agreement', '上传视频，即表示您已同意使用协议与社区公约，请勿上传色情、反动等违规视频。');
-  const result = panel(tab, guidance, drop, fileInput, form, status, footer, coverDialog);
+  const result = panel(tab, guidance, drop, fileInput, form, status, completedActions, footer, coverDialog);
   result.classList.add('studio-upload-page');
 
   let selected;
@@ -454,7 +458,7 @@ async function uploadVideo() {
     if ((!selected && !original) || busy) return;
     if (!addTag() || !tags.length) {
       tagError.textContent ||= '请至少添加一个标签';
-      tagInput.focus();
+      tagInput.focus({ preventScroll: true });
       return;
     }
     const cover = suppliedCover || autoCover;
@@ -480,7 +484,10 @@ async function uploadVideo() {
     try {
       const { token: csrf } = await api('/api/auth/csrf');
       await sendVideo(payload, csrf, progress, status);
-      if (result.isConnected) navigateStudio('/studio/videos?state=pending');
+      progress.value = 1;
+      submit.textContent = '已提交';
+      status.textContent = original ? '修改已提交审核。' : '投稿已提交审核。';
+      completedActions.hidden = false;
     } catch (error) {
       status.textContent = error.message;
       progress.hidden = true;

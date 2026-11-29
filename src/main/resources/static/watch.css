@@ -600,9 +600,13 @@ body:has(.watch-layout:not([hidden])) .layout { max-width: 2440px; width: 84%; m
 }
 .player-shell #dm-action-like { gap: 2px; }
 .player-shell #dm-action-like:hover { color: #fff; }
-#dm-action-like .dm-like-filled,
-#dm-action-like[aria-pressed="true"] .watch-icon:not(.dm-like-filled) { display: none; }
-#dm-action-like[aria-pressed="true"] .dm-like-filled { display: inline-block; fill: currentColor; }
+#dm-action-like .watch-icon { fill:none; }
+:is(.comment-like, #dm-action-like)[aria-pressed="true"] svg {
+  color:#00aeec;
+  fill:currentColor;
+  /* The cuff seam sits at x=8 in the 32-unit icon. */
+  mask-image:linear-gradient(to right, #000 24%, transparent 24% 28%, #000 28%);
+}
 .dm-like-count { align-self: flex-start; font-size: clamp(11px, 1.4cqw, 18px); line-height: 1; font-variant-numeric: tabular-nums; }
 .sender-tooltip { position: fixed; z-index: 1100; transform: translate(-50%, -100%); border-radius: 2px; padding: 8px 10px; background: #000; color: #fff; font-size: 13px; line-height: 1.4; pointer-events: none; white-space: nowrap; }
 .danmaku-panel { position: relative; }
@@ -628,7 +632,21 @@ body:has(.watch-layout:not([hidden])) .layout { max-width: 2440px; width: 84%; m
 .danmaku-row.blocked > .danmaku-date { text-align: center; }
 .danmaku-row.just-blocked:hover:not(:focus-within) > button { opacity: 0; pointer-events: none; }
 .danmaku-row.just-blocked:hover:not(:focus-within) > .danmaku-date { visibility: visible; }
-#danmaku-report-feedback { z-index: 1101; }
+.danmaku-shield-menu {
+  position:absolute; z-index:8; display:flex; align-items:center; justify-content:space-between;
+  gap:14px; box-sizing:border-box; width:min(265px, calc(100% - 12px));
+  border-radius:5px; background:#323234ed; padding:8px 14px;
+  color:#fff; font-size:12px; line-height:22px;
+}
+.danmaku-shield-menu span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.player-shell .danmaku-shield-menu button { flex:none; padding:0 5px; font:inherit; }
+.player-shell .danmaku-shield-menu button:is(:hover,:focus-visible) { color:#00aeec; }
+.danmaku-report-feedback {
+  position:absolute; z-index:8; left:clamp(8px, 1.2cqw, 12px);
+  bottom:clamp(36px, 7.4cqw, 62px);
+  border-radius:4px; background:#18181ae6; padding:9px 13px;
+  color:#fff; font-size:13px; line-height:17px; pointer-events:none;
+}
 @media(prefers-reduced-motion:reduce) { .control-row button:not(.danmaku-compose *):is(:hover, :focus-visible) > svg, .control-popover > button:not(.danmaku-compose *):hover > svg { animation: none; } }
 @container(max-width:600px) {
   .video-actions {
@@ -643,8 +661,11 @@ body:has(.watch-layout:not([hidden])) .layout { max-width: 2440px; width: 84%; m
 @media (min-width: 801px) {
   .watch-layout:not(.wide-mode) .watch-author { inset-block-start: -10px; margin-bottom: var(--watch-author-gap, 18px); }
 }
-.watch-author > a { grid-column:2; grid-row:1; min-width:0; }
-.watch-author img { left:0; top:12px; width:48px; height:48px; }
+#watch-author-avatar-link {
+  grid-column:1; grid-row:1 / span 3; align-self:start;
+  margin-top:12px; width:48px; height:48px; border-radius:50%;
+}
+#watch-avatar { position:static; display:block; }
 .watch-author strong { color:#fb7299; max-width:100%; font-size:14px; font-weight:400; }
 .watch-author .author-message { grid-column:3; grid-row:1; padding:0; justify-self:start; white-space:nowrap; font-size:12px; }
 .watch-author > p { grid-column:2/4; grid-row:2; margin:2px 0 6px; font-size:12px; line-height:16px; }
@@ -781,6 +802,21 @@ body:has(.watch-layout:not([hidden])) .layout { max-width: 2440px; width: 84%; m
 .video-accolade-must-watch { color:#ff7f24;background:#fff0e5; }
 .video-accolade-rank { color:#ff6699;background:#ffedf3; }
 .watch-main .video-tags a { padding:5px 10px;line-height:20px;border-radius:16px; }
+.watch-description { margin:20px 0; }
+.watch-description #video-description { margin:0; overflow-wrap:anywhere; --preview-lines:3; }
+#video-description.is-collapsed { max-height:calc(var(--preview-lines) * 1lh); overflow:hidden; }
+#video-description-toggle {
+  display:block;
+  margin-top:8px;
+  padding:0;
+  border:0;
+  background:transparent;
+  color:#61666d;
+  font-size:13px;
+  line-height:20px;
+  cursor:pointer;
+}
+#video-description-toggle:is(:hover, :focus-visible) { color:var(--blue); }
 
 /* The small-window close button must never appear in the regular player. */
 .player-shell:not(.scroll-mini) .mini-close { display:none; }

@@ -9,9 +9,8 @@ class Element extends EventTarget {
 }
 
 (async () => {
-  const elements = new Map(), calls = [], timers = new Set();
+  const elements = new Map(), calls = [], timers = new Set(), authorCards = [], authorStates = [];
   const el = id => {
-    if (id === 'video-page') return null;
     if (!elements.has(id)) elements.set(id, new Element());
     return elements.get(id);
   };
@@ -31,6 +30,8 @@ class Element extends EventTarget {
     memberAction:(button, callback) => { button.onclick = callback; },
     pressInteraction:(button, enabled) => button.setAttribute('aria-pressed', String(enabled)),
     bindLike(){}, likeBindings:new WeakMap(), setupDanmakuStyle:() => ({value:'#ffffff'}),
+    setupAuthorInteractions:(author) => result => authorStates.push({author,result}),
+    setupCommentMentionCards:options => ({ bind(anchor, author) { authorCards.push({anchor,author,...options}); } }),
     accountNotice(){}, performance:{now:() => 0},
     setInterval(fn){timers.add(fn);return fn;}, clearInterval(fn){timers.delete(fn);}
   };
@@ -39,6 +40,11 @@ class Element extends EventTarget {
   vm.runInContext(source.slice(source.indexOf('function setupVideoInteractions('), source.indexOf('\nfunction videoRow(')), context);
   const settle = () => new Promise(setImmediate);
   const disposeA = context.setupVideoInteractions('A', '1', player, 100, () => {});
+  assert.equal(authorCards[0].anchor, el('watch-author-avatar-link'));
+  assert.equal(authorCards[0].author, '1');
+  const followResult = { following:true, followers:12 };
+  authorCards[0].onFollowChange('1', followResult);
+  assert.deepEqual(authorStates, [{author:'1',result:followResult}]);
   await settle();
   player.paused = false;
   player.dispatchEvent(new Event('play'));
@@ -48,12 +54,15 @@ class Element extends EventTarget {
   assert.equal(timers.size, 1);
   player.currentTime = 20;
   disposeA();
+  assert.equal(authorCards[0].signal.aborted, true, 'switching videos disposes the previous profile card');
   assert.equal(timers.size, 0, 'leaving cancels the old video send countdown');
   await settle();
   assert.ok(calls.some(call => call.url === '/videos/A/progress' && call.body.value === 20));
   const oldProgressCount = calls.filter(call => call.url === '/videos/A/progress').length;
   player.currentTime = 0;
-  const disposeB = context.setupVideoInteractions('B', '1', player, 100, () => {});
+  const disposeB = context.setupVideoInteractions('B', '2', player, 100, () => {});
+  assert.equal(authorCards[1].author, '2');
+  assert.equal(authorCards[1].signal.aborted, false);
   await settle();
   player.currentTime = 35;
   player.dispatchEvent(new Event('play'));
