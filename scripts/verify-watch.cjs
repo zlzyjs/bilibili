@@ -27,16 +27,26 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   const elements = new Map(); const el = id => { if (!elements.has(id)) elements.set(id,new Element()); return elements.get(id); };
   const p = el('player'); Object.assign(p,{ currentTime:0, duration:100, load(){this.currentTime=0;}, readyState:4, paused:true, ended:false, seeking:false, pause(){this.paused=true;this.emit('pause');}, async play(){this.paused=false;this.emit('play');} });
   el('login-dialog').open = false;
-  let now = 0, tick, prompts = 0, copied = '', postDanmaku, resizeDanmaku;
+  let now = 0, tick, prompts = 0, copied = '', postDanmaku, resizeDanmaku, resizeDescription;
+  el('video-description').scrollHeight = playlist.descriptionHeight ?? 25;
   const presence = [], disposed = [], comments = [], fullReloads = [];
   const location = { search: playlist.search || '', pathname:'/video/10001', origin:'http://localhost', href:'http://localhost/video/10001' + (playlist.search || ''), assign(href){fullReloads.push(href);} };
   const pushState = (_,__,href) => { const url = new URL(href, location.origin); Object.assign(location, {search:url.search, pathname:url.pathname, href:url.href}); navigations.push(href); };
   const documentEvents={}, windowEvents={}, interactionCalls=[], navigations=[];
-  const context = { setupWatchComments(id){comments.push(id);},setupWatchScroll(){},setupRelatedExpansion(){},startViewerPresence(id){presence.push(id);return () => disposed.push(id);}, el, path:'/video/10001', duration:n=>`${Math.floor(n/60)}`.padStart(2,'0')+':'+`${n%60}`.padStart(2,'0'), shortCount:String,
+  const context = { startViewerPresence(id){presence.push(id);return () => disposed.push(id);}, el, path:'/video/10001', duration:n=>`${Math.floor(n/60)}`.padStart(2,'0')+':'+`${n%60}`.padStart(2,'0'), shortCount:String,
     AbortController, currentAccount:playlist.account,
     localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)}, performance:{now:()=>now},
     setInterval:fn=>(tick=fn,1),clearInterval(){},setTimeout(){return 1;},clearTimeout(){},
-    ResizeObserver:class { constructor(callback) { resizeDanmaku = callback; } observe() {} },
+    getComputedStyle:() => ({ lineHeight:'25.2px', getPropertyValue:() => '3' }),
+    ResizeObserver:class {
+      constructor(callback) { this.callback = callback; }
+      observe(target) {
+        if (target === el('danmaku-overlay')) resizeDanmaku = this.callback;
+        if (target === el('video-description')) resizeDescription = this.callback;
+      }
+      disconnect() {}
+    },
+    IntersectionObserver:class { observe() {} disconnect() {} },
     window:{addEventListener(event,fn){(windowEvents[event] ||= []).push(fn);}}, navigator:{clipboard:{writeText:async text=>{copied=text;}}}, document:{ documentElement:{clientWidth:1200}, body:new Element(), title:'', activeElement:{tagName:'BODY'}, addEventListener(event,fn){(documentEvents[event] ||= []).push(fn);},querySelector:()=>new Element() },
     openLogin:()=>{prompts++;el('login-dialog').open=true;},URLSearchParams,
     location, history:{pushState}, URL,
@@ -54,13 +64,18 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
       {id:'1',userId:'7',content:'A',timestamp:2,sentAt:'2026-11-12T12:00:00'}, {id:'2',userId:'7',content:'B',timestamp:3,sentAt:'2026-11-12T12:01:00'}, {id:'3',userId:'8',content:'C',timestamp:4,sentAt:'2026-11-12T12:02:00'}
     ]):url.startsWith('/authors/')?{followers:10}:url.startsWith('/videos?')?{items:playlist.related ?? []}: {video:{id:location.pathname.split('/')[2],title:'Video ' + location.pathname.split('/')[2],authorId:'1',streamUrl:'/test.mp4',plays:1,danmaku:3},tags:[],...accolades}
   };
-  vm.createContext(context);vm.runInContext(fs.readFileSync('src/main/resources/static/watch-sidebar.js','utf8'),context);vm.runInContext(fs.readFileSync('src/main/resources/static/watch-preferences.js','utf8'),context);vm.runInContext(fs.readFileSync('src/main/resources/static/watch.js','utf8'),context);await context.loadWatchPage();
+  vm.createContext(context);
+  for (const script of ['watch-sidebar.js', 'watch-preferences.js', 'watch-comments.js', 'watch.js']) {
+    vm.runInContext(fs.readFileSync('src/main/resources/static/' + script, 'utf8'), context, { filename: script });
+  }
+  context.setupWatchComments = id => comments.push(id);
+  await context.loadWatchPage();
   if (playlist.report) {
     const interactions = fs.readFileSync('src/main/resources/static/interactions.js', 'utf8');
     context.document.querySelector = () => el('danmaku-panel').children.find(child => child.open);
     vm.runInContext(interactions.slice(0, interactions.indexOf('\nsetupNav();')), context);
   }
-  return {el,p,location,presence,disposed,comments,fullReloads,storage,postDanmaku,resizeDanmaku,interactionCalls,navigations,keydown:event=>(documentEvents.keydown||[]).forEach(fn=>fn(event)),pageEvent:(name,event={})=>(windowEvents[name]||[]).forEach(fn=>fn(event)),copied:()=>copied,fullscreen:flag=>{context.document.fullscreenElement=flag?el('player-shell'):null;(documentEvents.fullscreenchange||[]).forEach(fn=>fn());}, advance(ms,move=true){now+=ms;if(move&&!p.paused)p.currentTime+=ms/1000;tick();},prompts:()=>prompts};
+  return {el,p,location,presence,disposed,comments,fullReloads,storage,postDanmaku,resizeDanmaku,resizeDescription,interactionCalls,navigations,keydown:event=>(documentEvents.keydown||[]).forEach(fn=>fn(event)),pageEvent:(name,event={})=>(windowEvents[name]||[]).forEach(fn=>fn(event)),copied:()=>copied,fullscreen:flag=>{context.document.fullscreenElement=flag?el('player-shell'):null;(documentEvents.fullscreenchange||[]).forEach(fn=>fn());}, advance(ms,move=true){now+=ms;if(move&&!p.paused)p.currentTime+=ms/1000;tick();},prompts:()=>prompts};
 }
 (async()=>{
   const mine = await setup();
@@ -353,6 +368,7 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   assert.equal(submissions()[0][2].reason, '10015');
   assert.equal(submissions()[0][2].description, '补充描述');
   assert.equal(reports.el('danmaku-report-feedback').textContent, '举报已受理');
+  assert.equal(reports.el('danmaku-report-feedback').hidden, false);
   assert.equal(list.children.length, 3);
   report.emit('mouseenter');
   assert.equal(reports.el('sender-tooltip').textContent, '举报该弹幕的发送者');
@@ -378,6 +394,27 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   hover.el('dm-action-like').onclick();assert.equal(hover.prompts(),1);hover.el('login-dialog').open=false;
   hover.el('dm-action-report').onclick();assert.equal(hover.prompts(),2);
   await hover.el('dm-action-copy').onclick();assert.equal(hover.copied(),'A');
+  const shield = await setup(new Map(), undefined, {}, {danmakuRows:[
+    {id:'51',userId:'7',content:'相同内容',timestamp:2},
+    {id:'52',userId:'7',content:'相同内容',timestamp:2},
+  ]});
+  shield.p.currentTime=2;
+  shield.p.emit('timeupdate');
+  const shieldOverlay = shield.el('danmaku-overlay');
+  const shieldMenu = shield.el('danmaku-shield-menu');
+  assert.deepEqual(shieldOverlay.children.map(row=>row.dataset.danmakuId), ['51','52']);
+  let nativeMenuPrevented = false;
+  shieldOverlay.children[0].emit('contextmenu', {clientX:140,clientY:150,preventDefault(){nativeMenuPrevented=true;}});
+  assert.equal(nativeMenuPrevented,true);
+  assert.equal(shieldMenu.hidden,false);
+  assert.equal(shield.el('danmaku-actions').hidden,true);
+  assert.equal(shield.el('danmaku-shield-text').textContent,'相同内容');
+  shield.el('danmaku-shield-single').onclick();
+  assert.equal(shieldMenu.hidden,true);
+  assert.deepEqual(shieldOverlay.children.map(row=>row.dataset.danmakuId), ['52']);
+  shield.p.emit('seeking');
+  shield.p.emit('seeked');
+  assert.deepEqual(shieldOverlay.children.map(row=>row.dataset.danmakuId), ['52']);
   const legacy = await setup(new Map([['bili-danmaku-settings', JSON.stringify({ font:'songti', bold:true, outline:'shadow' })]]));
   assert.equal(legacy.el('danmaku-overlay').dataset.font, 'songti');
   assert.equal(legacy.el('danmaku-overlay').dataset.bold, 'true');
@@ -445,7 +482,26 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
     space: {folders:[{id:'41',name:'Other folder'},{id:'42',name:'Selected folder'}]},
     videos: [{id:'10001',title:'First',duration:60,plays:3}, {id:'10003',title:'Second',duration:65,plays:10}]
   };
-  const standalone = await setup(new Map(), undefined, {}, {related:[{id:'10005'}]});
+  const standalone = await setup(new Map(), undefined, {}, {related:[{id:'10005'}], descriptionHeight:101});
+  assert.equal(standalone.el('related-videos').children.length, 1, 'recommendations render after player setup');
+  const description = standalone.el('video-description');
+  const descriptionToggle = standalone.el('video-description-toggle');
+  assert.equal(descriptionToggle.hidden, false);
+  assert.equal(descriptionToggle.textContent, '展开更多');
+  assert.equal(description.classList.contains('is-collapsed'), true);
+  descriptionToggle.onclick();
+  assert.equal(descriptionToggle.textContent, '收起');
+  assert.equal(descriptionToggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(description.classList.contains('is-collapsed'), false);
+  descriptionToggle.onclick();
+  assert.equal(description.classList.contains('is-collapsed'), true);
+  description.scrollHeight = 76;
+  standalone.resizeDescription();
+  assert.equal(descriptionToggle.hidden, true, 'exactly three lines fit');
+  description.scrollHeight = 101;
+  standalone.resizeDescription();
+  assert.equal(descriptionToggle.hidden, false, 'narrower layout can make the description overflow');
+  descriptionToggle.onclick();
   const autoplay = standalone.el('autoplay-next');
   autoplay.onchange({target:{checked:false}});
   standalone.p.emit('ended');
@@ -455,6 +511,7 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   await new Promise(setImmediate);
   assert.deepEqual(standalone.navigations, ['/video/10005']);
   assert.equal(standalone.el('video-title').textContent, 'Video 10005');
+  assert.equal(descriptionToggle.getAttribute('aria-expanded'), 'false', 'switching videos resets the description');
   const folderPlaylist = await setup(new Map(), {
     title:'Regular collection', items:[{id:'10001'},{id:'10002'}]
   }, {}, folderOptions);

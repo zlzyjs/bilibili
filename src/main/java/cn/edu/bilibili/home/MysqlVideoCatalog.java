@@ -131,7 +131,7 @@ class MysqlVideoCatalog {
         if (!tag.isEmpty()) count.param("tag", tag);
         long totalVideos = count.query(Long.class).single();
         long totalCollections = countCollections(keyword, tag);
-        String match = " FROM usertable u LEFT JOIN userleveltable l ON l.LevelID = u.LevelID WHERE LOCATE(:q, u.Name) > 0";
+        String match = " FROM usertable u LEFT JOIN userleveltable l ON l.LevelID = u.LevelID WHERE u.AccountStatus = 'active' AND LOCATE(:q, u.Name) > 0";
         String userKeyword = keyword.isEmpty() ? tag : keyword;
         long totalUsers = jdbc.sql("SELECT COUNT(*)" + match).param("q", userKeyword).query(Long.class).single();
         var users = jdbc.sql("""
@@ -164,7 +164,8 @@ class MysqlVideoCatalog {
                   (SELECT COUNT(*) FROM relationtable r WHERE r.TargetUID = u.UID AND r.RelationType = 0) AS Followers,
                   (SELECT COUNT(*) FROM videotable v WHERE v.UID = u.UID
                     AND v.VideoStatus = 'published' AND v.VisibleStatus = 'public') AS Videos
-                FROM usertable u JOIN userleveltable l ON l.LevelID = u.LevelID WHERE u.UID = CAST(:id AS UNSIGNED)
+                FROM usertable u JOIN userleveltable l ON l.LevelID = u.LevelID
+                WHERE u.UID = CAST(:id AS UNSIGNED) AND u.AccountStatus = 'active'
                 """).param("id", id).query((rs, row) -> new Author(rs.getString("UID"), rs.getString("Name"),
                         rs.getString("Signature"), rs.getString("HeadUrl"), rs.getString("Birthday"),
                         rs.getString("LevelName"), rs.getLong("Following"), rs.getLong("Followers"), rs.getLong("Videos"))).optional();
@@ -397,9 +398,17 @@ class MysqlVideoCatalog {
                 + visibleComment("c", "CommentID", 2)).param("id", videoId).param("viewer", viewer, java.sql.Types.VARCHAR).query(Long.class).single();
         var comments = jdbc.sql("""
                 SELECT c.CommentID, c.UID, u.Name, l.LevelName, %s AS Content, %s AS Tags, c.CommentTime,
+                  u.AccountStatus='banned' AS AuthorDeleted, c.UID=v.UID AS AuthorIsUploader,
+                  EXISTS (SELECT 1 FROM liketable k WHERE k.UID=v.UID AND k.LikeTargetType=2
+                    AND k.LikeTargetID=c.CommentID) AS UploaderLiked,
+                  EXISTS (SELECT 1 FROM relationtable f WHERE f.UID=CAST(:viewer AS UNSIGNED)
+                    AND f.TargetUID=c.UID AND f.RelationType=0) AS FollowingAuthor,
+                  EXISTS (SELECT 1 FROM relationtable f WHERE f.UID=c.UID
+                    AND f.TargetUID=CAST(:viewer AS UNSIGNED) AND f.RelationType=0) AS FollowedByAuthor,
                   (c.ImageUrl IS NOT NULL) AS HasImage,
                   (SELECT COUNT(*) FROM liketable k WHERE k.LikeTargetType=2 AND k.LikeTargetID=c.CommentID) AS Likes
                 FROM commenttable c JOIN usertable u ON u.UID=c.UID
+                JOIN videotable v ON v.VideoID=c.VideoID
                 LEFT JOIN userleveltable l ON l.LevelID=u.LevelID
                 WHERE c.VideoID=CAST(:id AS UNSIGNED) AND c.CommentStatus='active' AND %s
                 AND (:focus IS NULL OR c.CommentID=CAST(:focus AS UNSIGNED))
@@ -411,10 +420,14 @@ class MysqlVideoCatalog {
                 .param("size", member ? 20 : 2).param("offset", member ? (page - 1) * 20 : 0)
                 .query((rs, row) -> {
                     var replies = replies(rs.getString("CommentID"), focus == null ? 2 : Integer.MAX_VALUE, viewer, false);
-                    return new CommentPreview(rs.getString("CommentID"), rs.getString("UID"), rs.getString("Name"),
-                        rs.getString("LevelName"), rs.getString("Content"), rs.getObject("CommentTime", LocalDateTime.class),
+                    boolean deleted = rs.getBoolean("AuthorDeleted");
+                    return new CommentPreview(rs.getString("CommentID"), rs.getString("UID"),
+                        deleted ? "账号已注销" : rs.getString("Name"), deleted ? "Lv0" : rs.getString("LevelName"),
+                        rs.getString("Content"), rs.getObject("CommentTime", LocalDateTime.class),
                         rs.getLong("Likes"), rs.getBoolean("HasImage"), replies.isEmpty() ? 0 : replies.get(0).total(), replies,
-                        CommentContent.storedTags(rs.getString("Tags")));
+                        CommentContent.storedTags(rs.getString("Tags")), deleted, !deleted && rs.getBoolean("AuthorIsUploader"),
+                        rs.getBoolean("UploaderLiked"), !deleted && rs.getBoolean("FollowingAuthor"),
+                        !deleted && rs.getBoolean("FollowedByAuthor"));
                 }).list();
         return new CommentPage(total, comments);
     }
@@ -448,9 +461,13 @@ class MysqlVideoCatalog {
                   WHERE r.ReplyStatus='active' AND t.depth<30
                 )
                 SELECT t.ReplyID, t.UID, u.Name, l.LevelName, %s AS Content, %s AS Tags, t.ReplyTime,
-                  recipient.UID AS ReplyToUserID, recipient.Name AS ReplyToName,
+                  u.AccountStatus='banned' AS AuthorDeleted, t.UID=v.UID AS AuthorIsUploader,
+                  CASE WHEN recipient.AccountStatus='active' THEN recipient.UID END AS ReplyToUserID,
+                  CASE WHEN recipient.AccountStatus='banned' THEN '账号已注销' ELSE recipient.Name END AS ReplyToName,
                   (SELECT COUNT(*) FROM liketable k WHERE k.LikeTargetType=3 AND k.LikeTargetID=t.ReplyID) AS Likes,
                   COUNT(*) OVER() AS Total FROM thread t JOIN usertable u ON u.UID=t.UID
+                JOIN commenttable root ON root.CommentID=CAST(:id AS UNSIGNED)
+                JOIN videotable v ON v.VideoID=root.VideoID
                 LEFT JOIN userleveltable l ON l.LevelID=u.LevelID
                 LEFT JOIN replytable parent ON t.ReplyTargetType=0 AND parent.ReplyID=t.ReplyTargetID
                 LEFT JOIN usertable recipient ON recipient.UID=parent.UID
@@ -459,10 +476,15 @@ class MysqlVideoCatalog {
                 """.formatted(visibleComment("c", "CommentID", 2), CommentContent.text("t"), CommentContent.tags("t"),
                         visibleComment("t", "ReplyID", 3), recent ? "t.ReplyTime DESC, t.ReplyID DESC" : "t.ReplyTime, t.ReplyID"))
                 .param("id", commentId).param("viewer", viewer, java.sql.Types.VARCHAR).param("limit", limit)
-                .query((rs, row) -> new ReplyPreview(rs.getString("ReplyID"),
-                    rs.getString("UID"), rs.getString("Name"), rs.getString("LevelName"), rs.getString("Content"),
-                    rs.getObject("ReplyTime", LocalDateTime.class), rs.getLong("Likes"), rs.getLong("Total"),
-                    CommentContent.storedTags(rs.getString("Tags")), rs.getString("ReplyToUserID"), rs.getString("ReplyToName"))).list();
+                .query((rs, row) -> {
+                    boolean deleted = rs.getBoolean("AuthorDeleted");
+                    return new ReplyPreview(rs.getString("ReplyID"), rs.getString("UID"),
+                        deleted ? "账号已注销" : rs.getString("Name"), deleted ? "Lv0" : rs.getString("LevelName"),
+                        rs.getString("Content"), rs.getObject("ReplyTime", LocalDateTime.class),
+                        rs.getLong("Likes"), rs.getLong("Total"), CommentContent.storedTags(rs.getString("Tags")),
+                        rs.getString("ReplyToUserID"), rs.getString("ReplyToName"), deleted,
+                        !deleted && rs.getBoolean("AuthorIsUploader"));
+                }).list();
         if (!recent) return rows;
         var chronological = new java.util.ArrayList<>(rows);
         java.util.Collections.reverse(chronological);
@@ -472,10 +494,11 @@ class MysqlVideoCatalog {
     record CommentPage(long total, List<CommentPreview> items) {}
     record CommentPreview(String id, String userId, String author, String level, String content,
                           LocalDateTime sentAt, long likes, boolean hasImage, long replyCount, List<ReplyPreview> replies,
-                          List<CommentContent.Tag> tags) {}
+                          List<CommentContent.Tag> tags, boolean authorDeleted, boolean authorIsUploader,
+                          boolean uploaderLiked, boolean followingAuthor, boolean followedByAuthor) {}
     record ReplyPreview(String id, String userId, String author, String level, String content,
                         LocalDateTime sentAt, long likes, long total, List<CommentContent.Tag> tags,
-                        String replyToUserId, String replyToName) {}
+                        String replyToUserId, String replyToName, boolean authorDeleted, boolean authorIsUploader) {}
 
     Engagement engagement(String id) {
         return jdbc.sql("""

@@ -1,40 +1,53 @@
 ﻿const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 class E {
-  constructor(){this.children=[];this.hidden=false;this.attributes={};this.style={setProperty(){},removeProperty(){}};this.classList={add(){},remove(){},contains:()=>false};this.events={};}
+  constructor(){this.children=[];this.hidden=false;this.isConnected=true;this.attributes={};this.dataset={};this.style={setProperty(key,value){this[key]=value;},removeProperty(){}};const classes=new Set();this.classList={add(){},remove(){},contains:value=>classes.has(value),toggle(value,enabled){if(enabled) classes.add(value);else classes.delete(value);}};this.events={};}
   append(...items){this.children.push(...items);}prepend(...items){this.children.unshift(...items);}replaceChildren(...items){this.children=[...items];}setAttribute(k,v){this.attributes[k]=v;}
   removeAttribute(key){delete this[key];}
+  cloneNode(){return new E();}querySelector(){return new E();}querySelectorAll(){return [];}closest(){return this.parentDialog;}focus(){}contains(child){return this.children.includes(child);}
   addEventListener(e,f){this.events[e]=f;}getBoundingClientRect(){return {top:-300,bottom:-50,height:200,left:100};}scrollIntoView(){this.scrolled=true;}setPointerCapture(){}
 }
 (async()=>{
   const els=new Map(),el=id=>{if(!els.has(id))els.set(id,new E());return els.get(id);};let prompts=0,sort='',observer,resize;
-  const item={userId:'1',author:'A',level:'LV3',content:'Hello',sentAt:'2026-11-13T10:00:00',likes:2};
+  const item={userId:'1',author:'A',level:'Lv2',content:'Hello',sentAt:'2026-11-13T10:00:00',likes:2};
   let comments = [{...item,replyCount:8,replies:[item,item,item]},{...item,replyCount:2,replies:[item,item]},item];
   const accountEvents = {}, submissions = [], timers = new Map();
-  let nextTimer = 0;
-  const context={el,node:(t,c,text)=>Object.assign(new E(),{className:c,textContent:text}),link:(href,text,c)=>Object.assign(new E(),{href,textContent:text,className:c}),shortCount:String,card:()=>new E(),
-    openLogin:()=>prompts++,api:async url=>{sort=url;return {total:20,items:comments};},
-    interaction:async (...args)=>{submissions.push(args);},
+  let nextTimer = 0, pendingLoad, replyRows = [], modal;
+  const thread = (entry) => entry.children[1].children.find(child=>child.className === 'comment-replies');
+  const context={el,node:(t,c,text)=>Object.assign(new E(),{className:c,textContent:text}),link:(href,text,c)=>Object.assign(new E(),{href,textContent:text,className:c}),shortCount:String,card:()=>new E(),icon:()=>new E(),
+    AbortController,
+    setupCommentMentionCards:()=>({bind(){},hide(){},render(target,text){target.append(text);}}),
+    setupCommentTools:(_form,input,update)=>{input.oninput=update;return {tagsForTrimmedText:()=>[],close(){},reset:update};},
+    openLogin:()=>prompts++,api:async url=>{sort=url;if(pendingLoad) await pendingLoad;return {total:20,items:comments};},
+    interaction:async (...args)=>{if(args.length===1) return replyRows;submissions.push(args);},
+    interactionPanel:(title,build)=>{
+      const body = new E(), dialog = new E(), status = new E();
+      body.parentDialog = dialog;
+      modal = {title,body,closed:false};
+      build(body,status,()=>{modal.closed=true;dialog.events.close?.();});
+    },
     setTimeout:callback=>{timers.set(++nextTimer,callback);return nextTimer;},clearTimeout:id=>timers.delete(id),
     FormData:class { constructor(){this.values={};} append(key,value){this.values[key]=value;} },
     URL:{createObjectURL:()=> 'blob:preview',revokeObjectURL(){}},
-    document:{body:new E(),fullscreenElement:null,createElementNS:()=>new E(),querySelector:()=>new E(),addEventListener(){}},window:{innerWidth:1200,innerHeight:800,addEventListener(event,callback){accountEvents[event]=callback;}},
+    document:{body:new E(),fullscreenElement:null,createElementNS:()=>new E(),querySelector:()=>new E(),addEventListener(){}},window:{innerWidth:1200,innerHeight:800,addEventListener(event,callback){accountEvents[event]=callback;},removeEventListener(){}},
+    location:{search:''},URLSearchParams,
     ResizeObserver:class {constructor(fn){resize=fn;}observe(){}disconnect(){}},IntersectionObserver:class {constructor(fn){observer=fn;}observe(){}disconnect(){}}};
   vm.createContext(context);vm.runInContext(fs.readFileSync('src/main/resources/static/watch-comments.js','utf8'),context);
   await context.setupWatchComments('123');assert.equal(el('comment-list').children.length,2);assert.equal(el('comment-total').textContent,'20');
-  const body=el('comment-list').children[0].children[1],replies=body.children[3];assert.equal(replies.children.length,3,'two previews plus login-gated view link');
-  assert.deepEqual(el('comment-list').children[1].children[1].children[3].children.map(row=>row.className),['comment-reply','comment-reply']);
+  const first = el('comment-list').children[0];
+  const body=first.children[1],replies=thread(first);assert.equal(replies.children.length,3,'two previews plus login-gated view link');
+  assert.deepEqual(thread(el('comment-list').children[1]).children.map(row=>row.className),['comment-reply','comment-reply']);
   replies.children[2].onclick();assert.equal(prompts,1);body.children[2].children[1].onclick();assert.equal(prompts,2);
   const beforeSort=sort;el('comments-latest').onclick();assert.equal(prompts,3);assert.equal(sort,beforeSort,'guest click must not request latest comments');
   comments = [{...item,replyCount:1,replies:[item]},{...item,replyCount:0,replies:[]}];
   await context.setupWatchComments('123');
-  assert.deepEqual(el('comment-list').children[0].children[1].children[3].children.map(row=>row.className),['comment-reply']);
-  assert.equal(el('comment-list').children[1].children[1].children[3].children.length,0);
+  assert.deepEqual(thread(el('comment-list').children[0]).children.map(row=>row.className),['comment-reply']);
+  assert.equal(thread(el('comment-list').children[1]).children.length,0);
   context.currentAccount = {uid:'123'};
   accountEvents.accountchange();
   assert.equal(el('comment-current-avatar').src, '/api/authors/123/avatar');
   assert.equal(el('comment-entry-form').hidden, false);
   const commentText = el('comment-text'), publish = el('comment-send');
-  const form = el('comment-entry-form'), notice = el('comment-empty-notice');
+  const form = el('comment-entry-form'), notice = el('comment-notice');
   const submit = () => form.onsubmit({preventDefault(){}});
   assert.equal(publish.disabled, false);
   commentText.value = '';
@@ -53,13 +66,26 @@ class E {
   commentText.value = 'Comment';
   commentText.oninput();
   assert.equal(form.attributes['data-has-content'], 'true');
+  let finishLoad;
+  pendingLoad = new Promise(resolve => { finishLoad = resolve; });
+  const previousRows = el('comment-list').children;
+  const previousText = el('comment-list').textContent;
   const posting = submit();
   assert.equal(publish.disabled, true);
+  await new Promise(setImmediate);
+  assert.match(sort, /sort=latest/);
+  assert.equal(notice.textContent, '发送成功', 'the successful write is acknowledged before the list finishes refreshing');
+  assert.equal(el('comment-list').children, previousRows);
+  assert.equal(el('comment-list').textContent, previousText, 'publishing does not clear the comment list while loading');
+  finishLoad();
   await posting;
+  pendingLoad = undefined;
   assert.equal(submissions[0][0], '/videos/123/comments');
   assert.equal(submissions[0][2].value, 'Comment');
   assert.equal(publish.disabled, false);
   assert.equal(form.attributes['data-has-content'], 'false');
+  [...timers.values()].at(-1)();
+  assert.equal(notice.textContent, '', 'the success notice dismisses itself');
   const image = {size:123, type:'image/png'};
   const imageFile = el('comment-image-file');
   imageFile.files = [image];
@@ -81,30 +107,59 @@ class E {
   assert.equal(submissions[1][2].values.image, image);
   assert.equal(submissions[1][2].values.value, 'Photo comment');
   assert.equal(el('comment-image-preview').hidden, true);
+  assert.equal(notice.textContent, '发送成功');
   assert.equal(el('comment-list').children[0].children[1].children[2].src, '/api/interactions/comments/5/image');
   context.memberAction = (control, callback) => { control.onclick = callback; };
-  const ownReply = {...item, id:'11', userId:'123'};
-  const ownComment = {...item, id:'10', userId:'123', replyCount:1, replies:[ownReply]};
-  const otherComment = {...item, id:'12', replyCount:0, replies:[]};
-  comments = [ownComment, otherComment];
-  await context.setupWatchComments('123');
+  let toggleLike;
+  context.bindLike = (button,kind,id,render,load,onToggle) => { if (id === '12') toggleLike = onToggle; };
+  const ownReply = {...item, id:'11', userId:'123', authorIsUploader:true, followingAuthor:true};
+  const ownComment = {...item, id:'10', userId:'123', authorIsUploader:true, replyCount:1, replies:[ownReply]};
+  const otherComment = {...item, id:'12', replyCount:0, uploaderLiked:true, followingAuthor:true, followedByAuthor:true, replies:[]};
+  const deletedComment = {...item, id:'13', author:'账号已注销', level:'Lv0', authorDeleted:true, replyCount:0, replies:[]};
+  comments = [ownComment, otherComment, deletedComment];
+  await context.setupWatchComments('123', () => '123');
   const commentRows = el('comment-list');
-  const getOptions = (entry) => entry.children[1].children[2].children.at(-1);
-  assert.equal(getOptions(commentRows.children[1]).className, 'comment-options');
-  const removeReply = getOptions(commentRows.children[0].children[1].children[3].children[0]);
-  assert.equal(removeReply.className, 'comment-delete');
-  context.window.confirm = () => false;
+  const getOptions = (entry) => entry.children[1].children[2].children.at(-1).children[1].children;
+  assert.deepEqual(getOptions(commentRows.children[1]).map(option=>option.textContent), ['加入黑名单', '举报']);
+  const renderedReply = thread(commentRows.children[0]).children[0];
+  const replyLike = renderedReply.children[1].children[2].children[1];
+  assert.equal(replyLike.children.length, 2, 'the same icon is used in both like states');
+  assert.match(replyLike.children[0].children[0].attributes.href, /#like-outline$/);
+  assert.equal(renderedReply.children[1].children[0].children[2].textContent,'UP');
+  assert.equal(renderedReply.children[1].children.some(child=>child.className === 'comment-labels'),false);
+  const labels = commentRows.children[1].children[1].children.find(child=>child.className === 'comment-labels');
+  assert.deepEqual(labels.children.map(label=>label.textContent), ['UP主觉得很赞', '相互关注']);
+  toggleLike(false);
+  assert.equal(labels.children[0].hidden,true);
+  toggleLike(true);
+  assert.equal(labels.children[0].hidden,false);
+  const deleted = commentRows.children[2];
+  assert.equal(deleted.children[0].href,undefined);
+  assert.equal(deleted.children[0].children[0].src,'/assets/guest-avatar.gif');
+  assert.equal(deleted.children[1].children[0].children[1].alt,'LV0');
+  assert.deepEqual(getOptions(deleted).map(option=>option.textContent), ['举报']);
+  const removeReply = getOptions(renderedReply)[0];
+  assert.equal(removeReply.textContent, '删除');
+  context.window.confirm = () => assert.fail('deleting a comment or reply should not prompt for confirmation');
+  const unaffectedComment = commentRows.children[1];
   await removeReply.onclick();
-  assert.equal(submissions.length, 2, 'cancelling does not send a removal request');
-  context.window.confirm = () => true;
-  comments = [{...ownComment, replyCount:0, replies:[]}, otherComment];
+  assert.equal(modal.title,'删除评论');
+  const replyDeletionMessage = modal.body.children[0].children[0].textContent;
+  assert.equal(submissions.length,2,'opening the confirmation does not delete');
+  modal.body.children[0].children[1].children[0].onclick();
+  assert.equal(modal.closed,true);
   await removeReply.onclick();
+  await modal.body.children[0].onsubmit({preventDefault(){}});
   assert.deepEqual(submissions[2], ['/replies/11', 'DELETE']);
-  assert.equal(commentRows.children[0].children[1].children[3].children.length, 0);
-  const removeComment = getOptions(commentRows.children[0]);
-  assert.equal(removeComment.className, 'comment-delete');
+  assert.equal(thread(commentRows.children[0]).children.length, 0);
+  assert.equal(commentRows.children[1], unaffectedComment, 'deleting a reply updates only its thread');
+  const removeComment = getOptions(commentRows.children[0])[0];
+  assert.equal(removeComment.textContent, '删除');
   comments = [otherComment];
   await removeComment.onclick();
+  assert.equal(modal.title,'删除评论');
+  assert.equal(modal.body.children[0].children[0].textContent,replyDeletionMessage);
+  await modal.body.children[0].onsubmit({preventDefault(){}});
   assert.deepEqual(submissions[3], ['/comments/10', 'DELETE']);
   assert.equal(commentRows.children.length, 1);
   context.currentAccount = null;
@@ -114,6 +169,35 @@ class E {
   context.setupRelatedExpansion(Array.from({length:40},(_,i)=>({id:i})));assert.equal(el('related-videos').children.length,20);assert.equal(el('related-extra').children.length,20);
   el('related-expand').onclick();assert.equal(el('related-extra').hidden,false);el('related-collapse').onclick();assert.equal(el('related-extra').hidden,true);
   const shell=new E();shell.offsetWidth=360;shell.offsetHeight=203;context.setupWatchScroll(new E(),shell);
+  const slot = el('comment-compose-slot'), composer = el('comment-compose');
+  let slotBottom = 150, commentsBottom = 1000;
+  slot.getBoundingClientRect = () => ({bottom:slotBottom,left:114,width:818});
+  el('video-comments').getBoundingClientRect = () => ({bottom:commentsBottom});
+  composer.offsetHeight = 50;
+  context.setupWatchCommentDock({getBoundingClientRect:() => ({bottom:64})});
+  assert.equal(slot.classList.contains('is-docked'),false);
+  slotBottom = 63;
+  accountEvents.scroll();
+  assert.equal(slot.classList.contains('is-docked'),false,'guests do not get a fixed composer');
+  context.currentAccount = {uid:'123'};
+  accountEvents.accountchange();
+  assert.equal(slot.classList.contains('is-docked'),true);
+  context.currentAccount = null;
+  accountEvents.accountchange();
+  assert.equal(slot.classList.contains('is-docked'),false,'signing out immediately hides the fixed composer');
+  context.currentAccount = {uid:'123'};
+  accountEvents.accountchange();
+  assert.equal(slot.style['--comment-compose-height'],'50px');
+  assert.equal(slot.style['--comment-compose-width'],'818px');
+  commentsBottom = 64;
+  accountEvents.scroll();
+  assert.equal(slot.classList.contains('is-docked'),false);
+  commentsBottom = 1000;
+  accountEvents.scroll();
+  assert.equal(slot.classList.contains('is-docked'),true);
+  slotBottom = 150;
+  accountEvents.scroll();
+  assert.equal(slot.classList.contains('is-docked'),false);
   assert.equal(el('watch-mini-toggle').hidden,true,'button stays hidden before first automatic mini player');
   observer([{isIntersecting:true,boundingClientRect:{top:100}}]);assert.equal(el('watch-mini-toggle').hidden,true,'visible main player must not reveal side button');
   observer([{isIntersecting:false,boundingClientRect:{top:-300}}]);assert.ok(context.document.body.children.includes(shell),'same player becomes floating');
