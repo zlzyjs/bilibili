@@ -3,38 +3,22 @@ function setupPersonalSpace() {
   const content = el('space-content');
   const status = el('personal-space-status');
   const tabs = el('space-tabs');
-  const tabIndicator = node('span', 'search-tab-indicator');
-  tabIndicator.setAttribute('aria-hidden', 'true');
-  tabIndicator.hidden = true;
-  const tabLinks = new Map();
+  const { indicator: tabIndicator, align: alignIndicator } = spaceTabIndicator(tabs);
+  let tabLinks;
   const peopleActions = new Map();
   let peopleCards;
   let accountRevision = 0;
   let revision = 0;
   let space;
 
-  function isPlainLinkClick(event) {
-    return !event.defaultPrevented && event.button === 0
-      && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
-  }
-
   function navigate(href) {
     const target = new URL(href, location.href);
     if (target.href !== location.href) {
       history.pushState(null, '', target.href);
       const coverBottom = profile.querySelector('.space-cover').getBoundingClientRect().bottom;
-      if (coverBottom < 0) window.scrollBy(0, coverBottom);
+      if (coverBottom < 0 && !(space?.favoriteView && target.searchParams.get('tab') === 'favorites')) window.scrollBy(0, coverBottom);
     }
     return render();
-  }
-
-  function alignIndicator() {
-    const active = tabs.querySelector('a.active');
-    if (active && !profile.hidden) {
-      tabIndicator.style.transform = 'translateX(' + active.offsetLeft + 'px)';
-      tabIndicator.style.width = active.offsetWidth + 'px';
-      tabIndicator.hidden = false;
-    } else tabIndicator.hidden = true;
   }
 
   function showStatus(message, action, label) {
@@ -67,40 +51,10 @@ function setupPersonalSpace() {
     return result;
   }
 
-  function privateLabel() {
-    const label = node('span', 'personal-private');
-    label.append(icon('space-private'), '仅自己可见');
-    return label;
-  }
-
   function videoCard(video) {
     const result = card(video);
     result.querySelector('.card-byline').textContent = video.publishedAt?.slice(0, 10) || '';
     return result;
-  }
-
-  function favoriteCover(coverId) {
-    const stack = node('div', 'personal-favorite-stack');
-    const cover = node('div', 'personal-favorite-cover');
-    const fallback = icon('tv');
-    cover.append(fallback);
-    if (coverId) {
-      const image = node('img');
-      image.alt = '';
-      image.loading = 'lazy';
-      image.addEventListener('error', () => image.remove(), { once: true });
-      image.src = '/api/videos/' + encodeURIComponent(coverId) + '/cover';
-      cover.append(image);
-    }
-    stack.append(cover);
-    return stack;
-  }
-
-  function favoriteDate(value) {
-    if (!value) return '';
-    const [year, month, day] = value.slice(0, 10).split('-').map(Number);
-    const prefix = year === new Date().getFullYear() ? '' : year + '年';
-    return prefix + month + '月' + day + '日';
   }
 
   function featuredPicker(videos, current, currentNote, save) {
@@ -288,13 +242,15 @@ function setupPersonalSpace() {
     showStatus('正在加载我的空间…');
     const uid = encodeURIComponent(account.uid);
     try {
-      const author = await api('/authors/' + uid);
+      const [author, collections] = await Promise.all([
+        api('/authors/' + uid), api('/authors/' + uid + '/collections'),
+      ]);
       if (request !== accountRevision) return;
 
       const preferencesKey = 'personal-space:' + account.uid;
       let preferences = {};
       try { preferences = JSON.parse(localStorage.getItem(preferencesKey)) || {}; } catch {}
-      space = { account, author, uid, preferencesKey, preferences };
+      space = { account, author, preferencesKey, preferences, collections };
 
       document.body.classList.add('author-page');
       document.title = author.name + '的个人空间 - dilidili';
@@ -311,21 +267,17 @@ function setupPersonalSpace() {
       el('author-followers').textContent = shortCount(author.followers);
       profile.querySelectorAll('.personal-stat').forEach(entry => entry.remove());
       for (const kind of ['following', 'followers']) {
-        const stat = el('author-' + kind).parentElement;
-        stat.removeAttribute('aria-haspopup');
+        let stat = el('author-' + kind).parentElement;
+        if (stat.tagName !== 'BUTTON') {
+          const control = node('button');
+          control.type = 'button';
+          control.append(...stat.childNodes);
+          stat.replaceWith(control);
+          stat = control;
+        }
         stat.onclick = () => navigate('/me?tab=' + kind);
       }
-      tabLinks.clear();
-      for (const [key, label, symbol] of [
-        ['home', '主页', 'space-house'], ['uploads', '投稿 ' + author.videos, 'space-upload'],
-        ['lists', '合集和系列', 'space-layers'], ['favorites', '收藏', 'space-favorite'],
-      ]) {
-        const entry = link('/me', null);
-        entry.prepend(icon(symbol));
-        entry.append(node('span', '', label));
-        entry.dataset.tab = key;
-        tabLinks.set(key, entry);
-      }
+      tabLinks = spaceTabLinks(changes => '/me' + (changes.tab ? '?tab=' + changes.tab : ''), author.videos, collections.length, true);
       tabIndicator.hidden = true;
       tabs.replaceChildren(...tabLinks.values(), tabIndicator);
       status.hidden = true;
@@ -342,11 +294,7 @@ function setupPersonalSpace() {
     peopleCards?.hide();
     peopleActions.clear();
     const currentSpace = space;
-    const previousSubscriptions = content.querySelector('.personal-favorite-subscriptions');
-    if (previousSubscriptions?.closest('details').open) {
-      currentSpace.subscriptionScrollTop = previousSubscriptions.scrollTop;
-    }
-    const { account, author, uid, preferencesKey } = currentSpace;
+    const { account, author, preferencesKey, collections } = currentSpace;
     const preferences = currentSpace.preferences;
     const params = new URLSearchParams(location.search);
     const keyword = (params.get('keyword') || '').trim();
@@ -480,12 +428,7 @@ function setupPersonalSpace() {
       showSidebar();
       currentSpace.initialized = true;
     }
-    for (const [key, entry] of tabLinks) {
-      entry.href = url(key === 'home' ? {} : { tab: key });
-      entry.classList.toggle('active', key === activeTab);
-      if (key === activeTab) entry.setAttribute('aria-current', 'page');
-      else entry.removeAttribute('aria-current');
-    }
+    setSpaceTab(tabLinks, activeTab);
     alignIndicator();
 
     const form = el('space-search');
@@ -494,6 +437,8 @@ function setupPersonalSpace() {
       event.preventDefault();
       navigate(url({ tab: 'uploads', keyword: form.elements.keyword.value.trim() }));
     };
+    if (mode === 'favorites' && currentSpace.favoriteView) return currentSpace.favoriteView(params);
+    currentSpace.favoriteView = null;
     const counts = profile.querySelector('.space-counts');
     content.setAttribute('aria-busy', 'true');
     content.replaceChildren(node('p', 'space-empty', '正在加载…'));
@@ -504,8 +449,6 @@ function setupPersonalSpace() {
     const loadVideos = (order, videoPage) => videos({
       sort: order, q: mode === 'uploads' ? keyword : '', page: videoPage, size: mode === 'home' ? 5 : 20,
     });
-    const folderId = params.get('folder');
-    const subscriptionId = params.get('subscription');
     const favoritesUrl = (selection = {}) => url({ tab: 'favorites', ...selection });
     const peopleQuery = mode === 'following' ? (params.get('q') || '').trim().slice(0, 80) : '';
     try {
@@ -518,10 +461,10 @@ function setupPersonalSpace() {
       }
       const [summary, collectionContent, result, subscriptions, featured, people, recentVideos] = await Promise.all([
         currentSpace.summary,
-        collectionView ? api('/authors/' + uid + '/collections').then(collections => spaceCollectionContent({
+        (mode === 'home' || collectionView) ? spaceCollectionContent({
           view: mode, params, page, url, collections, navigate,
           videos: options => videos({ size: 20, ...options }),
-        })) : null,
+        }) : null,
         ['home', 'uploads'].includes(mode) ? loadVideos(sort, mode === 'uploads' ? page : 0) : null,
         mode === 'favorites' ? interaction('/me/subscriptions') : null,
         mode === 'home' && /^\d+$/.test(preferences.featured || '')
@@ -531,23 +474,16 @@ function setupPersonalSpace() {
       ]);
       if (request !== revision) return;
       tabLinks.get('favorites').lastElementChild.textContent = '收藏 ' + summary.folders.length;
-      if (!counts.querySelector('.personal-stat')) {
-        for (const [label, count] of [['获赞数', summary.stats.likes], ['播放数', summary.stats.plays]]) {
-          const item = node('span', 'personal-stat', label);
-          item.append(node('strong', '', shortCount(count)));
-          counts.append(item);
-        }
-      }
+      if (!counts.querySelector('.personal-stat')) appendSpaceStats(counts, summary.stats);
       alignIndicator();
       content.replaceChildren();
 
       function showFeatured() {
         const panel = node('section', 'personal-featured space-section');
         if (featured?.authorId === account.uid) {
-          const section = block('代表作', [button('更换代表作', chooseFeatured)]);
-          section.append(grid([featured], videoCard, ''));
-          if (preferences.featuredNote) section.append(node('p', 'personal-featured-note', preferences.featuredNote));
-          panel.append(section);
+          panel.setAttribute('aria-label', '代表作');
+          const change = button('更换代表作', chooseFeatured, 'personal-featured-edit');
+          panel.append(spaceFeaturedVideo(featured, preferences.featuredNote), change);
         } else {
           const prompt = node('div', 'personal-featured-prompt');
           const image = node('img');
@@ -583,7 +519,7 @@ function setupPersonalSpace() {
         for (const [key, label] of [['latest', '最新发布'], ['popular', '最多播放'], ['favorites', '最多收藏']]) {
           const option = link(url({ ...query, sort: key }), label);
           option.addEventListener('click', event => {
-            if (!isPlainLinkClick(event)) return;
+            if (!isSpaceLinkClick(event)) return;
             event.preventDefault();
             updateSort(key);
           });
@@ -591,7 +527,7 @@ function setupPersonalSpace() {
           filters.append(option);
         }
         const tools = node('div', 'space-video-actions');
-        const more = mode === 'home' ? link(url({ tab: 'uploads', sort }), '查看更多 ›', 'secondary') : null;
+        const more = mode === 'home' ? spaceMoreLink(url({ tab: 'uploads', sort })) : null;
         if (more) tools.append(more);
         const title = mode === 'uploads' ? (keyword ? '搜索结果' : '我的视频') : '视频 · ' + author.videos;
         const list = block(title, [filters, tools]);
@@ -654,294 +590,142 @@ function setupPersonalSpace() {
       function showFolderPreview() {
         const section = block('收藏夹', [
           node('span', 'personal-favorite-total', '·  ' + summary.folders.length),
-          privateLabel(),
-          link(favoritesUrl(), '查看更多 ›', 'secondary'),
+          spaceMoreLink(favoritesUrl()),
         ]);
         section.classList.add('personal-favorite-preview');
-        section.append(grid(summary.folders.slice(0, 5), folder => {
-          const entry = link(favoritesUrl({ folder: folder.id }), null, 'personal-favorite-tile');
-          const stack = favoriteCover(folder.coverVideoId);
-          const overlay = node('span', 'personal-favorite-count', folder.count + '个视频');
-          if (folder.privateFolder) overlay.prepend(icon('space-lock'));
-          stack.firstElementChild.append(overlay);
-          entry.append(stack, node('h3', '', folder.name),
-            node('p', '', folder.privateFolder ? '私有' : '公开'));
-          return entry;
-        }, '暂无收藏夹'));
+        section.append(grid(summary.folders.slice(0, 5),
+          folder => spaceFavoriteTile(folder, favoritesUrl({ folder: folder.id })), '暂无收藏夹'));
         content.append(section);
       }
 
       function showRecentVideos(title, entries, emptyMessage) {
-        const section = block(title, [privateLabel()]);
+        const section = block(title);
         section.classList.add('personal-recent-videos');
         section.append(grid(entries || [], video => card({ ...video, publishedAt: null }),
           entries ? emptyMessage : '暂时无法加载视频'));
         content.append(section);
       }
 
-      async function showFavorites() {
-        const folders = summary.folders;
-        const selectedSubscription = subscriptions.find(item => item.id === subscriptionId);
-        const selectedFolder = selectedSubscription ? null : folders.find(item => item.id === folderId) || folders[0];
-        const selected = selectedSubscription || selectedFolder || subscriptions[0];
-        const isSubscription = Boolean(selected && !selectedFolder);
-        const layout = node('div', 'personal-favorite-layout');
-        const navigation = node('nav', 'personal-favorite-nav');
-        navigation.setAttribute('aria-label', '收藏列表');
-        const detail = node('section', 'personal-favorite-detail');
-        layout.append(navigation, detail);
-        content.append(layout);
+      function folderEditor(folder) {
+        interactionPanel(folder ? '收藏夹信息' : '新建收藏夹', (body, feedback, close) => {
+          const dialog = body.closest('dialog');
+          dialog.classList.add('personal-folder-dialog');
+          const closeButton = dialog.querySelector('.interaction-close');
+          closeButton.textContent = '×';
+          closeButton.setAttribute('aria-label', '关闭');
+          const form = node('form', 'personal-folder-form');
+          const name = node('input');
+          name.required = true;
+          name.placeholder = '快来给你的收藏夹命名吧';
+          name.value = folder?.name || '';
+          name.readOnly = folder?.name === '默认收藏夹';
+          const description = node('textarea');
+          description.placeholder = '可以简单描述下你的收藏夹';
+          description.rows = 4;
+          description.value = folder?.description || '';
+          const visibility = node('label', 'personal-folder-visibility');
+          const publiclyVisible = node('input', 'personal-folder-switch');
+          publiclyVisible.type = 'checkbox';
+          publiclyVisible.checked = !folder?.privateFolder;
+          publiclyVisible.setAttribute('role', 'switch');
+          visibility.append(node('span', '', '公开'), publiclyVisible);
+          const cancel = button('取消', close, 'secondary');
+          const save = node('button', 'personal-primary', folder ? '保存' : '创建');
+          save.type = 'submit';
+          save.disabled = !name.value.trim();
+          let saving = false;
 
-        function folderEditor() {
-          interactionPanel('新建收藏夹', (body, feedback, close) => {
-            const dialog = body.closest('dialog');
-            dialog.classList.add('personal-folder-dialog');
-            const closeButton = dialog.querySelector('.interaction-close');
-            closeButton.textContent = '×';
-            closeButton.setAttribute('aria-label', '关闭');
-            const form = node('form', 'personal-folder-form');
-            const name = node('input');
-            name.required = true;
-            name.placeholder = '快来给你的收藏夹命名吧';
-            const description = node('textarea');
-            description.placeholder = '可以简单描述下你的收藏夹';
-            description.rows = 4;
-            const visibility = node('label', 'personal-folder-visibility');
-            const publiclyVisible = node('input', 'personal-folder-switch');
-            publiclyVisible.type = 'checkbox';
-            publiclyVisible.checked = true;
-            publiclyVisible.setAttribute('role', 'switch');
-            visibility.append(node('span', '', '公开'), publiclyVisible);
-            const cancel = button('取消', close, 'secondary');
-            const create = node('button', 'personal-primary', '创建');
-            create.type = 'submit';
-            create.disabled = true;
-            let saving = false;
-
-            function textField(title, field, max) {
-              const label = node('label', 'personal-folder-field');
-              const heading = node('span', '', title);
-              if (field.required) {
-                const required = node('span', 'personal-folder-required', ' *');
-                required.setAttribute('aria-hidden', 'true');
-                heading.append(required);
-              }
-              const control = node('span', 'personal-folder-control');
-              const count = node('span', 'personal-folder-count', '0 / ' + max);
-              count.setAttribute('aria-hidden', 'true');
-              control.append(field, count);
-              label.append(heading, control);
-              function measure() {
-                const characters = Array.from(field.value);
-                if (characters.length > max) field.value = characters.slice(0, max).join('');
-                count.textContent = Math.min(characters.length, max) + ' / ' + max;
-                create.disabled = saving || !name.value.trim();
-              }
-              field.addEventListener('input', event => { if (!event.isComposing) measure(); });
-              field.addEventListener('compositionend', measure);
-              return label;
+          function textField(title, field, max) {
+            const label = node('label', 'personal-folder-field');
+            const heading = node('span', '', title);
+            if (field.required) {
+              const required = node('span', 'personal-folder-required', ' *');
+              required.setAttribute('aria-hidden', 'true');
+              heading.append(required);
             }
-
-            const actions = node('div', 'personal-folder-actions');
-            actions.append(cancel, create);
-            form.append(textField('名称', name, 20), visibility, textField('简介', description, 200), feedback, actions);
-            body.append(form);
-            dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
-            form.addEventListener('submit', async event => {
-              event.preventDefault();
-              if (saving || !name.value.trim()) return;
-              saving = closeButton.disabled = cancel.disabled = create.disabled = true;
-              feedback.textContent = '';
-              try {
-                const created = await interaction('/me/folders', 'POST', {
-                  name: name.value.trim(), publiclyVisible: publiclyVisible.checked, description: description.value.trim(),
-                });
-                close();
-                if (space === currentSpace) await navigate(favoritesUrl({ folder: created.id }));
-              } catch (error) {
-                feedback.textContent = error.message;
-              } finally {
-                saving = closeButton.disabled = cancel.disabled = false;
-                create.disabled = !name.value.trim();
-              }
-            });
-            name.focus();
-          });
-        }
-
-        const collapsedGroups = currentSpace.collapsedFavoriteGroups ||= new Set();
-        for (const { title, items, key, symbol } of [
-          { title: '我创建的收藏夹', items: folders, key: 'folder', symbol: 'space-folder' },
-          { title: '我订阅的合集', items: subscriptions, key: 'subscription', symbol: 'space-layers' },
-        ]) {
-          const group = node('details', 'personal-favorite-group');
-          const subscriptionsList = key === 'subscription' ? node('div', 'personal-favorite-subscriptions') : null;
-          const entries = subscriptionsList || group;
-          let activeEntry;
-          if (items.includes(selected)) collapsedGroups.delete(key);
-          group.open = !collapsedGroups.has(key);
-          group.addEventListener('toggle', () => {
-            if (!group.isConnected) return;
-            if (group.open) {
-              collapsedGroups.delete(key);
-              restoreSubscriptions();
-            } else collapsedGroups.add(key);
-          });
-          group.append(node('summary', '', title));
-          if (subscriptionsList) {
-            subscriptionsList.setAttribute('role', 'region');
-            subscriptionsList.setAttribute('aria-label', title);
-            if (items.length) subscriptionsList.tabIndex = 0;
-            subscriptionsList.addEventListener('scroll', () => {
-              if (group.isConnected && group.open) currentSpace.subscriptionScrollTop = subscriptionsList.scrollTop;
-            });
-            group.append(subscriptionsList);
-          }
-          if (key === 'folder') {
-            const add = button('', folderEditor, 'personal-favorite-entry personal-favorite-add');
-            add.append(icon('space-folder-add'), node('span', '', '新建收藏夹'));
-            group.append(add);
-          }
-          for (const item of items) {
-            const entry = link(favoritesUrl({ [key]: item.id }), null, 'personal-favorite-entry');
-            if (item === selected) {
-              entry.setAttribute('aria-current', 'page');
-              activeEntry = entry;
+            const control = node('span', 'personal-folder-control');
+            const count = node('span', 'personal-folder-count', Array.from(field.value).length + ' / ' + max);
+            count.setAttribute('aria-hidden', 'true');
+            control.append(field, count);
+            label.append(heading, control);
+            function measure() {
+              const characters = Array.from(field.value);
+              if (characters.length > max) field.value = characters.slice(0, max).join('');
+              count.textContent = Math.min(characters.length, max) + ' / ' + max;
+              save.disabled = saving || !name.value.trim();
             }
-            const label = node('span', '', item.name);
-            label.title = item.name;
-            entry.append(icon(item.privateFolder ? 'space-folder-lock' : symbol), label,
-              node('small', '', String(item.count)));
-            entries.append(entry);
+            field.addEventListener('input', event => { if (!event.isComposing) measure(); });
+            field.addEventListener('compositionend', measure);
+            return label;
           }
-          if (subscriptionsList && !items.length) entries.append(node('p', 'space-empty', '暂无订阅的合集'));
-          navigation.append(group);
-          restoreSubscriptions();
 
-          function restoreSubscriptions() {
-            if (!subscriptionsList || !group.open) return;
-            subscriptionsList.scrollTop = currentSpace.subscriptionScrollTop || 0;
-            if (!activeEntry) return;
-            const viewport = subscriptionsList.getBoundingClientRect();
-            const row = activeEntry.getBoundingClientRect();
-            subscriptionsList.scrollTop += Math.min(0, row.top - viewport.top)
-              || Math.max(0, row.bottom - viewport.bottom);
-          }
-        }
-
-        if (!selected) {
-          detail.append(node('p', 'space-empty', '暂无收藏夹或订阅的合集'));
-          return;
-        }
-        const header = node('div', 'personal-favorite-header');
-        const info = node('div', 'personal-favorite-info');
-        const meta = node('div', 'personal-favorite-meta');
-        if (isSubscription) meta.append(
-          link('/space/' + encodeURIComponent(selected.authorId), '合集 · UP主 ' + selected.author + ' ›', 'personal-favorite-owner'));
-        meta.append(node('p', '', (selected.privateFolder ? '私密' : '公开') + '　视频数 ' + selected.count
-          + (isSubscription ? '　播放量 ' + shortCount(selected.plays) : '')));
-        if (!isSubscription && selected.description) {
-          meta.append(node('p', 'personal-favorite-description', selected.description));
-        }
-        const actions = node('div', 'personal-favorite-actions');
-        info.append(node('h2', '', selected.name), meta, actions);
-        header.append(favoriteCover(selected.coverVideoId), info);
-        const results = node('div', 'personal-favorite-results');
-        results.setAttribute('aria-live', 'polite');
-        const pager = node('nav', 'pagination');
-        pager.setAttribute('aria-label', '收藏视频分页');
-        const loading = node('p', 'space-empty', '正在加载视频…');
-        results.append(loading);
-        detail.append(header, results, pager);
-        const pageSize = 30;
-        const playlist = isSubscription ? 'collection' : 'folder-' + selected.id;
-        const playUrl = id => '/video/' + encodeURIComponent(id) + '?playlist=' + playlist;
-        if (selected.coverVideoId) {
-          const playAll = link(playUrl(selected.coverVideoId), null, 'personal-primary');
-          playAll.append(icon('space-play-all'), '播放全部');
-          actions.append(playAll);
-        }
-
-        function showResults(items, hasMore, nextPage) {
-          results.replaceChildren(grid(items, video => {
-            if (isSubscription) {
-              const entry = videoCard(video);
-              entry.querySelector('.card-byline').textContent = favoriteDate(video.publishedAt);
-              return entry;
-            }
-            const entry = card({
-              ...video, publishedAt: null, coverUrl: '/api/videos/' + encodeURIComponent(video.id) + '/cover',
-            });
-            if (video.collectedAt) {
-              entry.querySelector('.card-byline').append(' · 收藏于' + favoriteDate(video.collectedAt));
-            }
-            return entry;
-          }, selected.count ? '没有找到相关视频' : '暂无视频'));
-          pager.replaceChildren();
-          if (nextPage || hasMore) {
-            if (nextPage) pager.append(link(pageUrl(nextPage - 1), '上一页', 'secondary'));
-            pager.append(node('span', '', '第 ' + (nextPage + 1) + ' 页'));
-            if (hasMore) pager.append(link(pageUrl(nextPage + 1), '下一页', 'secondary'));
-          }
-        }
-
-        const currentQuery = isSubscription ? '' : keyword;
-        const currentSort = ['popular', 'latest'].includes(params.get('sort')) ? params.get('sort') : 'recent';
-        const selection = isSubscription ? { subscription: selected.id } : { folder: selected.id, sort: currentSort };
-        const pageUrl = nextPage => favoritesUrl({
-          ...selection, ...(currentQuery ? { keyword: currentQuery } : {}), ...(nextPage ? { page: nextPage } : {}),
-        });
-
-        if (!isSubscription) {
-          const toolbar = node('div', 'personal-favorite-toolbar');
-          const filters = node('div', 'personal-favorite-filters');
-          for (const [value, label] of [['recent', '最近收藏'], ['popular', '最多播放'], ['latest', '最近投稿']]) {
-            const filter = link(favoritesUrl({ ...selection, sort: value, ...(currentQuery ? { keyword: currentQuery } : {}) }), label);
-            if (value === currentSort) filter.setAttribute('aria-current', 'true');
-            filters.append(filter);
-          }
-          const search = node('form', 'personal-favorite-search');
-          search.setAttribute('role', 'search');
-          const input = node('input');
-          input.type = 'search';
-          input.placeholder = '搜索当前收藏夹';
-          input.setAttribute('aria-label', input.placeholder);
-          input.value = currentQuery;
-          input.maxLength = 80;
-          const submit = node('button');
-          submit.setAttribute('aria-label', '搜索');
-          submit.append(icon('search'));
-          search.append(input, submit);
-          search.onsubmit = event => {
+          const actions = node('div', 'personal-folder-actions');
+          actions.append(cancel, save);
+          form.append(textField('名称', name, 20), visibility, textField('简介', description, 200), feedback, actions);
+          body.append(form);
+          dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
+          form.addEventListener('submit', async event => {
             event.preventDefault();
-            const query = input.value.trim();
-            navigate(favoritesUrl({ ...selection, ...(query ? { keyword: query } : {}) }));
-          };
-          toolbar.append(filters, search);
-          header.after(toolbar);
-        }
+            if (saving || !name.value.trim() || space !== currentSpace) return;
+            saving = closeButton.disabled = cancel.disabled = save.disabled = true;
+            feedback.textContent = '';
+            try {
+              const saved = await interaction(folder ? '/me/folders/' + encodeURIComponent(folder.id) : '/me/folders', folder ? 'PUT' : 'POST', {
+                name: name.value.trim(), publiclyVisible: publiclyVisible.checked, description: description.value.trim(),
+              });
+              close();
+              await refreshFolders(folder ? null : { folder: saved.id });
+            } catch (error) {
+              feedback.textContent = error.message;
+            } finally {
+              saving = closeButton.disabled = cancel.disabled = false;
+              save.disabled = !name.value.trim();
+            }
+          });
+          (name.readOnly ? publiclyVisible : name).focus();
+        });
+      }
 
-        try {
-          if (isSubscription) {
-            const videos = selected.coverVideoId
-              ? (await api('/videos/' + encodeURIComponent(selected.coverVideoId) + '/collection')).items
-              : [];
-            if (request !== revision) return;
-            showResults(videos.slice(page * pageSize, (page + 1) * pageSize),
-              videos.length > (page + 1) * pageSize, page);
-          } else {
-            const saved = await interaction('/me/folders/' + selected.id + '/videos');
-            if (request !== revision) return;
-            const needle = currentQuery.toLowerCase();
-            const matching = saved.filter(video => video.title.toLowerCase().includes(needle));
-            if (currentSort === 'popular') matching.sort((a, b) => b.plays - a.plays);
-            if (currentSort === 'latest') matching.sort((a, b) => (b.publishedAt || '').localeCompare(a.publishedAt || ''));
-            showResults(matching.slice(page * pageSize, (page + 1) * pageSize),
-              matching.length > (page + 1) * pageSize, page);
-          }
-        } catch {
-          results.replaceChildren(node('p', 'space-empty', '视频加载失败'), button('重新加载', render));
-        }
+      function deleteFolder(folder) {
+        interactionPanel('确认提示', (body, feedback, close) => {
+          const dialog = body.closest('dialog');
+          dialog.classList.add('personal-folder-dialog', 'personal-folder-delete-dialog');
+          const closeButton = dialog.querySelector('.interaction-close');
+          closeButton.textContent = '×';
+          closeButton.setAttribute('aria-label', '关闭');
+          const message = node('p', 'personal-folder-delete-message', '确定删除这个收藏夹吗？');
+          message.id = 'personal-folder-delete-message';
+          dialog.setAttribute('aria-describedby', message.id);
+          const cancel = button('取消', close);
+          const confirm = button('确定', async () => {
+            if (confirm.disabled || space !== currentSpace) return;
+            confirm.disabled = cancel.disabled = closeButton.disabled = true;
+            feedback.textContent = '';
+            try {
+              await interaction('/me/folders/' + encodeURIComponent(folder.id), 'DELETE');
+              close();
+              const selected = new URLSearchParams(location.search).get('folder');
+              await refreshFolders(selected === folder.id ? {} : null);
+            } catch (error) {
+              feedback.textContent = error.message;
+            } finally {
+              confirm.disabled = cancel.disabled = closeButton.disabled = false;
+            }
+          }, 'personal-primary');
+          const actions = node('div', 'personal-folder-actions');
+          actions.append(cancel, confirm);
+          body.append(message, feedback, actions);
+          dialog.addEventListener('cancel', event => { if (confirm.disabled) event.preventDefault(); });
+          cancel.focus();
+        });
+      }
+
+      function refreshFolders(selection) {
+        if (space !== currentSpace) return;
+        currentSpace.favoriteView = null;
+        currentSpace.summary = null;
+        if (new URLSearchParams(location.search).get('tab') !== 'favorites') return;
+        return selection ? navigate(favoritesUrl(selection)) : render();
       }
 
       function showPeople() {
@@ -1074,7 +858,8 @@ function setupPersonalSpace() {
 
       if (mode === 'home') {
         showFeatured();
-        showVideos();
+        if (result.items.length) showVideos();
+        content.append(...collectionContent);
         showFolderPreview();
         showRecentVideos('最近投币的视频', recentVideos?.coined, '暂无投币的视频');
         showRecentVideos('最近点赞的视频', recentVideos?.liked, '暂无点赞的视频');
@@ -1083,7 +868,16 @@ function setupPersonalSpace() {
       } else if (collectionView) {
         content.append(...collectionContent);
       } else if (mode === 'favorites') {
-        await showFavorites();
+        currentSpace.favoriteView = createSpaceFavorites(content, {
+          folders: summary.folders, subscriptions, url: favoritesUrl, navigate, folderEditor, deleteFolder,
+          syncOwnFolders: fresh => {
+            if (space !== currentSpace) return;
+            currentSpace.summary = Promise.resolve(fresh);
+            tabLinks.get('favorites').lastElementChild.textContent = '收藏 ' + fresh.folders.length;
+            alignIndicator();
+          },
+        });
+        await currentSpace.favoriteView(params);
       } else if (relationView) {
         showPeople();
       }
@@ -1099,14 +893,13 @@ function setupPersonalSpace() {
 
   profile.addEventListener('click', (event) => {
     const entry = event.target.closest('a[href]');
-    if (!entry || !isPlainLinkClick(event)) return;
+    if (!entry || !isSpaceLinkClick(event)) return;
     const target = new URL(entry.href);
     if (target.origin !== location.origin || target.pathname !== '/me') return;
     event.preventDefault();
     navigate(target.href);
   });
   window.addEventListener('popstate', render);
-  window.addEventListener('resize', alignIndicator);
   window.addEventListener('accountchange', event => load(event.detail));
   window.addEventListener('accountloaderror', () => {
     if (!space) showStatus('账号加载失败，请重试', refreshAccount, '重新加载');

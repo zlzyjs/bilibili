@@ -418,17 +418,6 @@ function setupAuthorInteractions(id, root, renderFollowers, signal) {
   return apply;
 }
 
-function setupPeopleList(button, id, kind, title) {
-  memberAction(button, () => interactionPanel(title, async body => {
-    const people = await interaction('/authors/' + id + '/relations/' + kind);
-    appendInteractionList(body, people, person => {
-      const row = node('li');
-      row.append(link('/space/' + person.id, person.name));
-      return row;
-    });
-  }));
-}
-
 function videoCoinInteraction(id, uid, remaining, applyCoins, applyLike, showCoinLimit) {
   const resource = '/videos/' + encodeURIComponent(id);
   interactionPanel('为视频投币', (body, status, close) => {
