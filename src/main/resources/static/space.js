@@ -1,3 +1,8 @@
+function setSpaceAuthorLevel(level) {
+  const badge = commentLevelBadge(level);
+  el('author-level').replaceChildren(...(badge ? [badge] : []));
+}
+
 function spaceFeaturedVideo(video, note = '') {
   const result = card(video);
   result.classList.add('space-featured-video');
@@ -107,26 +112,97 @@ function spaceFavoriteTile(folder, href) {
   return entry;
 }
 
-function spaceViewTools(view, params, page, url) {
-  const layoutToggle = (compact) => {
-    const enabled = params.get('layout') === compact;
-    const a = link(url({ ...Object.fromEntries(params), layout: enabled ? '' : compact }), null, 'space-layout-toggle');
-    a.setAttribute('aria-label', compact === 'cards' ? enabled ? '按合集分组展开' : '显示合集封面卡片' : enabled ? '切换网格显示' : '切换列表显示');
+const spaceVideosPerPage = 36;
+
+function spaceEmptyState(message, { illustrated = false, action } = {}) {
+  const result = node('div', illustrated ? 'space-empty-state space-creation-empty' : 'space-empty-state');
+  const picture = node('img');
+  picture.src = illustrated ? '/assets/space-creation-empty.png' : '/assets/space-empty.svg';
+  picture.alt = '';
+  result.append(picture, node('p', '', message));
+  if (action) result.append(action);
+  return result;
+}
+
+function spaceCollectionHelp() {
+  const wrapper = node('div', 'space-collection-help');
+  const trigger = node('button', 'space-collection-help-trigger', '?');
+  trigger.type = 'button';
+  trigger.setAttribute('aria-label', '关于合集');
+  trigger.setAttribute('aria-describedby', 'space-collection-tooltip');
+  trigger.addEventListener('keydown', event => {
+    if (event.key === 'Escape') trigger.blur();
+  });
+  const tip = node('div', 'space-collection-tooltip');
+  tip.id = 'space-collection-tooltip';
+  tip.setAttribute('role', 'tooltip');
+  tip.append(node('strong', '', '合集'),
+    node('p', '', '适合长期连续创作的内容，如剧情连载、课程、教程、攻略等系统性内容。'),
+    node('p', '', '把相关视频集中展示，让观众按顺序观看，更容易找到下一集。'),
+    node('p', '', '方便观众追完或回看整个主题。'));
+  wrapper.append(trigger, tip);
+  return wrapper;
+}
+
+function renderSpaceVideoPagination(nav, { total, pageSize, currentPage, pageUrl, navigate, hideSinglePage }) {
+  nav.replaceChildren();
+  const pages = Math.min(10001, Math.ceil(total / pageSize));
+  nav.hidden = !total || (hideSinglePage && pages === 1);
+  if (nav.hidden) return nav;
+
+  const numbers = node('div', 'space-page-numbers');
+  if (currentPage > 0) numbers.append(link(pageUrl(Math.min(currentPage - 1, pages - 1)), '上一页', 'space-page-step'));
+  const first = Math.max(0, Math.min(currentPage - 2, pages - 5));
+  for (let index = first; index < Math.min(first + 5, pages); index++) {
+    const label = String(index + 1);
+    if (index === currentPage) {
+      const active = node('span', 'space-page-number', label);
+      active.setAttribute('aria-current', 'page');
+      numbers.append(active);
+    } else {
+      const target = link(pageUrl(index), label, 'space-page-number');
+      target.setAttribute('aria-label', '第 ' + label + ' 页');
+      numbers.append(target);
+    }
+  }
+  if (currentPage + 1 < pages) numbers.append(link(pageUrl(currentPage + 1), '下一页', 'space-page-step'));
+
+  const jump = node('form', 'space-page-jump');
+  const field = node('input');
+  field.type = 'number';
+  field.min = '1';
+  field.max = String(pages);
+  field.required = true;
+  field.setAttribute('aria-label', '跳至页码');
+  jump.append(node('span', '', '共 ' + pages + ' 页 / ' + total + ' 个，跳至'), field, node('span', '', '页'));
+  jump.addEventListener('submit', event => {
+    event.preventDefault();
+    const target = field.valueAsNumber - 1;
+    if (field.checkValidity() && target !== currentPage) navigate(pageUrl(target));
+  });
+  nav.append(numbers, jump);
+  return nav;
+}
+
+function spaceViewTools(view, params, page, url, navigate) {
+  const layoutToggle = () => {
+    const enabled = params.get('layout') === 'list';
+    const a = link(url({ ...Object.fromEntries(params), layout: enabled ? '' : 'list' }), null, 'space-layout-toggle');
+    a.setAttribute('aria-label', enabled ? '切换网格显示' : '切换列表显示');
     a.title = a.getAttribute('aria-label');
-    a.append(icon(compact === 'cards' ? enabled ? 'rows' : 'grid' : enabled ? 'grid' : 'rows'));
+    a.append(icon(enabled ? 'grid' : 'rows'));
     return a;
   };
   const playAll = (entry) => {
     if (!entry) return null;
     return spacePlayAllLink('/video/' + encodeURIComponent(entry.id));
   };
-  const pagination = (result) => {
-    const nav = node('nav', 'pagination');
+  const pagination = (result, currentPage = page, query = Object.fromEntries(params), nav = node('nav', 'pagination space-video-pagination')) => {
     nav.setAttribute('aria-label', '视频分页');
-    if (page) nav.append(link(url({ ...Object.fromEntries(params), page: page - 1 }), '上一页', 'secondary'));
-    if (page || result.hasMore) nav.append(node('span', '', '第 ' + (page + 1) + ' 页'));
-    if (result.hasMore) nav.append(link(url({ ...Object.fromEntries(params), page: page + 1 }), '下一页', 'secondary'));
-    return nav;
+    return renderSpaceVideoPagination(nav, {
+      total: result.totalVideos, pageSize: spaceVideosPerPage, currentPage,
+      pageUrl: index => url({ ...query, page: index }), navigate, hideSinglePage: view === 'collection',
+    });
   };
   const grid = (entries) => {
     const list = view === 'uploads' && params.get('layout') === 'list';
@@ -151,25 +227,17 @@ function spaceViewTools(view, params, page, url) {
     result.append(heading, entries.length ? grid(entries) : node('p', 'space-empty', '暂无公开视频'));
     return result;
   };
-  const empty = (message) => {
-    const result = node('div', 'space-empty-state');
-    const picture = node('img');
-    picture.src = '/assets/space-empty.svg';
-    picture.alt = '';
-    result.append(picture, node('p', '', message));
-    return result;
-  };
-  return { layoutToggle, playAll, pagination, grid, section, empty };
+  return { layoutToggle, playAll, pagination, grid, section, empty: spaceEmptyState };
 }
 
-async function spaceCollectionContent({ view, params, page, url, videos, collections, navigate }) {
-  const { layoutToggle, playAll, pagination, section, empty } = spaceViewTools(view, params, page, url);
+async function spaceCollectionContent({ view, params, page, url, videos, collections, navigate, createCollection }) {
+  const { playAll, pagination, section, empty } = spaceViewTools(view, params, page, url, navigate);
   const collectionUrl = (id) => url({ tab: 'collection', collection: id });
   if (view === 'collection') {
     const collection = collections.find((entry) => entry.id === params.get('collection'));
     if (!collection) return [empty('合集不存在或不属于这位作者')];
     const collectionSort = params.get('sort') === 'reverse' ? 'reverse' : 'sequence';
-    const result = await videos({ compilationId: collection.id, sort: collectionSort, page });
+    const result = await videos({ compilationId: collection.id, sort: collectionSort, page, size: spaceVideosPerPage, includeTotal: true });
     const block = section('合集·' + collection.title, result.items);
     block.classList.add('space-collection-detail');
     const back = link(url({ tab: 'lists' }), null, 'collection-back');
@@ -209,32 +277,72 @@ async function spaceCollectionContent({ view, params, page, url, videos, collect
     block.firstChild.after(node('p', 'collection-summary', '合集 · ' + collection.videos + ' 个视频'), tools);
     return [block, pagination(result)];
   }
-  const blocks = await Promise.all(collections.map(async (collection) => {
+  const previews = await Promise.all(collections.map(async (collection) => {
     const result = await videos({ compilationId: collection.id, size: view === 'home' ? 5 : 6, sort: 'sequence' });
-    if (view === 'lists' && params.get('layout') === 'cards') {
+    return { collection, items: result.items };
+  }));
+
+  function draw({ collection, items }, cards) {
+    if (cards) {
       const a = link(collectionUrl(collection.id), null, 'collection-tile');
       const cover = node('div', 'card-cover'); const img = node('img'); img.alt = ''; img.loading = 'lazy';
       cover.append(img, node('span', 'collection-count', '合集 ' + collection.videos + ' 个视频'));
-      if (result.items.length) attachCover(img, result.items[0].coverUrl, '合集');
+      if (items.length) attachCover(img, items[0].coverUrl, '合集');
       else { img.hidden = true; cover.dataset.fallback = '合集'; }
       a.append(cover, node('h3', '', collection.title)); return a;
     }
-    const block = section('合集·' + collection.title + ' · ' + collection.videos, result.items);
+    const block = section('合集·' + collection.title + ' · ' + collection.videos, items);
     block.classList.add('space-collection');
     const actions = node('div', 'space-video-actions');
-    if (result.items.length) actions.append(playAll(result.items[0]));
+    if (items.length) actions.append(playAll(items[0]));
     actions.append(spaceMoreLink(collectionUrl(collection.id)));
     block.firstChild.append(actions);
     return block;
-  }));
-  if (view === 'home') return blocks;
-  const heading = node('div', 'space-heading');
-  heading.append(node('h2', '', '合集'), layoutToggle('cards'));
-  if (!blocks.length) return [heading, empty('空间主人还没创建合集')];
-  if (params.get('layout') !== 'cards') return [heading, ...blocks];
-  const tiles = node('div', 'collection-tiles');
-  tiles.append(...blocks);
-  return [heading, tiles];
+  }
+
+  if (view === 'home') return previews.map(preview => draw(preview, false));
+  const heading = node('div', 'space-heading space-collection-heading');
+  const tools = node('div', 'space-collection-heading-tools');
+  const layout = link('', null, 'space-layout-toggle');
+  const results = node('div');
+  let cards = params.get('layout') === 'cards';
+  syncLayout();
+  layout.addEventListener('click', event => {
+    if (!isSpaceLinkClick(event)) return;
+    event.preventDefault();
+    history.replaceState(history.state, '', layout.href);
+    cards = !cards;
+    syncLayout();
+    renderLayout();
+  });
+  tools.append(layout, spaceCollectionHelp());
+  heading.append(node('h2', '', '合集'), tools);
+  if (!previews.length) {
+    const action = createCollection && node('button', 'space-empty-action', '＋ 新建合集');
+    if (action) {
+      action.type = 'button';
+      action.onclick = createCollection;
+    }
+    return [heading, empty(createCollection ? '你可以将自己上传的视频整理成合集，方便别人查看。' : '空间主人还没创建合集', {
+      illustrated: true, action,
+    })];
+  }
+  renderLayout();
+  return [heading, results];
+
+  function syncLayout() {
+    layout.href = url({ ...Object.fromEntries(params), layout: cards ? '' : 'cards' });
+    const label = cards ? '按合集分组展开' : '显示合集封面卡片';
+    layout.setAttribute('aria-label', label);
+    layout.title = label;
+    layout.replaceChildren(icon(cards ? 'rows' : 'grid'));
+  }
+
+  function renderLayout() {
+    if (!previews.length) return;
+    results.classList.toggle('collection-tiles', cards);
+    results.replaceChildren(...previews.map(preview => draw(preview, cards)));
+  }
 }
 
 async function loadSpace() {
@@ -252,11 +360,13 @@ async function loadSpace() {
   let favoriteView;
 
   try {
-    const [author, collections, summary] = await Promise.all([
+    const [author, collections, summary, initialRelation] = await Promise.all([
       api('/authors/' + authorId), api('/authors/' + authorId + '/collections'), api('/interactions/authors/' + authorId + '/space'),
+      interaction('/authors/' + authorId + '/relation'),
     ]);
+    let blocked = initialRelation.blocked;
     el('author-name').textContent = author.name;
-    el('author-level').textContent = author.level;
+    setSpaceAuthorLevel(author.level);
     el('author-signature').textContent = author.signature || '这个人很神秘，什么都没有写';
     el('author-uid').replaceChildren(icon('uid'), author.id);
     const edit = el('author-profile-edit');
@@ -266,9 +376,6 @@ async function loadSpace() {
     el('author-following').textContent = shortCount(author.following);
     el('author-followers').textContent = shortCount(author.followers);
     appendSpaceStats(profile.querySelector('.space-counts'), summary.stats);
-    setupAuthorInteractions(author.id, profile.querySelector('.space-actions'), followers => {
-      el('author-followers').textContent = shortCount(followers);
-    });
     el('author-birthday').hidden = !author.birthday;
     el('author-birthday').replaceChildren(icon('cake'), author.birthday || '');
     const avatar = node('img');
@@ -306,6 +413,17 @@ async function loadSpace() {
       navigate(url({ tab: 'uploads', keyword: form.elements.keyword.value.trim() }));
     });
     window.addEventListener('popstate', render);
+    const unblock = profile.querySelector('[data-interaction=unblock]');
+    setupAuthorInteractions(author.id, profile.querySelector('.space-actions'), followers => {
+      el('author-followers').textContent = shortCount(followers);
+    }, undefined, {
+      initialRelation,
+      onRelation(result) {
+        if (blocked === result.blocked) return;
+        blocked = result.blocked;
+        render();
+      },
+    });
     await render();
 
     async function render() {
@@ -316,11 +434,22 @@ async function loadSpace() {
       const tab = params.get('tab');
       const view = ['uploads', 'lists', 'collection', 'favorites'].includes(tab) ? tab : keyword ? 'uploads' : 'home';
       const currentSort = ['popular', 'favorites'].includes(params.get('sort')) ? params.get('sort') : 'latest';
+      profile.classList.toggle('space-blocked', blocked);
+      unblock.hidden = !blocked;
+      form.hidden = blocked;
+      profile.classList.toggle('space-uploads', view === 'uploads');
       profile.classList.toggle('space-lists', view === 'lists' || view === 'collection');
       profile.classList.toggle('space-favorites', view === 'favorites');
       setSpaceTab(tabLinks, view === 'collection' ? 'lists' : view);
       align();
       form.elements.keyword.value = view === 'favorites' ? '' : keyword;
+      const { layoutToggle, playAll, pagination, grid, section, empty } = spaceViewTools(view, params, page, url, navigate);
+      if (blocked) {
+        favoriteView = null;
+        content.removeAttribute('aria-busy');
+        content.replaceChildren(empty('无法查看空间内容，请将该用户移出黑名单'));
+        return;
+      }
       if (view === 'favorites') {
         favoriteView ??= createSpaceFavorites(content, {
           folders: summary.folders, url: (changes = {}) => url({ tab: 'favorites', ...changes }),
@@ -333,8 +462,6 @@ async function loadSpace() {
       favoriteView = null;
       content.setAttribute('aria-busy', 'true');
       content.replaceChildren(node('p', 'space-empty', '正在加载…'));
-
-      const { layoutToggle, playAll, pagination, grid, section, empty } = spaceViewTools(view, params, page, url);
 
       try {
         const blocks = await renderContent();
@@ -354,13 +481,17 @@ async function loadSpace() {
           return tiles;
         };
         if (view === 'uploads') {
-          const query = { page, sort: currentSort, q: keyword };
+          const query = { page, sort: currentSort, q: keyword, size: spaceVideosPerPage, includeTotal: true };
           if (params.get('collection')) query.compilationId = params.get('collection');
           const result = await videos(query);
+          if (!keyword && !query.compilationId && result.totalVideos === 0) {
+            return [empty('空间主人还没有投稿', { illustrated: true })];
+          }
           const collection = collections.find(entry => entry.id === params.get('collection'));
-          const first = page ? (await videos({ ...query, page: 0, size: 1 })).items[0] : result.items[0];
-          const title = keyword ? '搜索：' + keyword : collection ? collection.title + ' · ' + collection.videos : '全部视频 · ' + author.videos;
-          return [videoSection(title, result, first), pagination(result)];
+          const first = page ? (await videos({ ...query, page: 0, size: 1, includeTotal: false })).items[0] : result.items[0];
+          const title = keyword ? '搜索：' + keyword : collection ? collection.title + ' · ' + collection.videos : 'TA的视频';
+          const pager = pagination(result);
+          return [videoSection(title, result, first, pager), pager];
         }
         const collectionContent = spaceCollectionContent({ view, params, page, url, videos, collections, navigate });
         if (view !== 'home') return collectionContent;
@@ -389,19 +520,19 @@ async function loadSpace() {
         return blocks.length ? blocks : [empty('空间主人还没投过稿，这里什么也没有...')];
       }
 
-      function videoSection(title, result, firstVideo) {
+      function videoSection(title, result, firstVideo, pager) {
         const block = section(title, result.items);
         const heading = block.firstChild;
         let cards = block.lastChild;
         const filters = node('nav', 'space-sort');
         filters.setAttribute('aria-label', '作者视频排序');
-        let activeSort = currentSort, sortRevision = 0;
+        let activeSort = currentSort, activePage = pager ? page : 0, sortRevision = 0;
         const options = new Map();
         for (const [key, label] of [['latest', '最新发布'], ['popular', '最多播放'], ['favorites', '最多收藏']]) {
           const a = link(url({ ...Object.fromEntries(params), sort: key, page: 0 }), label, key === currentSort ? 'active' : '');
           if (key === currentSort) a.setAttribute('aria-current', 'true');
           options.set(key, a);
-          if (view === 'home') a.addEventListener('click', event => {
+          a.addEventListener('click', event => {
             if (!isSpaceLinkClick(event)) return;
             event.preventDefault();
             updateSort(key, a.href);
@@ -410,34 +541,43 @@ async function loadSpace() {
         }
         heading.append(filters);
         const actions = node('div', 'space-video-actions');
-        const play = playAll(firstVideo);
+        let play = playAll(firstVideo);
         if (play) actions.append(play);
         const more = view === 'home' ? spaceMoreLink(url({ tab: 'uploads', sort: currentSort })) : null;
         if (more) actions.append(more);
-        if (view === 'uploads') actions.append(layoutToggle('list'));
         heading.append(actions);
+        const layout = pager ? layoutToggle() : null;
+        if (layout) {
+          heading.classList.add('space-uploads-heading');
+          heading.append(layout);
+        }
         const feedback = node('p', 'space-empty');
         feedback.setAttribute('role', 'status');
         feedback.hidden = true;
-        if (view === 'home') block.append(feedback);
+        block.append(feedback);
 
         async function updateSort(sort, href) {
           const version = ++sortRevision;
           feedback.hidden = true;
-          if (sort === activeSort) {
+          if (sort === activeSort && !activePage) {
             block.removeAttribute('aria-busy');
             return;
           }
           block.setAttribute('aria-busy', 'true');
           try {
-            const updated = await videos({ sort, size: 10 });
-            if (version !== sortRevision || !block.isConnected) return;
+            const query = pager
+              ? { sort, page: 0, q: keyword, size: spaceVideosPerPage, includeTotal: true }
+              : { sort, size: 10 };
+            if (pager && params.get('collection')) query.compilationId = params.get('collection');
+            const updated = await videos(query);
+            if (request !== revision || version !== sortRevision || !block.isConnected) return;
             const first = updated.items[0];
-            const nextCards = first ? grid(updated.items) : node('p', 'space-empty', '暂无公开视频');
+            const nextCards = first ? grid(updated.items) : node('p', 'space-empty', keyword ? '没有找到相关视频' : '暂无公开视频');
             history.replaceState(history.state, '', href);
             cards.replaceWith(nextCards);
             cards = nextCards;
             activeSort = sort;
+            activePage = 0;
             for (const [key, option] of options) {
               option.classList.toggle('active', key === sort);
               if (key === sort) option.setAttribute('aria-current', 'true');
@@ -446,10 +586,18 @@ async function loadSpace() {
             if (play) {
               play.hidden = !first;
               if (first) play.href = '/video/' + encodeURIComponent(first.id);
+            } else if (first) {
+              play = playAll(first);
+              actions.prepend(play);
             }
-            more.href = url({ tab: 'uploads', sort });
+            if (more) more.href = url({ tab: 'uploads', sort });
+            if (pager) {
+              const sortedView = { ...Object.fromEntries(params), sort, page: 0 };
+              pagination(updated, 0, sortedView, pager);
+              layout.href = url({ ...sortedView, layout: params.get('layout') === 'list' ? '' : 'list' });
+            }
           } catch {
-            if (version !== sortRevision || !block.isConnected) return;
+            if (request !== revision || version !== sortRevision || !block.isConnected) return;
             feedback.textContent = '排序更新失败，请重试';
             feedback.hidden = false;
           } finally {

@@ -172,13 +172,18 @@ class MysqlVideoCatalog {
     }
 
     List<Compilation> compilations(String authorId) {
+        return compilations(authorId, false);
+    }
+
+    List<Compilation> compilations(String authorId, boolean includeEmpty) {
         return jdbc.sql("""
                 SELECT c.CompilationID, c.CompilationTitle, COUNT(v.VideoID) AS Videos
-                FROM compilationtable c JOIN videotable v ON v.CompilationID = c.CompilationID
+                FROM compilationtable c LEFT JOIN videotable v ON v.CompilationID = c.CompilationID
                   AND v.UID = c.UID AND v.VideoStatus = 'published' AND v.VisibleStatus = 'public'
-                WHERE c.UID = CAST(:id AS UNSIGNED)
+                WHERE c.UID = CAST(:id AS UNSIGNED) AND (:includeEmpty OR v.VideoID IS NOT NULL)
                 GROUP BY c.CompilationID, c.CompilationTitle ORDER BY c.CompilationID
-                """).param("id", authorId).query((rs, row) -> new Compilation(rs.getString("CompilationID"),
+                """).param("id", authorId).param("includeEmpty", includeEmpty)
+                .query((rs, row) -> new Compilation(rs.getString("CompilationID"),
                         rs.getString("CompilationTitle"), rs.getLong("Videos"))).list();
     }
 

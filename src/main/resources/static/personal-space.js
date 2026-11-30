@@ -1,3 +1,51 @@
+function spacePersonMenu(person, removeFollower) {
+  const wrapper = node('div', 'space-relations-person-menu');
+  const trigger = node('button', 'personal-favorite-menu-trigger');
+  trigger.type = 'button';
+  trigger.setAttribute('aria-label', person.name + '的操作');
+  const glyph = node('span');
+  glyph.setAttribute('aria-hidden', 'true');
+  trigger.append(glyph);
+  const popup = node('div', 'personal-favorite-menu');
+  const message = node('button', '', '发私信');
+  message.type = 'button';
+  message.onclick = () => {
+    setOpen(false);
+    location.assign('/messages?' + new URLSearchParams({ uid: person.id }));
+  };
+  popup.append(message);
+  if (removeFollower) {
+    const remove = node('button', '', '移除粉丝');
+    remove.type = 'button';
+    memberAction(remove, async () => {
+      setOpen(false);
+      trigger.focus();
+      await removeFollower();
+    });
+    popup.append(remove);
+  }
+  wrapper.append(trigger, popup);
+  setOpen(false);
+  trigger.onclick = () => setOpen(true);
+  trigger.addEventListener('pointerenter', event => { if (event.pointerType !== 'touch') setOpen(true); });
+  wrapper.addEventListener('pointerleave', event => { if (event.pointerType !== 'touch') setOpen(false); });
+  wrapper.addEventListener('focusout', event => {
+    if (!wrapper.contains(event.relatedTarget)) setOpen(false);
+  });
+  wrapper.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || popup.hidden) return;
+    event.preventDefault();
+    setOpen(false);
+    trigger.focus();
+  });
+  return wrapper;
+
+  function setOpen(open) {
+    popup.hidden = !open;
+    trigger.setAttribute('aria-expanded', String(open));
+  }
+}
+
 function setupPersonalSpace() {
   const profile = el('author-profile');
   const content = el('space-content');
@@ -243,7 +291,7 @@ function setupPersonalSpace() {
     const uid = encodeURIComponent(account.uid);
     try {
       const [author, collections] = await Promise.all([
-        api('/authors/' + uid), api('/authors/' + uid + '/collections'),
+        api('/authors/' + uid), interaction('/me/collections'),
       ]);
       if (request !== accountRevision) return;
 
@@ -255,7 +303,7 @@ function setupPersonalSpace() {
       document.body.classList.add('author-page');
       document.title = author.name + '的个人空间 - dilidili';
       el('author-name').textContent = author.name;
-      el('author-level').textContent = author.level;
+      setSpaceAuthorLevel(author.level);
       const avatar = node('img');
       avatar.alt = author.name + '的头像';
       avatar.onerror = () => { avatar.onerror = null; avatar.src = '/assets/guest-avatar.gif'; };
@@ -300,10 +348,11 @@ function setupPersonalSpace() {
     const keyword = (params.get('keyword') || '').trim();
     const page = Math.min(10000, Math.max(0, Number.parseInt(params.get('page'), 10) || 0));
     const selectedTab = params.get('tab') || (keyword ? 'uploads' : 'home');
-    const relationView = ['following', 'followers'].includes(selectedTab);
+    const relationView = ['following', 'followers', 'mutual'].includes(selectedTab);
     const mode = selectedTab === 'collection' || tabLinks.has(selectedTab) || relationView ? selectedTab : 'home';
     const collectionView = mode === 'lists' || mode === 'collection';
     const activeTab = collectionView ? 'lists' : tabLinks.has(mode) ? mode : '';
+    profile.classList.toggle('space-uploads', mode === 'uploads');
     profile.classList.toggle('space-lists', collectionView);
     profile.classList.toggle('space-favorites', mode === 'favorites');
     profile.classList.toggle('space-relations', relationView);
@@ -447,10 +496,11 @@ function setupPersonalSpace() {
       authorId: account.uid, sort, size: 10, ...options,
     }));
     const loadVideos = (order, videoPage) => videos({
-      sort: order, q: mode === 'uploads' ? keyword : '', page: videoPage, size: mode === 'home' ? 5 : 20,
+      sort: order, q: mode === 'uploads' ? keyword : '', page: videoPage,
+      size: mode === 'uploads' ? spaceVideosPerPage : 5, includeTotal: mode === 'uploads',
     });
     const favoritesUrl = (selection = {}) => url({ tab: 'favorites', ...selection });
-    const peopleQuery = mode === 'following' ? (params.get('q') || '').trim().slice(0, 80) : '';
+    const peopleQuery = mode === 'following' || mode === 'mutual' ? (params.get('q') || '').trim().slice(0, 80) : '';
     try {
       if (!currentSpace.summary || mode === 'favorites' || mode === 'home') {
         const summaryRequest = interaction('/me/space').catch(error => {
@@ -462,7 +512,7 @@ function setupPersonalSpace() {
       const [summary, collectionContent, result, subscriptions, featured, people, recentVideos] = await Promise.all([
         currentSpace.summary,
         (mode === 'home' || collectionView) ? spaceCollectionContent({
-          view: mode, params, page, url, collections, navigate,
+          view: mode, params, page, url, collections, navigate, createCollection,
           videos: options => videos({ size: 20, ...options }),
         }) : null,
         ['home', 'uploads'].includes(mode) ? loadVideos(sort, mode === 'uploads' ? page : 0) : null,
@@ -477,6 +527,25 @@ function setupPersonalSpace() {
       if (!counts.querySelector('.personal-stat')) appendSpaceStats(counts, summary.stats);
       alignIndicator();
       content.replaceChildren();
+
+      function createCollection() {
+        interactionPanel('新建合集', (body, feedback, close) => {
+          const title = node('input');
+          title.type = 'text';
+          title.required = true;
+          title.maxLength = 100;
+          interactionForm(body, feedback, [{ label: '合集名称', input: title }], '创建', async () => {
+            const collection = await interaction('/me/collections', 'POST', { title: title.value.trim() });
+            close();
+            if (space !== currentSpace) return;
+            collections.push(collection);
+            tabLinks.get('lists').lastElementChild.textContent = '合集 ' + collections.length;
+            accountNotice('合集已创建');
+            render();
+          });
+          title.focus();
+        });
+      }
 
       function showFeatured() {
         const panel = node('section', 'personal-featured space-section');
@@ -511,7 +580,13 @@ function setupPersonalSpace() {
       function showVideos() {
         const filters = node('nav', 'space-sort');
         filters.setAttribute('aria-label', '视频排序');
-        const query = mode === 'uploads' ? { tab: 'uploads', ...(keyword ? { keyword } : {}) } : {};
+        const uploads = mode === 'uploads';
+        const { grid: uploadGrid, layoutToggle, pagination } = spaceViewTools(mode, params, page, url, navigate);
+        const query = uploads ? Object.fromEntries(params) : {};
+        if (uploads) {
+          query.tab = 'uploads';
+          delete query.page;
+        }
         let currentSort = sort;
         let currentPage = mode === 'uploads' ? page : 0;
         let sortRequest = 0;
@@ -531,19 +606,25 @@ function setupPersonalSpace() {
         if (more) tools.append(more);
         const title = mode === 'uploads' ? (keyword ? '搜索结果' : '我的视频') : '视频 · ' + author.videos;
         const list = block(title, [filters, tools]);
+        const layout = uploads ? layoutToggle() : null;
+        if (uploads) {
+          const heading = list.firstElementChild;
+          heading.classList.add('space-uploads-heading');
+          heading.append(layout);
+        }
         const feedback = node('p', 'space-empty');
         feedback.setAttribute('role', 'status');
         feedback.hidden = true;
         let cards;
-        const pager = node('nav', 'pagination');
-        pager.setAttribute('aria-label', '视频分页');
+        let pager;
         list.append(feedback);
         content.append(list);
-        if (mode === 'uploads') content.append(pager);
         drawVideos(result);
 
         function drawVideos(videoPage) {
-          const nextCards = grid(videoPage.items, videoCard, keyword ? '没有找到相关视频' : '暂无公开视频');
+          const nextCards = uploads && videoPage.items.length
+            ? uploadGrid(videoPage.items)
+            : grid(videoPage.items, videoCard, keyword ? '没有找到相关视频' : '暂无公开视频');
           if (cards) cards.replaceWith(nextCards);
           else list.append(nextCards);
           cards = nextCards;
@@ -553,13 +634,18 @@ function setupPersonalSpace() {
             else option.removeAttribute('aria-current');
           }
           if (more) more.href = url({ tab: 'uploads', sort: currentSort });
-          if (mode !== 'uploads') return;
-          pager.replaceChildren();
-          pager.hidden = !(currentPage || videoPage.hasMore);
-          if (pager.hidden) return;
-          if (currentPage) pager.append(link(url({ ...query, sort: currentSort, page: currentPage - 1 }), '上一页', 'secondary'));
-          pager.append(node('span', '', '第 ' + (currentPage + 1) + ' 页'));
-          if (videoPage.hasMore) pager.append(link(url({ ...query, sort: currentSort, page: currentPage + 1 }), '下一页', 'secondary'));
+          if (!uploads) return;
+          layout.href = url({ ...query, sort: currentSort, page: currentPage, layout: params.get('layout') === 'list' ? '' : 'list' });
+          tools.replaceChildren();
+          const firstVideo = videoPage.items[0];
+          if (firstVideo) {
+            const play = link('/video/' + encodeURIComponent(firstVideo.id), '播放视频', 'space-action-link');
+            play.prepend(icon('space-play-all'));
+            tools.append(play);
+          }
+          const nextPager = pagination(videoPage, currentPage, { ...query, sort: currentSort }, pager);
+          if (!pager) content.append(nextPager);
+          pager = nextPager;
         }
 
         async function updateSort(order) {
@@ -607,83 +693,7 @@ function setupPersonalSpace() {
       }
 
       function folderEditor(folder) {
-        interactionPanel(folder ? '收藏夹信息' : '新建收藏夹', (body, feedback, close) => {
-          const dialog = body.closest('dialog');
-          dialog.classList.add('personal-folder-dialog');
-          const closeButton = dialog.querySelector('.interaction-close');
-          closeButton.textContent = '×';
-          closeButton.setAttribute('aria-label', '关闭');
-          const form = node('form', 'personal-folder-form');
-          const name = node('input');
-          name.required = true;
-          name.placeholder = '快来给你的收藏夹命名吧';
-          name.value = folder?.name || '';
-          name.readOnly = folder?.name === '默认收藏夹';
-          const description = node('textarea');
-          description.placeholder = '可以简单描述下你的收藏夹';
-          description.rows = 4;
-          description.value = folder?.description || '';
-          const visibility = node('label', 'personal-folder-visibility');
-          const publiclyVisible = node('input', 'personal-folder-switch');
-          publiclyVisible.type = 'checkbox';
-          publiclyVisible.checked = !folder?.privateFolder;
-          publiclyVisible.setAttribute('role', 'switch');
-          visibility.append(node('span', '', '公开'), publiclyVisible);
-          const cancel = button('取消', close, 'secondary');
-          const save = node('button', 'personal-primary', folder ? '保存' : '创建');
-          save.type = 'submit';
-          save.disabled = !name.value.trim();
-          let saving = false;
-
-          function textField(title, field, max) {
-            const label = node('label', 'personal-folder-field');
-            const heading = node('span', '', title);
-            if (field.required) {
-              const required = node('span', 'personal-folder-required', ' *');
-              required.setAttribute('aria-hidden', 'true');
-              heading.append(required);
-            }
-            const control = node('span', 'personal-folder-control');
-            const count = node('span', 'personal-folder-count', Array.from(field.value).length + ' / ' + max);
-            count.setAttribute('aria-hidden', 'true');
-            control.append(field, count);
-            label.append(heading, control);
-            function measure() {
-              const characters = Array.from(field.value);
-              if (characters.length > max) field.value = characters.slice(0, max).join('');
-              count.textContent = Math.min(characters.length, max) + ' / ' + max;
-              save.disabled = saving || !name.value.trim();
-            }
-            field.addEventListener('input', event => { if (!event.isComposing) measure(); });
-            field.addEventListener('compositionend', measure);
-            return label;
-          }
-
-          const actions = node('div', 'personal-folder-actions');
-          actions.append(cancel, save);
-          form.append(textField('名称', name, 20), visibility, textField('简介', description, 200), feedback, actions);
-          body.append(form);
-          dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
-          form.addEventListener('submit', async event => {
-            event.preventDefault();
-            if (saving || !name.value.trim() || space !== currentSpace) return;
-            saving = closeButton.disabled = cancel.disabled = save.disabled = true;
-            feedback.textContent = '';
-            try {
-              const saved = await interaction(folder ? '/me/folders/' + encodeURIComponent(folder.id) : '/me/folders', folder ? 'PUT' : 'POST', {
-                name: name.value.trim(), publiclyVisible: publiclyVisible.checked, description: description.value.trim(),
-              });
-              close();
-              await refreshFolders(folder ? null : { folder: saved.id });
-            } catch (error) {
-              feedback.textContent = error.message;
-            } finally {
-              saving = closeButton.disabled = cancel.disabled = false;
-              save.disabled = !name.value.trim();
-            }
-          });
-          (name.readOnly ? publiclyVisible : name).focus();
-        });
+        showSpaceFavoriteFolderEditor(folder, saved => refreshFolders(folder ? null : { folder: saved.id }));
       }
 
       function deleteFolder(folder) {
@@ -737,25 +747,34 @@ function setupPersonalSpace() {
         const nav = node('nav', 'space-relations-nav');
         nav.setAttribute('aria-label', '关注和粉丝');
         const countLabels = {};
-        for (const [kind, heading, label, symbol] of [
-          ['following', '我的关注', '全部关注', 'space-following'],
-          ['followers', '我的粉丝', '我的粉丝', 'space-followers'],
+        let mutualTotal = people.mutualTotal;
+        for (const [kind, label, symbol, count] of [
+          ['following', '我的关注', 'space-following', author.following],
+          ['followers', '我的粉丝', 'space-followers', author.followers],
+          ['mutual', '相互关注', null, mutualTotal],
         ]) {
-          const group = node('div', 'space-relations-group');
           const entry = link(url({ tab: kind }), null, 'space-relations-nav-entry');
           if (mode === kind) entry.setAttribute('aria-current', 'page');
-          countLabels[kind] = node('span', 'space-relations-count', String(author[kind]));
-          entry.append(icon(symbol), node('span', '', label), countLabels[kind]);
-          group.append(node('h2', '', heading), entry);
-          nav.append(group);
+          let graphic;
+          if (symbol) graphic = icon(symbol);
+          else {
+            graphic = node('span', 'space-relations-mutual-icon');
+            const image = node('img');
+            image.src = '/assets/space-mutual.png';
+            image.alt = '';
+            graphic.append(image);
+          }
+          countLabels[kind] = node('span', 'space-relations-count', String(count));
+          entry.append(graphic, node('span', '', label), countLabels[kind]);
+          nav.append(entry);
         }
         const section = node('section', 'space-relations-panel');
-        const isFollowing = mode === 'following';
-        section.append(node('h2', '', isFollowing ? '全部关注' : '我的粉丝'));
+        const isFollowers = mode === 'followers';
+        section.append(node('h2', '', { following: '全部关注', followers: '我的粉丝', mutual: '相互关注' }[mode]));
         const listUrl = (index = 0, q = peopleQuery) => url({
           tab: mode, ...(q ? { q } : {}), ...(index ? { page: index } : {}),
         });
-        if (isFollowing) {
+        if (!isFollowers) {
           const search = node('form', 'space-relations-search');
           search.setAttribute('role', 'search');
           const input = node('input');
@@ -763,7 +782,7 @@ function setupPersonalSpace() {
           input.value = peopleQuery;
           input.maxLength = 80;
           input.placeholder = '输入关键词';
-          input.setAttribute('aria-label', '搜索已关注的用户');
+          input.setAttribute('aria-label', mode === 'mutual' ? '搜索相互关注的用户' : '搜索已关注的用户');
           const submit = node('button');
           submit.type = 'submit';
           submit.setAttribute('aria-label', '搜索');
@@ -789,6 +808,8 @@ function setupPersonalSpace() {
           const signature = node('p', 'space-relations-signature', person.signature || '这个人没有填简介');
           if (person.signature) signature.title = person.signature;
           const follow = button('', null, 'space-relations-follow');
+          const actions = node('div', 'space-relations-person-actions');
+          actions.append(follow, spacePersonMenu(person, isFollowers ? removeFollower : null));
 
           function updateButton() {
             const label = person.following ? (person.followsYou ? '已互粉' : '已关注') : '回关';
@@ -802,11 +823,25 @@ function setupPersonalSpace() {
           function applyRelation(state) {
             if (request !== revision || person.following === state.following) return;
             person.following = state.following;
-            author.following = Math.max(0, author.following + (state.following ? 1 : -1));
+            const difference = state.following ? 1 : -1;
+            author.following = Math.max(0, author.following + difference);
             el('author-following').textContent = shortCount(author.following);
             countLabels.following.textContent = String(author.following);
-            if (isFollowing && !state.following) render();
+            if (person.followsYou) {
+              mutualTotal = Math.max(0, mutualTotal + difference);
+              countLabels.mutual.textContent = String(mutualTotal);
+            }
+            if (!isFollowers && !state.following) render();
             else updateButton();
+          }
+
+          async function removeFollower() {
+            const { followers } = await interaction('/me/relations/followers/' + encodeURIComponent(person.id), 'DELETE');
+            if (space !== currentSpace) return;
+            author.followers = followers;
+            el('author-followers').textContent = shortCount(followers);
+            accountNotice('已移除粉丝');
+            if (request === revision) await render();
           }
 
           peopleActions.set(person.id, applyRelation);
@@ -817,12 +852,12 @@ function setupPersonalSpace() {
             applyRelation(state);
           });
           updateButton();
-          details.append(link(href, person.name, 'space-relations-person-name'), signature, follow);
+          details.append(link(href, person.name, 'space-relations-person-name'), signature, actions);
           entry.append(avatar, details);
           list.append(entry);
         }
         section.append(people.items.length ? list : node('p', 'space-empty',
-          peopleQuery ? '没有找到匹配的用户' : isFollowing ? '暂无关注' : '暂无粉丝'));
+          peopleQuery ? '没有找到匹配的用户' : { following: '暂无关注', followers: '暂无粉丝', mutual: '暂无相互关注' }[mode]));
         const totalPages = Math.ceil(people.total / people.size);
         if (totalPages > 1) {
           const pager = node('nav', 'pagination space-relations-pagination');
@@ -864,7 +899,11 @@ function setupPersonalSpace() {
         showRecentVideos('最近投币的视频', recentVideos?.coined, '暂无投币的视频');
         showRecentVideos('最近点赞的视频', recentVideos?.liked, '暂无点赞的视频');
       } else if (mode === 'uploads') {
-        showVideos();
+        if (!keyword && result.totalVideos === 0) {
+          content.append(spaceEmptyState('快来上传视频，成为UP主吧！', {
+            illustrated: true, action: link('/studio/upload', '＋ 上传视频', 'space-empty-action'),
+          }));
+        } else showVideos();
       } else if (collectionView) {
         content.append(...collectionContent);
       } else if (mode === 'favorites') {

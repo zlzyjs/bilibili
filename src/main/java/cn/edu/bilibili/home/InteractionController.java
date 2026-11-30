@@ -252,12 +252,28 @@ class InteractionController {
         if (on && (member.uid().equals(collection.owner()) || member.uid().equals(collection.uploader()))) {
             throw error(FORBIDDEN, "不能订阅自己的合集");
         }
-        String sql = on ? """
+        if (on) {
+            jdbc.sql("""
                 INSERT INTO subscriptionsummarytable (UID,CollectionID) VALUES (:uid,:id)
                 ON DUPLICATE KEY UPDATE SubscribeTime=SubscribeTime
-                """ : "DELETE FROM subscriptionsummarytable WHERE UID=CAST(:uid AS UNSIGNED) AND CollectionID=CAST(:id AS UNSIGNED)";
-        jdbc.sql(sql).param("uid", member.uid()).param("id", collection.id()).update();
+                """).param("uid", member.uid()).param("id", collection.id()).update();
+        } else {
+            deleteSubscription(member.uid(), collection.id());
+        }
         return new ToggleView(on, 0);
+    }
+
+    @DeleteMapping("/me/subscriptions/{id}")
+    ResponseEntity<Void> unsubscribe(@PathVariable String id, HttpServletRequest request) {
+        var member = write(request, "订阅", "Lv1");
+        requireId(id);
+        deleteSubscription(member.uid(), id);
+        return ResponseEntity.noContent().build();
+    }
+
+    private void deleteSubscription(String uid, String collectionId) {
+        jdbc.sql("DELETE FROM subscriptionsummarytable WHERE UID=CAST(:uid AS UNSIGNED) AND CollectionID=CAST(:id AS UNSIGNED)")
+                .param("uid", uid).param("id", collectionId).update();
     }
 
     @GetMapping("/authors/{id}/relation")
@@ -588,8 +604,9 @@ class InteractionController {
     SpacePeople spacePeople(@PathVariable String list, @RequestParam(defaultValue = "") String q,
                             @RequestParam(defaultValue = "0") int page, HttpServletRequest request) {
         String uid = read(request).uid();
+        boolean mutualOnly = "mutual".equals(list);
         boolean following = switch (list) {
-            case "following" -> true;
+            case "following", "mutual" -> true;
             case "followers" -> false;
             default -> throw error(BAD_REQUEST, "无效的关系列表");
         };
@@ -602,20 +619,38 @@ class InteractionController {
                 WHERE %s=CAST(:uid AS UNSIGNED) AND r.RelationType=0
                     AND u.AccountStatus='active' AND (:q='' OR LOCATE(:q,u.Name)>0)
                 """.formatted(following ? "r.TargetUID" : "r.UID", following ? "r.UID" : "r.TargetUID");
-        long total = jdbc.sql("SELECT COUNT(*) " + source).param("uid", uid).param("q", keyword)
+        String filtered = mutualOnly ? source + " AND reciprocal.UID IS NOT NULL " : source;
+        long total = jdbc.sql("SELECT COUNT(*) " + filtered).param("uid", uid).param("q", keyword)
                 .query(Long.class).single();
         int size = 24;
         int safePage = (int) Math.min(page, Math.max(0, (total - 1) / size));
         List<SpacePerson> items = jdbc.sql("""
                 SELECT u.UID,u.Name,u.Signature,(reciprocal.UID IS NOT NULL) AS Mutual
-                """ + source + " ORDER BY r.CreationTime DESC,u.UID LIMIT :size OFFSET :offset")
+                """ + filtered + " ORDER BY r.CreationTime DESC,u.UID LIMIT :size OFFSET :offset")
                 .param("uid", uid).param("q", keyword).param("size", size).param("offset", (long) safePage * size)
                 .query((rs, row) -> {
                     boolean mutual = rs.getBoolean("Mutual");
                     return new SpacePerson(rs.getString("UID"), rs.getString("Name"), rs.getString("Signature"),
                             following || mutual, !following || mutual);
                 }).list();
-        return new SpacePeople(items, safePage, size, total);
+        long mutualTotal = mutualOnly && keyword.isEmpty() ? total : jdbc.sql(
+                "SELECT COUNT(*) " + source + " AND reciprocal.UID IS NOT NULL")
+                .param("uid", uid).param("q", "").query(Long.class).single();
+        return new SpacePeople(items, safePage, size, total, mutualTotal);
+    }
+
+    @DeleteMapping("/me/relations/followers/{id}")
+    @Transactional
+    Map<String, Long> removeFollower(@PathVariable String id, HttpServletRequest request) {
+        var member = write(request, "关注&粉丝", "Lv0");
+        requireId(id);
+        if (member.uid().equals(id)) throw error(BAD_REQUEST, "不能移除自己的账号");
+        inbox.lockParticipants(member.uid(), id);
+        jdbc.sql("""
+                DELETE FROM relationtable WHERE UID=CAST(:id AS UNSIGNED)
+                  AND TargetUID=CAST(:uid AS UNSIGNED) AND RelationType=0
+                """).param("id", id).param("uid", member.uid()).update();
+        return Map.of("followers", relation(member.uid(), member).followers());
     }
 
     @GetMapping("/favorites")
@@ -688,6 +723,21 @@ class InteractionController {
                 !Boolean.FALSE.equals(input.publiclyVisible()), input.description()));
     }
 
+    @GetMapping("/me/collections")
+    List<MysqlVideoCatalog.Compilation> ownCollections(HttpServletRequest request) {
+        return catalog.compilations(read(request).uid(), true);
+    }
+
+    @PostMapping("/me/collections")
+    MysqlVideoCatalog.Compilation createCollection(@RequestBody CollectionDraft input, HttpServletRequest request) {
+        var member = write(request, "视频合集", "Lv2");
+        String title = content(input.title(), 100);
+        var keys = new org.springframework.jdbc.support.GeneratedKeyHolder();
+        jdbc.sql("INSERT INTO compilationtable (UID, CompilationTitle) VALUES (:uid, :title)")
+                .param("uid", member.uid()).param("title", title).update(keys);
+        return new MysqlVideoCatalog.Compilation(keys.getKey().toString(), title, 0);
+    }
+
     @PutMapping("/me/folders/{id}")
     @Transactional(isolation = Isolation.READ_COMMITTED)
     FolderDraft editSpaceFolder(@PathVariable String id, @RequestBody FolderDraft input, HttpServletRequest request) {
@@ -746,13 +796,60 @@ class InteractionController {
                                                  HttpServletRequest request) {
         var member = write(request, "收藏", "Lv1");
         requireId(id);
-        if (input == null || input.videoIds() == null || input.videoIds().isEmpty() || input.videoIds().size() > 30) {
-            throw error(BAD_REQUEST, "请选择 1 至 30 个视频");
-        }
-        var videos = input.videoIds().stream().distinct().toList();
+        var videos = batchFavoriteVideoIds(input == null ? null : input.videoIds());
         for (String video : videos) requireTarget(Target.VIDEO, video);
         for (String video : videos) setFavorite(video, id, member.uid(), true);
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/me/folders/{id}/batch")
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    ResponseEntity<Void> batchSpaceFolder(@PathVariable String id, @RequestBody SpaceFolderBatch input,
+                                          HttpServletRequest request) {
+        String uid = write(request, "收藏", "Lv1").uid();
+        requireId(id);
+        switch (input.action() == null ? "" : input.action()) {
+            case "clear-invalid" -> {
+                lockFavoriteFolder(id, uid);
+                jdbc.sql("""
+                        DELETE c FROM collectvideotable c
+                        LEFT JOIN videotable v ON v.VideoID=c.VideoID AND v.VideoStatus='published' AND v.VisibleStatus='public'
+                        WHERE c.FavouritID=CAST(:folder AS UNSIGNED) AND v.VideoID IS NULL
+                        """).param("folder", id).update();
+            }
+            case "remove" -> {
+                var videos = batchFavoriteVideoIds(input.videoIds());
+                lockFavoriteFolder(id, uid);
+                for (String video : videos) setFavorite(video, id, uid, false);
+            }
+            case "move" -> {
+                String destination = input.destination();
+                requireId(destination);
+                if (id.equals(destination)) {
+                    throw error(BAD_REQUEST, "请选择其他收藏夹");
+                }
+                var videos = batchFavoriteVideoIds(input.videoIds());
+                for (String folder : List.of(id, destination).stream().sorted().toList()) lockFavoriteFolder(folder, uid);
+                for (String video : videos) {
+                    boolean saved = jdbc.sql("""
+                            SELECT EXISTS(SELECT 1 FROM collectvideotable
+                              WHERE FavouritID=CAST(:folder AS UNSIGNED) AND VideoID=CAST(:video AS UNSIGNED))
+                            """).param("folder", id).param("video", video).query(Boolean.class).single();
+                    if (!saved) continue;
+                    requireTarget(Target.VIDEO, video);
+                    setFavorite(video, destination, uid, true);
+                    setFavorite(video, id, uid, false);
+                }
+            }
+            default -> throw error(BAD_REQUEST, "无效的收藏夹操作");
+        }
+        return ResponseEntity.noContent().build();
+    }
+
+    private List<String> batchFavoriteVideoIds(List<String> ids) {
+        if (ids == null || ids.isEmpty() || ids.size() > 30) throw error(BAD_REQUEST, "请选择 1 至 30 个视频");
+        ids.forEach(InteractionController::requireId);
+        return ids.stream().distinct().toList();
     }
 
     private List<SpaceSavedVideo> spaceFolderVideos(String uid, String id, boolean includePrivate) {
@@ -1060,6 +1157,7 @@ class InteractionController {
     record CoinResult(long count, double coinsGiven) {}
     record Folder(String id, String name, boolean selected, boolean privateFolder, long count, Integer capacity) {}
     record FolderName(String name) {}
+    record CollectionDraft(String title) {}
     record FolderDraft(String name, Boolean publiclyVisible, String description) {}
     record FolderChange(String id, Boolean enabled) {}
     record FolderChanges(List<FolderChange> changes) {}
@@ -1073,10 +1171,11 @@ class InteractionController {
     record SpaceSavedVideo(String id, String title, String author, String authorId, int duration, long plays,
                            long danmaku, LocalDateTime publishedAt, LocalDateTime collectedAt) {}
     record SpaceFolderCopy(List<String> videoIds) {}
+    record SpaceFolderBatch(String action, List<String> videoIds, String destination) {}
     record SpaceSubscription(String id, String name, String authorId, String author, long count,
                              String coverVideoId, long plays) {}
     record SpaceSummary(SpaceStats stats, List<SpaceFolder> folders) {}
     record SpaceRecentVideos(List<VideoController.VideoCard> coined, List<VideoController.VideoCard> liked) {}
     record SpacePerson(String id, String name, String signature, boolean following, boolean followsYou) {}
-    record SpacePeople(List<SpacePerson> items, int page, int size, long total) {}
+    record SpacePeople(List<SpacePerson> items, int page, int size, long total, long mutualTotal) {}
 }

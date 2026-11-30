@@ -8,6 +8,9 @@ function createSpaceFavorites(content, { folders, subscriptions = [], url, navig
 
   const folderEntries = new Map();
   const subscriptionEntries = new Map();
+  const pendingUnsubscribes = new Set();
+  const subscriptionList = authorId ? null : node('div', 'personal-favorite-subscriptions');
+  let closeSubscriptionMenu;
   const folderGroup = addGroup(authorId ? 'TA创建的收藏夹' : '我创建的收藏夹');
   if (folderEditor) {
     const add = button('', () => folderEditor(), 'personal-favorite-entry personal-favorite-add');
@@ -17,15 +20,15 @@ function createSpaceFavorites(content, { folders, subscriptions = [], url, navig
   for (const folder of folders) {
     addEntry(folderGroup, folderEntries, folder, 'folder', folder.privateFolder ? 'space-folder-lock' : 'space-folder');
   }
-  if (!authorId) {
+  if (subscriptionList) {
     const group = addGroup('我订阅的合集');
-    const list = node('div', 'personal-favorite-subscriptions');
-    list.setAttribute('role', 'region');
-    list.setAttribute('aria-label', '我订阅的合集');
-    if (subscriptions.length) list.tabIndex = 0;
-    for (const subscription of subscriptions) addEntry(list, subscriptionEntries, subscription, 'subscription', 'space-layers');
-    if (!subscriptions.length) list.append(node('p', 'space-empty', '暂无订阅的合集'));
-    group.append(list);
+    subscriptionList.setAttribute('role', 'region');
+    subscriptionList.setAttribute('aria-label', '我订阅的合集');
+    if (subscriptions.length) subscriptionList.tabIndex = 0;
+    for (const subscription of subscriptions) addEntry(subscriptionList, subscriptionEntries, subscription, 'subscription', 'space-layers');
+    if (!subscriptions.length) showNoSubscriptions();
+    subscriptionList.addEventListener('scroll', () => closeSubscriptionMenu?.());
+    group.append(subscriptionList);
   }
 
   let revision = 0;
@@ -70,6 +73,7 @@ function createSpaceFavorites(content, { folders, subscriptions = [], url, navig
     const sort = ['popular', 'latest'].includes(params.get('sort')) ? params.get('sort') : 'recent';
     const keyword = isSubscription ? '' : (params.get('keyword') || '').trim().slice(0, 80);
     const scope = !isSubscription && params.get('scope') === 'all' ? 'all' : 'current';
+    const allFolders = Boolean(keyword && scope === 'all');
     const page = Math.min(10000, Math.max(0, Number.parseInt(params.get('page'), 10) || 0));
     const pageUrl = (changes = {}) => url({
       [isSubscription ? 'subscription' : 'folder']: selected.id,
@@ -77,9 +81,14 @@ function createSpaceFavorites(content, { folders, subscriptions = [], url, navig
       ...(scope === 'all' ? { scope } : {}), ...changes,
     });
     active.pageUrl = pageUrl;
+    active.allFolders = allFolders;
     if (!isSubscription) {
+      active.appliedKeyword = keyword;
       active.searchInput.value = keyword;
-      active.setSearchScope(scope);
+      if (active.appliedSearchScope !== scope) {
+        active.appliedSearchScope = scope;
+        active.setSearchScope(scope);
+      }
       for (const [key, filter] of active.filters) {
         filter.href = pageUrl({ sort: key });
         if (key === sort) filter.setAttribute('aria-current', 'true');
@@ -97,7 +106,7 @@ function createSpaceFavorites(content, { folders, subscriptions = [], url, navig
       if (isSubscription) {
         videos = selected.coverVideoId ? (await api('/videos/' + encodeURIComponent(selected.coverVideoId) + '/collection')).items : [];
       } else {
-        const path = remote + '/folders' + (scope === 'all' ? '' : '/' + encodeURIComponent(selected.id)) + '/videos';
+        const path = remote + '/folders' + (allFolders ? '' : '/' + encodeURIComponent(selected.id)) + '/videos';
         videos = await interaction(path);
         const needle = keyword.toLowerCase();
         videos = videos.filter(video => video.title.toLowerCase().includes(needle));
@@ -109,13 +118,13 @@ function createSpaceFavorites(content, { folders, subscriptions = [], url, navig
       const displayed = Math.min(page, lastPage);
       active.items = videos.slice(displayed * pageSize, (displayed + 1) * pageSize);
       active.draw();
-      active.pager.replaceChildren();
-      if (displayed) active.pager.append(link(pageUrl({ page: displayed - 1 }), '上一页', 'secondary'));
-      if (lastPage) active.pager.append(node('span', '', '第 ' + (displayed + 1) + ' 页'));
-      if (displayed < lastPage) active.pager.append(link(pageUrl({ page: displayed + 1 }), '下一页', 'secondary'));
+      renderSpaceVideoPagination(active.pager, {
+        total: videos.length, pageSize, currentPage: displayed,
+        pageUrl: index => pageUrl({ page: index }), navigate, hideSinglePage: true,
+      });
     } catch {
       if (version !== revision || !layout.isConnected) return;
-      active.pager.replaceChildren();
+      active.pager.hidden = true;
       active.results.replaceChildren(node('p', 'space-empty', '视频加载失败'),
         button('重新加载', () => render(params), 'secondary'));
     } finally {
@@ -134,6 +143,24 @@ function createSpaceFavorites(content, { folders, subscriptions = [], url, navig
     element.type = 'button';
     element.onclick = action;
     return element;
+  }
+
+  async function refreshOwnFolders() {
+    if (!syncOwnFolders) return null;
+    const fresh = await interaction('/me/space').catch(() => null);
+    if (!fresh || !layout.isConnected) return null;
+    for (const updated of fresh.folders) {
+      const existing = folders.find(folder => folder.id === updated.id);
+      if (existing) {
+        Object.assign(existing, updated);
+        folderEntries.get(existing.id).lastElementChild.textContent = String(existing.count);
+      } else {
+        folders.push(updated);
+        addEntry(folderGroup, folderEntries, updated, 'folder', updated.privateFolder ? 'space-folder-lock' : 'space-folder');
+      }
+    }
+    syncOwnFolders(fresh);
+    return fresh;
   }
 
   function addGroup(title) {
@@ -155,22 +182,53 @@ function createSpaceFavorites(content, { folders, subscriptions = [], url, navig
     label.title = item.name;
     entry.append(icon(symbol), label, node('small', '', String(item.count)));
     entries.set(item.id, entry);
-    group.append(key === 'folder' && !authorId && folderEditor ? managedFolder(entry, item) : entry);
+    if (key === 'subscription') {
+      group.append(managedEntry(entry, item, [['取消订阅', () => unsubscribe(item)]], true));
+    } else if (!authorId && folderEditor) {
+      const options = [['编辑信息', () => folderEditor(item)]];
+      if (item.name !== '默认收藏夹' && deleteFolder) options.push(['删除', () => deleteFolder(item)]);
+      group.append(managedEntry(entry, item, options));
+    } else group.append(entry);
   }
 
-  function managedFolder(entry, folder) {
+  function showNoSubscriptions() {
+    subscriptionList.removeAttribute('tabindex');
+    subscriptionList.append(node('p', 'space-empty', '暂无订阅的合集'));
+  }
+
+  async function unsubscribe(item) {
+    const uid = currentAccount?.uid;
+    if (!uid || pendingUnsubscribes.has(item.id)) return;
+    pendingUnsubscribes.add(item.id);
+    try {
+      await interaction('/me/subscriptions/' + encodeURIComponent(item.id), 'DELETE');
+      if (!layout.isConnected || currentAccount?.uid !== uid) return;
+      const index = subscriptions.indexOf(item);
+      if (index === -1) return;
+      subscriptions.splice(index, 1);
+      subscriptionEntries.get(item.id).parentElement.remove();
+      subscriptionEntries.delete(item.id);
+      if (!subscriptions.length) showNoSubscriptions();
+      accountNotice('已取消订阅');
+      if (lastParams?.get('subscription') === item.id) await navigate(url());
+      else if (panel?.selected === item) await render(lastParams);
+    } catch (error) {
+      if (layout.isConnected && currentAccount?.uid === uid) accountNotice(error.message);
+    } finally {
+      pendingUnsubscribes.delete(item.id);
+    }
+  }
+
+  function managedEntry(entry, item, options, inSubscriptionList = false) {
     const row = node('div', 'personal-favorite-managed');
     const actions = node('div', 'personal-favorite-menu-anchor');
     const trigger = button('', () => setOpen(true), 'personal-favorite-menu-trigger');
-    trigger.setAttribute('aria-label', folder.name + '的操作');
+    trigger.setAttribute('aria-label', item.name + '的操作');
     const glyph = node('span');
     glyph.setAttribute('aria-hidden', 'true');
     trigger.append(glyph);
-    const menu = node('div', 'personal-favorite-menu');
-    menu.append(menuAction('编辑信息', () => folderEditor(folder)));
-    if (folder.name !== '默认收藏夹' && deleteFolder) {
-      menu.append(menuAction('删除', () => deleteFolder(folder)));
-    }
+    const menu = node('div', inSubscriptionList ? 'personal-favorite-menu personal-favorite-subscription-menu' : 'personal-favorite-menu');
+    menu.append(...options.map(([label, run]) => menuAction(label, run)));
     actions.append(trigger, menu);
     row.append(entry, actions);
     setOpen(false);
@@ -188,15 +246,32 @@ function createSpaceFavorites(content, { folders, subscriptions = [], url, navig
     return row;
 
     function setOpen(open) {
+      if (open && inSubscriptionList) {
+        if (closeSubscriptionMenu !== closeMenu) closeSubscriptionMenu?.();
+        closeSubscriptionMenu = closeMenu;
+        const rect = trigger.getBoundingClientRect();
+        menu.style.top = Math.min(rect.bottom + 3, window.innerHeight - 68) + 'px';
+        menu.style.left = Math.max(70, Math.min(rect.left + rect.width / 2, window.innerWidth - 70)) + 'px';
+        window.addEventListener('scroll', closeMenu, { once: true });
+        window.addEventListener('resize', closeMenu, { once: true });
+      } else if (inSubscriptionList && closeSubscriptionMenu === closeMenu) {
+        closeSubscriptionMenu = undefined;
+        window.removeEventListener('scroll', closeMenu);
+        window.removeEventListener('resize', closeMenu);
+      }
       menu.hidden = !open;
       trigger.setAttribute('aria-expanded', String(open));
+    }
+
+    function closeMenu() {
+      setOpen(false);
     }
 
     function menuAction(label, run) {
       return button(label, () => {
         setOpen(false);
         trigger.focus();
-        run();
+        return run();
       });
     }
   }
@@ -251,7 +326,6 @@ function createSpaceFavorites(content, { folders, subscriptions = [], url, navig
       const option = button(label + '收藏夹', () => {
         setSearchScope(value);
         scopeTrigger.focus();
-        search.requestSubmit();
       });
       options.set(value, { option, label });
       scopeOptions.append(option);
@@ -293,7 +367,9 @@ function createSpaceFavorites(content, { folders, subscriptions = [], url, navig
     search.append(scopeMenu, searchField);
     search.onsubmit = event => {
       event.preventDefault();
-      navigate(state.pageUrl({ keyword: input.value.trim(), scope: searchScope }));
+      const keyword = input.value.trim();
+      if (!keyword && !state.appliedKeyword) return;
+      navigate(state.pageUrl({ keyword, scope: searchScope }));
     };
     toolbar.append(filters, search);
 
@@ -305,34 +381,19 @@ function createSpaceFavorites(content, { folders, subscriptions = [], url, navig
     allLabel.append(all, '全选');
     const count = node('span', 'space-favorite-selection');
     count.setAttribute('role', 'status');
-    const copy = button('', () => {
-      if (!currentAccount) return openLogin(copy);
-      showSpaceFavoriteCopy(copy, [...state.selection], async () => {
-        if (panel !== state || !layout.isConnected) return;
-        state.batch = false;
-        state.selection.clear();
-        batchButton.textContent = '批量操作';
-        toolbar.hidden = false;
-        batchBar.hidden = true;
-        if (syncOwnFolders) {
-          const fresh = await interaction('/me/space').catch(() => null);
-          if (!layout.isConnected) return;
-          if (fresh) {
-            for (const folder of folders) {
-              const updated = fresh.folders.find(item => item.id === folder.id);
-              if (!updated) continue;
-              Object.assign(folder, updated);
-              folderEntries.get(folder.id).lastElementChild.textContent = String(folder.count);
-            }
-            syncOwnFolders(fresh);
-            if (panel === state) panel = null;
-          }
-        }
-        if (panel === state || !panel) await render(lastParams);
-      });
-    }, 'space-favorite-action');
+    const ownFolder = !authorId && Boolean(folderEditor) && !isSubscription;
+    const batchPath = '/me/folders/' + encodeURIComponent(selected.id) + '/batch';
+    const copy = button('', () => openCopy(), 'space-favorite-action');
     copy.append(icon('copy'), '复制至');
-    batchBar.append(allLabel, count, copy);
+    const batchActions = node('div', 'space-favorite-batch-actions');
+    const clear = button('清除失效内容', () => runBatch('clear-invalid', '已清除失效内容'), 'space-favorite-action');
+    const remove = button('取消收藏', () => runBatch('remove', '已取消收藏'), 'space-favorite-action');
+    const move = button('', () => openMove(), 'space-favorite-action');
+    move.append(icon('space-folder'), '移动至');
+    if (ownFolder) batchActions.append(clear, remove);
+    batchActions.append(copy);
+    if (ownFolder) batchActions.append(move);
+    batchBar.append(allLabel, count, batchActions);
     all.onchange = () => {
       state.selection = new Set(all.checked ? state.items.map(video => video.id) : []);
       state.draw();
@@ -340,11 +401,47 @@ function createSpaceFavorites(content, { folders, subscriptions = [], url, navig
 
     const results = node('div', 'personal-favorite-results');
     results.setAttribute('aria-live', 'polite');
-    const pager = node('nav', 'pagination');
+    const pager = node('nav', 'pagination space-video-pagination');
+    pager.hidden = true;
     pager.setAttribute('aria-label', '收藏视频分页');
     state.elements = isSubscription ? [header, results, pager] : [header, toolbar, batchBar, results, pager];
     Object.assign(state, { setSearchScope, searchInput: input, results, pager, updateSelection, draw });
     return state;
+
+    function openCopy() {
+      if (!currentAccount) return openLogin(copy);
+      showSpaceFavoriteCopy(copy, [...state.selection], finishBatch, refreshOwnFolders);
+    }
+
+    function openMove() {
+      if (!currentAccount) return openLogin(move);
+      showSpaceFavoriteMove(move, [...state.selection], selected, finishBatch, refreshOwnFolders);
+    }
+
+    async function runBatch(action, message) {
+      batchBar.inert = true;
+      try {
+        await interaction(batchPath, 'POST', { action, videoIds: [...state.selection] });
+        accountNotice(message);
+        await finishBatch();
+      } catch (error) {
+        accountNotice(error.message);
+      } finally {
+        batchBar.inert = false;
+      }
+    }
+
+    async function finishBatch() {
+      if (panel !== state || !layout.isConnected) return;
+      state.batch = false;
+      batchButton.textContent = '批量操作';
+      toolbar.hidden = false;
+      batchBar.hidden = true;
+      const fresh = await refreshOwnFolders();
+      if (panel !== state || !layout.isConnected) return;
+      if (fresh) panel = null;
+      await render(lastParams);
+    }
 
     function updateSelection() {
       const size = state.selection.size;
@@ -352,6 +449,7 @@ function createSpaceFavorites(content, { folders, subscriptions = [], url, navig
       all.checked = size > 0 && size === state.items.length;
       all.indeterminate = size > 0 && size < state.items.length;
       copy.disabled = size === 0;
+      remove.disabled = move.disabled = size === 0 || state.allFolders;
       count.textContent = '已选择' + size + '个视频';
     }
 
@@ -396,9 +494,115 @@ function spaceFavoriteDate(value) {
   return (year === new Date().getFullYear() ? '' : year + '年') + month + '月' + day + '日';
 }
 
-function showSpaceFavoriteCopy(trigger, videoIds, complete) {
+function showSpaceFavoriteFolderEditor(folder, onSaved) {
   const uid = currentAccount.uid;
-  interactionPanel('复制至', async (body, feedback, close) => {
+  interactionPanel(folder ? '收藏夹信息' : '新建收藏夹', (body, feedback, close) => {
+    const dialog = body.closest('dialog');
+    dialog.classList.add('personal-folder-dialog');
+    const closeButton = dialog.querySelector('.interaction-close');
+    closeButton.textContent = '×';
+    closeButton.setAttribute('aria-label', '关闭');
+    const form = node('form', 'personal-folder-form');
+    const name = node('input');
+    name.required = true;
+    name.placeholder = '快来给你的收藏夹命名吧';
+    name.value = folder?.name || '';
+    name.readOnly = folder?.name === '默认收藏夹';
+    const description = node('textarea');
+    description.placeholder = '可以简单描述下你的收藏夹';
+    description.rows = 4;
+    description.value = folder?.description || '';
+    const visibility = node('label', 'personal-folder-visibility');
+    const publiclyVisible = node('input', 'personal-folder-switch');
+    publiclyVisible.type = 'checkbox';
+    publiclyVisible.checked = !folder?.privateFolder;
+    publiclyVisible.setAttribute('role', 'switch');
+    visibility.append(node('span', '', '公开'), publiclyVisible);
+    const cancel = node('button', 'secondary', '取消');
+    cancel.type = 'button';
+    cancel.onclick = close;
+    const save = node('button', 'personal-primary', folder ? '保存' : '创建');
+    save.type = 'submit';
+    save.disabled = !name.value.trim();
+    let saving = false;
+
+    function textField(title, field, max) {
+      const label = node('label', 'personal-folder-field');
+      const heading = node('span', '', title);
+      if (field.required) {
+        const required = node('span', 'personal-folder-required', ' *');
+        required.setAttribute('aria-hidden', 'true');
+        heading.append(required);
+      }
+      const control = node('span', 'personal-folder-control');
+      const count = node('span', 'personal-folder-count', Array.from(field.value).length + ' / ' + max);
+      count.setAttribute('aria-hidden', 'true');
+      control.append(field, count);
+      label.append(heading, control);
+      function measure() {
+        const characters = Array.from(field.value);
+        if (characters.length > max) field.value = characters.slice(0, max).join('');
+        count.textContent = Math.min(characters.length, max) + ' / ' + max;
+        save.disabled = saving || !name.value.trim();
+      }
+      field.addEventListener('input', event => { if (!event.isComposing) measure(); });
+      field.addEventListener('compositionend', measure);
+      return label;
+    }
+
+    const actions = node('div', 'personal-folder-actions');
+    actions.append(cancel, save);
+    form.append(textField('名称', name, 20), visibility, textField('简介', description, 200), feedback, actions);
+    body.append(form);
+    dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (saving || !name.value.trim() || currentAccount?.uid !== uid) return;
+      saving = closeButton.disabled = cancel.disabled = save.disabled = true;
+      feedback.textContent = '';
+      try {
+        const draft = { name: name.value.trim(), publiclyVisible: publiclyVisible.checked, description: description.value.trim() };
+        const saved = await interaction(folder ? '/me/folders/' + encodeURIComponent(folder.id) : '/me/folders', folder ? 'PUT' : 'POST', draft);
+        close();
+        if (currentAccount?.uid === uid) await onSaved(saved, draft);
+      } catch (error) {
+        feedback.textContent = error.message;
+      } finally {
+        saving = closeButton.disabled = cancel.disabled = false;
+        save.disabled = !name.value.trim();
+      }
+    });
+    (name.readOnly ? publiclyVisible : name).focus();
+  });
+}
+
+function showSpaceFavoriteCopy(trigger, videoIds, complete, onCreate) {
+  return showSpaceFavoriteDestination(trigger, {
+    title: '将' + videoIds.length + '个视频复制至',
+    confirm: '确认复制',
+    success: '已复制到收藏夹',
+    complete, onCreate,
+    submit: destination => interaction('/me/folders/' + encodeURIComponent(destination) + '/copy', 'POST', { videoIds }),
+  });
+}
+
+function showSpaceFavoriteMove(trigger, videoIds, source, complete, onCreate) {
+  return showSpaceFavoriteDestination(trigger, {
+    title: '将' + videoIds.length + '个视频移动至',
+    confirm: '确认移动',
+    description: '移动后，所选视频将从「' + source.name + '」移除。',
+    exclude: source.id,
+    success: '已移动到收藏夹',
+    complete, onCreate,
+    submit: destination => interaction('/me/folders/' + encodeURIComponent(source.id) + '/batch', 'POST', {
+      action: 'move', destination, videoIds,
+    }),
+  });
+}
+
+function showSpaceFavoriteDestination(trigger, { title, confirm, description, exclude, success, complete, onCreate, submit }) {
+  const uid = currentAccount.uid;
+  interactionPanel(title, async (body, feedback, close) => {
     const dialog = body.closest('dialog');
     dialog.classList.add('space-favorite-copy-dialog');
     const x = dialog.querySelector('.interaction-close');
@@ -409,52 +613,76 @@ function showSpaceFavoriteCopy(trigger, videoIds, complete) {
     const { folders } = await interaction('/me/space');
     if (!dialog.open) return;
     if (currentAccount?.uid !== uid) return close();
-    feedback.textContent = folders.length ? '' : '暂无可选收藏夹';
-    const form = node('form');
+    feedback.textContent = '';
+    const form = node('form', 'space-favorite-copy-form');
     const choices = node('fieldset', 'space-favorite-copy-choices');
     choices.setAttribute('aria-label', '选择收藏夹');
     const actions = node('div', 'space-favorite-copy-actions');
-    const cancel = node('button', 'space-favorite-action', '取消');
-    cancel.type = 'button';
-    cancel.onclick = close;
-    const apply = node('button', 'space-favorite-action', '确定');
+    const apply = node('button', 'space-favorite-action', confirm);
     apply.type = 'submit';
     apply.disabled = true;
+    let destination, saving = false;
+    const add = node('button', 'space-favorite-copy-new');
+    add.type = 'button';
+    add.setAttribute('aria-haspopup', 'dialog');
+    add.append(node('span', '', '＋'), '新建收藏夹');
+    choices.append(add);
     for (const folder of folders) {
+      if (folder.id !== exclude) addFolder(folder);
+    }
+
+    function addFolder(folder, selected = false) {
       const label = node('label', 'space-favorite-copy-option');
       const radio = node('input');
       radio.type = 'radio';
       radio.name = 'folder';
       radio.value = folder.id;
       radio.required = true;
-      radio.onchange = () => { apply.disabled = false; };
-      label.append(radio, node('span', '', folder.name));
+      radio.onchange = () => {
+        destination = folder.id;
+        apply.disabled = saving;
+      };
+      label.append(radio, node('span', '', folder.name), node('small', '', String(folder.count)));
       choices.append(label);
+      if (selected) {
+        radio.checked = true;
+        destination = folder.id;
+        radio.focus();
+      }
     }
-    let saving = false;
+
+    add.onclick = () => {
+      if (currentAccount?.uid !== uid) return close();
+      feedback.textContent = '';
+      showSpaceFavoriteFolderEditor(null, async ({ id }, draft) => {
+        if (!dialog.open || currentAccount?.uid !== uid) return;
+        addFolder({ id, name: draft.name, count: 0 }, true);
+        apply.disabled = false;
+        await onCreate?.();
+      });
+    };
     dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
     form.onsubmit = async event => {
       event.preventDefault();
-      if (saving || currentAccount?.uid !== uid) return;
-      const id = new FormData(form).get('folder');
-      if (!id) return;
-      saving = apply.disabled = x.disabled = cancel.disabled = choices.disabled = true;
+      if (saving || !destination || currentAccount?.uid !== uid) return;
+      saving = apply.disabled = x.disabled = choices.disabled = true;
       feedback.textContent = '';
       try {
-        await interaction('/me/folders/' + encodeURIComponent(id) + '/copy', 'POST', { videoIds });
+        await submit(destination);
       } catch (error) {
         feedback.textContent = error.message;
         return;
       } finally {
-        saving = apply.disabled = x.disabled = cancel.disabled = choices.disabled = false;
+        saving = apply.disabled = x.disabled = choices.disabled = false;
       }
       close();
       if (currentAccount?.uid === uid) {
-        accountNotice('已复制到收藏夹');
+        accountNotice(success);
         await complete();
       }
     };
-    actions.append(cancel, apply);
+    actions.append(apply);
+    if (description) form.append(node('p', 'space-favorite-move-description', description));
     form.append(choices, feedback, actions);
     body.replaceChildren(form);
   });

@@ -1,6 +1,14 @@
 let commentsAccountHook = null;
 let commentsLifecycle;
 
+function commentLevelBadge(level) {
+  if (!/^lv[012]$/i.test(level)) return null;
+  const badge = node('img', 'comment-level-badge');
+  badge.src = '/assets/' + level.toLowerCase() + '.svg?v=3';
+  badge.alt = level.toUpperCase();
+  return badge;
+}
+
 async function setupWatchComments(videoId, getUploaderId) {
   commentsLifecycle?.abort();
   const lifecycle = commentsLifecycle = new AbortController();
@@ -8,10 +16,13 @@ async function setupWatchComments(videoId, getUploaderId) {
   const listen = (target, name, fn) => target.addEventListener(name, fn, { signal: lifecycle.signal });
   const listenDocument = (name, fn) => document.addEventListener(name, fn, { signal: lifecycle.signal });
   const list = el('comment-list'), moreComments = el('comments-more');
+  const commentTail = el('comments-tail');
   const endpoint = '/videos/' + encodeURIComponent(videoId) + '/comments';
   const mentionCards = setupCommentMentionCards({ signal: lifecycle.signal });
   const signedIn = () => typeof currentAccount !== 'undefined' && Boolean(currentAccount);
-  let requestVersion = 0, sort = 'hot', page = 1, openMenu;
+  let requestVersion = 0, commentViewVersion = 0, sort = 'hot', page = 1, openMenu;
+  let loadingComments = false;
+  commentTail.hidden = true;
   function action(text, className, callback) {
     const button = node('button', className, text);
     button.type = 'button';
@@ -284,12 +295,8 @@ async function setupWatchComments(videoId, getUploaderId) {
     const body = node('div', 'comment-body'), byline = node('div', 'comment-byline');
     byline.append(entry.authorDeleted ? node('span', '', entry.author)
       : link('/space/' + encodeURIComponent(entry.userId), entry.author));
-    if (/^lv[012]$/i.test(entry.level)) {
-      const badge = node('img', 'comment-level-badge');
-      badge.src = '/assets/' + entry.level.toLowerCase() + '.svg?v=3';
-      badge.alt = entry.level.toUpperCase();
-      byline.append(badge);
-    }
+    const badge = commentLevelBadge(entry.level);
+    if (badge) byline.append(badge);
     if (entry.authorIsUploader) byline.append(node('span', 'comment-uploader', 'UP'));
     const content = node('p', 'comment-content'), actions = node('div', 'comment-actions');
     if (reply && entry.replyToName) {
@@ -336,9 +343,9 @@ async function setupWatchComments(videoId, getUploaderId) {
       body.append(labels);
       const previews = node('div', 'comment-replies');
       const expand = async (recent = false) => {
-        const version = requestVersion;
+        const version = commentViewVersion;
         const rows = await interaction('/comments/' + entry.id + '/replies' + (recent ? '?recent=true' : ''));
-        if (!current() || version !== requestVersion || !previews.isConnected) return;
+        if (!current() || version !== commentViewVersion || !previews.isConnected) return;
         if (previews.contains(replyComposer)) closeInlineReply();
         previews.replaceChildren(...rows.map(row => renderEntry(row, true, refreshThread)));
       };
@@ -355,9 +362,13 @@ async function setupWatchComments(videoId, getUploaderId) {
 
   async function load(nextSort, nextPage = 1, keepRows = false) {
     if (!current()) return;
-    closeMenu();
+    if (nextPage === 1) {
+      commentViewVersion++;
+      closeMenu();
+    }
     if (nextPage === 1 && !keepRows) closeInlineReply();
     const version = ++requestVersion;
+    loadingComments = true;
     const member = signedIn();
     function selectSort() {
       sort = nextSort;
@@ -366,6 +377,7 @@ async function setupWatchComments(videoId, getUploaderId) {
     }
     if (!keepRows) selectSort();
     if (nextPage === 1 && !keepRows) {
+      commentTail.hidden = true;
       list.setAttribute('data-preview', 'false');
       list.textContent = '正在加载评论…';
     }
@@ -380,28 +392,34 @@ async function setupWatchComments(videoId, getUploaderId) {
       }
       page = nextPage;
       el('comment-total').textContent = shortCount(data.total);
-      const rows = (member ? data.items : data.items.slice(0, 2)).map(entry => renderEntry(entry));
+      const shown = new Set(nextPage === 1 ? [] : Array.from(list.children, row => row.dataset.commentKey));
+      const rows = (member ? data.items : data.items.slice(0, 2))
+        .filter(entry => !shown.has('comment:' + entry.id))
+        .map(entry => renderEntry(entry));
       if (nextPage === 1) list.replaceChildren(...rows);
       else list.append(...rows);
       list.setAttribute('data-preview', String(!member && rows.length > 0));
       if (nextPage === 1 && !rows.length) list.append(node('p', 'comments-empty', '还没有评论'));
-      moreComments.textContent = member ? '加载更多评论' : '登录后查看 ' + data.total + ' 条评论';
-      moreComments.hidden = member ? page * 20 >= data.total : data.total === 0;
+      moreComments.textContent = '登录后查看 ' + data.total + ' 条评论';
+      moreComments.hidden = member || data.total === 0;
+      commentTail.hidden = !member || !data.items.length || page >= 10000 || page * 20 >= data.total;
+      commentObserver.disconnect();
+      if (!commentTail.hidden) commentObserver.observe(commentTail);
     } catch {
       if (!current() || version !== requestVersion) return;
       if (nextPage === 1 && !keepRows) list.textContent = '评论加载失败，请刷新重试';
-      else {
-        if (!keepRows) moreComments.hidden = false;
-        accountNotice('评论加载失败，请重试');
-      }
+      else accountNotice('评论加载失败，请重试');
     } finally {
-      if (current() && version === requestVersion) moreComments.disabled = false;
+      if (current() && version === requestVersion) {
+        loadingComments = false;
+        moreComments.disabled = false;
+      }
     }
   }
 
   el('comments-hot').onclick = () => load('hot');
   el('comments-latest').onclick = () => signedIn() ? load('latest') : openLogin(el('comments-latest'));
-  moreComments.onclick = () => signedIn() ? load(sort, page + 1) : openLogin(moreComments);
+  moreComments.onclick = () => openLogin(moreComments);
   const guest = el('comment-guest'), form = el('comment-entry-form');
   const input = el('comment-text'), send = el('comment-send'), avatarImage = el('comment-current-avatar');
   const fileInput = el('comment-image-file'), preview = el('comment-image-preview'), previewImage = el('comment-preview-image');
@@ -583,6 +601,12 @@ async function setupWatchComments(videoId, getUploaderId) {
     updateSend();
   }
   if (commentsAccountHook) window.removeEventListener('accountchange', commentsAccountHook);
+  const commentObserver = new IntersectionObserver(entries => {
+    if (current() && signedIn() && !loadingComments && !commentTail.hidden && entries.some(entry => entry.isIntersecting)) {
+      load(sort, page + 1);
+    }
+  }, { rootMargin: '0px 0px 280px' });
+  lifecycle.signal.addEventListener('abort', () => commentObserver.disconnect(), { once: true });
   commentsAccountHook = () => { updateComposer(); load(signedIn() ? sort : 'hot'); };
   window.addEventListener('accountchange', commentsAccountHook);
   updateComposer();
@@ -592,11 +616,11 @@ async function setupWatchComments(videoId, getUploaderId) {
   const targetKind = query.has('reply') ? 'reply' : 'comment';
   const targetId = query.get(targetKind);
   if (targetId && /^[0-9]{1,20}$/.test(targetId)) {
-    const version = requestVersion;
+    const version = commentViewVersion;
     try {
       const data = await api(endpoint + '/locate?' + new URLSearchParams({ kind: targetKind, target: targetId }));
       if (!current()) return;
-      if (version !== requestVersion || !list.isConnected) return;
+      if (version !== commentViewVersion || !list.isConnected) return;
       const key = targetKind + ':' + targetId;
       const existing = list.querySelector('[data-comment-key="comment:' + data.items[0]?.id + '"]');
       const entry = data.items[0] && renderEntry(data.items[0], false, undefined, true);
