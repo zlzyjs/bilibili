@@ -8,6 +8,28 @@
 .interaction-status { margin:10px 0 0; color:#b42318; font-size:14px; }
 .interaction-option { display:flex; align-items:center; gap:10px; padding:8px 2px; }
 .interaction-option input { accent-color:#00aeec; }
+.interaction-dialog.account-report-dialog {
+  --report-accent:var(--blue);
+  box-sizing:border-box;width:min(600px,calc(100% - 32px));height:min(600px,calc(100dvh - 32px));
+  max-height:none;padding:40px 24px 24px;border-radius:12px
+}
+.account-report-dialog[open]{display:flex;flex-direction:column}
+.account-report-dialog h2{margin:0 32px 8px;text-align:center;font-size:17px;font-weight:500}
+.account-report-dialog .interaction-close{top:16px;right:16px;font-size:23px;line-height:1;color:#61666d}
+.account-report-dialog .interaction-body,.account-report-form{display:flex;flex:1;flex-direction:column;min-height:0}
+.account-report-reasons{display:grid;gap:4px;overflow:auto;margin:0;padding:0;border:0;min-width:0}
+.account-report-reasons legend{margin-bottom:8px;padding:0;font-size:14px}
+.account-report-reason{display:flex;align-items:center;gap:8px;min-height:20px;font-size:14px;line-height:1.45;cursor:pointer}
+.account-report-reason .report-radio{width:14px;height:14px;margin:0;border-color:var(--line)}
+.account-report-reason .report-radio:checked{border-color:var(--report-accent)}
+.account-report-details{display:grid;gap:8px;font-size:14px}
+.account-report-details textarea{resize:vertical;padding:8px;border:1px solid var(--line);border-radius:6px;font:inherit}
+.account-report-actions{display:grid;grid-template-columns:1fr 1fr;gap:12px;width:min(100%,340px);margin:auto auto 0;padding-top:16px}
+.account-report-actions button{height:34px;padding:0;border:1px solid var(--line);border-radius:8px;font-size:14px}
+.account-report-actions .login-primary{background:var(--blue);border-color:var(--blue);color:#fff}
+.account-report-dialog .interaction-status:empty{display:none}
+.account-report-dialog .interaction-status{flex:none}
+@media(max-width:600px){.interaction-dialog.account-report-dialog{padding:28px 16px 16px}}
 .video-favorite-dialog {
   --report-accent: #00aeec;
   box-sizing: border-box;

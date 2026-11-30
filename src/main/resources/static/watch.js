@@ -5,7 +5,13 @@ async function loadWatchPage() {
   let playlist = new URLSearchParams(location.search).get('playlist');
   const legacyFolder = new URLSearchParams(location.search).get('fav');
   if (!playlist && /^\d+$/.test(legacyFolder || '')) playlist = 'folder-' + legacyFolder;
-  let folderPlaylist = /^folder-(\d+)$/.exec(playlist || '');
+  const parseFolderPlaylist = value => {
+    const own = /^folder-(\d+)$/.exec(value || '');
+    if (own) return { folder: own[1], owner: null };
+    const published = /^public-folder-(\d+)-(\d+)$/.exec(value || '');
+    return published ? { owner: published[1], folder: published[2] } : null;
+  };
+  let folderPlaylist = parseFolderPlaylist(playlist);
   let activePlaylist = '';
   const playbackUrl = video => '/video/' + encodeURIComponent(video.id)
     + (activePlaylist ? '?playlist=' + encodeURIComponent(activePlaylist) : '');
@@ -767,9 +773,11 @@ async function loadWatchPage() {
     el('collection-title').textContent = isFolder ? folder.name : collection.title;
     const position = (queueIndex + 1) + '/' + queue.length;
     el('collection-position').textContent = isFolder ? position : '(' + position + ')';
-    el('collection-plays').textContent = isFolder ? (viewerName ? '创建者：' + viewerName : '') : shortCount(collection.plays) + '播放';
+    const folderOwner = isFolder && (folder.ownerName || (!folderPlaylist.owner ? viewerName : ''));
+    el('collection-plays').textContent = isFolder ? (folderOwner ? '创建者：' + folderOwner : '') : shortCount(collection.plays) + '播放';
     if (isFolder) {
-      el('folder-more').href = '/me?tab=favorites&folder=' + encodeURIComponent(folderPlaylist[1]);
+      const folderSpace = folderPlaylist.owner ? '/space/' + encodeURIComponent(folderPlaylist.owner) : '/me';
+      el('folder-more').href = folderSpace + '?tab=favorites&folder=' + encodeURIComponent(folderPlaylist.folder);
       renderFolderControls();
       setFolderExpanded(true);
     }
@@ -827,14 +835,17 @@ async function loadWatchPage() {
     const request = ++queueRequest;
     const requestedId = id;
     renderQueue(null, collectionItems);
-    if (!folderPlaylist || !signedIn) return;
+    if (!folderPlaylist || (!folderPlaylist.owner && !signedIn)) return;
+    const { owner, folder: folderId } = folderPlaylist;
+    const source = owner ? '/authors/' + encodeURIComponent(owner) : '/me';
     try {
-      const [space, videos] = await Promise.all([
-        interaction('/me/space'), interaction('/me/folders/' + folderPlaylist[1] + '/videos')
+      const [space, videos, ownerProfile] = await Promise.all([
+        interaction(source + '/space'), interaction(source + '/folders/' + encodeURIComponent(folderId) + '/videos'),
+        owner ? api('/authors/' + encodeURIComponent(owner)).catch(() => null) : null,
       ]);
       if (request !== queueRequest || requestedId !== id) return;
-      const folder = space.folders.find(item => String(item.id) === folderPlaylist[1]);
-      if (folder && videos.some(video => String(video.id) === id)) renderQueue(folder, videos);
+      const folder = space.folders.find(item => String(item.id) === folderId);
+      if (folder && videos.some(video => String(video.id) === id)) renderQueue({ ...folder, ownerName: ownerProfile?.name }, videos);
     } catch { /* Keep the video's regular sidebar if the folder is unavailable. */ }
   }
   window.addEventListener('accountchange', refreshQueue);
@@ -883,7 +894,7 @@ async function loadWatchPage() {
     if (push) history.pushState(null, '', href);
     const query = new URLSearchParams(location.search);
     playlist = query.get('playlist') || (query.get('fav') ? 'folder-' + query.get('fav') : '');
-    folderPlaylist = /^folder-(\d+)$/.exec(playlist || '');
+    folderPlaylist = parseFolderPlaylist(playlist);
     activePlaylist = playlist === 'collection' || folderPlaylist ? playlist : '';
     const revision = videoRevision + 1;
     ++queueRequest;

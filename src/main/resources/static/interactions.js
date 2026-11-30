@@ -12,10 +12,12 @@ function memberAction(button, action) {
   };
 }
 
+let interactionPanelSequence = 0;
+
 function interactionPanel(title, build, fullscreenParent = document.body) {
   const dialog = node('dialog', 'interaction-dialog');
   const heading = node('h2', '', title);
-  heading.id = 'interaction-dialog-title';
+  heading.id = 'interaction-dialog-title-' + ++interactionPanelSequence;
   dialog.setAttribute('aria-labelledby', heading.id);
   const close = node('button', 'interaction-close', '关闭');
   close.type = 'button';
@@ -88,6 +90,79 @@ function reportInteraction(kind, id, done) {
       done?.();
     });
   }, document.fullscreenElement || document.body);
+}
+
+function accountReportInteraction(id) {
+  if (document.querySelector('.account-report-dialog[open]')) return;
+  interactionPanel('账号举报', async (body, status, close) => {
+    const dialog = body.closest('dialog');
+    dialog.classList.add('account-report-dialog');
+    const dismiss = dialog.querySelector('.interaction-close');
+    dismiss.textContent = '×';
+    dismiss.setAttribute('aria-label', '关闭账号举报');
+    status.textContent = '正在加载举报理由…';
+    const reasons = await interaction('/reports/account/reasons');
+    if (!dialog.open) return;
+    if (!reasons.length) { status.textContent = '当前没有可选的举报理由'; return; }
+    status.textContent = '';
+
+    const form = node('form', 'account-report-form');
+    const reasonsField = node('fieldset', 'account-report-reasons');
+    reasonsField.append(node('legend', '', '举报理由（必选，单选）'));
+    const description = node('textarea');
+    description.maxLength = 200;
+    description.rows = 4;
+    const details = node('label', 'account-report-details');
+    details.hidden = true;
+    details.append(node('span', '', '补充说明（选填）'), description);
+
+    const actions = node('div', 'account-report-actions');
+    const cancel = node('button', '', '取消');
+    cancel.type = 'button';
+    cancel.onclick = close;
+    const send = node('button', 'login-primary', '提交');
+    send.type = 'submit';
+    actions.append(cancel, send);
+    let selected;
+    for (const { id, name } of reasons) {
+      const label = node('label', 'account-report-reason');
+      const radio = node('input', 'report-radio');
+      radio.type = 'radio';
+      radio.name = 'reason';
+      radio.value = id;
+      radio.required = true;
+      radio.onchange = () => {
+        selected = { id, needsDetails: name.startsWith('侵犯') };
+        send.textContent = selected.needsDetails ? '下一步' : '提交';
+      };
+      label.append(radio, node('span', '', name));
+      reasonsField.append(label);
+    }
+    form.append(reasonsField, details, actions);
+    body.append(form);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (!selected || send.disabled) return;
+      if (selected.needsDetails && details.hidden) {
+        reasonsField.hidden = true;
+        details.hidden = false;
+        send.textContent = '提交';
+        description.focus();
+        return;
+      }
+      send.disabled = true;
+      status.textContent = '';
+      try {
+        await interaction('/reports/account/' + id, 'POST', { reason: selected.id, description: description.value.trim() });
+        close();
+        accountNotice('举报已受理', 'space');
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        send.disabled = false;
+      }
+    };
+  });
 }
 
 async function danmakuReportInteraction(container, danmaku, onComplete, sidebar = false) {
@@ -376,12 +451,14 @@ function showVideoLikeCelebration(button, enabled) {
   artwork.decode().then(() => { celebration.hidden = false; }).catch(() => celebration.remove());
 }
 
-function setupAuthorInteractions(id, root, renderFollowers, signal) {
+function setupAuthorInteractions(id, root, renderFollowers, signal, { initialRelation, onRelation } = {}) {
   const follow = [...root.querySelectorAll('[data-interaction=follow]')];
   const block = root.querySelector('[data-interaction=block]');
+  const unblock = root.querySelector('[data-interaction=unblock]');
   const message = root.querySelector('[data-interaction=message]');
   const report = root.querySelector('[data-interaction=account-report]');
   const resource = '/authors/' + id + '/relation';
+  let mutationVersion = 0, refreshVersion = 0;
   const apply = (result) => {
     if (signal?.aborted) return;
     if (renderFollowers) renderFollowers(result.followers);
@@ -391,42 +468,63 @@ function setupAuthorInteractions(id, root, renderFollowers, signal) {
     }
     if (block) {
       pressInteraction(block, result.blocked);
-      block.textContent = result.blocked ? '移出黑名单' : '加入黑名单';
+      block.textContent = result.blocked ? (unblock ? '移除黑名单' : '移出黑名单') : '加入黑名单';
     }
+    onRelation?.(result);
+  };
+  const updateOwnControls = uid => {
+    [...follow, block, message, report].filter(Boolean).forEach(button => { button.hidden = uid === id; });
   };
   const refresh = async () => {
     const uid = currentAccount?.uid;
-    [...follow, block, message, report].filter(Boolean).forEach(button => { button.hidden = uid === id; });
+    const version = ++refreshVersion, mutation = mutationVersion;
+    updateOwnControls(uid);
     const result = await interaction(resource);
-    if (!signal?.aborted && currentAccount?.uid === uid) apply(result);
+    if (currentAccount?.uid === uid && version === refreshVersion && mutation === mutationVersion) apply(result);
   };
   follow.forEach(button => memberAction(button, async () => {
+    const uid = currentAccount?.uid;
+    const version = ++mutationVersion;
     const state = await interaction(resource);
-    apply(await interaction(resource + '/follow', 'PUT', { enabled: !state.following }));
+    if (signal?.aborted || currentAccount?.uid !== uid || version !== mutationVersion) return;
+    const result = await interaction(resource + '/follow', 'PUT', { enabled: !state.following });
+    if (currentAccount?.uid === uid && version === mutationVersion) {
+      refreshVersion++;
+      apply(result);
+    }
   }));
-  if (block) memberAction(block, async () => {
-    const state = await interaction(resource);
-    apply(await interaction(resource + '/block', 'PUT', { enabled: !state.blocked }));
-  });
+  if (block) {
+    const changeBlock = async enabled => {
+      if (unblock) block.disabled = unblock.disabled = true;
+      const uid = currentAccount?.uid;
+      const version = ++mutationVersion;
+      try {
+        const result = await interaction(resource + '/block', 'PUT', { enabled });
+        if (signal?.aborted || currentAccount?.uid !== uid || version !== mutationVersion) return;
+        refreshVersion++;
+        apply(result);
+        if (unblock) accountNotice(result.blocked ? '拉黑成功' : '解除拉黑成功', 'space');
+      } finally {
+        if (unblock) block.disabled = unblock.disabled = false;
+      }
+    };
+    memberAction(block, async () => {
+      const blocked = unblock ? block.getAttribute('aria-pressed') === 'true' : (await interaction(resource)).blocked;
+      await changeBlock(!blocked);
+    });
+    if (unblock) memberAction(unblock, () => changeBlock(false));
+  }
   if (message) memberAction(message, () => {
     location.assign('/messages?' + new URLSearchParams({ uid: id }));
   });
-  if (report) memberAction(report, () => reportInteraction('account', id));
+  if (report) memberAction(report, () => accountReportInteraction(id));
   const refreshQuietly = () => refresh().catch(() => {});
   window.addEventListener('accountchange', refreshQuietly, { signal });
-  refreshQuietly();
+  if (initialRelation) {
+    updateOwnControls(currentAccount?.uid);
+    apply(initialRelation);
+  } else refreshQuietly();
   return apply;
-}
-
-function setupPeopleList(button, id, kind, title) {
-  memberAction(button, () => interactionPanel(title, async body => {
-    const people = await interaction('/authors/' + id + '/relations/' + kind);
-    appendInteractionList(body, people, person => {
-      const row = node('li');
-      row.append(link('/space/' + person.id, person.name));
-      return row;
-    });
-  }));
 }
 
 function videoCoinInteraction(id, uid, remaining, applyCoins, applyLike, showCoinLimit) {

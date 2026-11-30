@@ -216,5 +216,27 @@ class E {
   assert.equal(el('watch-mini-toggle').attributes['aria-pressed'],'false','manual dismissal survives scrolling up and back down');
   assert.equal(el('watch-mini-toggle').hidden,false,'toggle remains available after dismissal');
   el('watch-mini-toggle').onclick();assert.equal(el('watch-mini-toggle').attributes['aria-pressed'],'true');
-  console.log('PASS: empty comment notice, text and image publishing, two-comment/two-reply cap, login gates, sorting, recommendation expand/collapse, floating same player, drag boundary');
+  const requestedPages = [];
+  context.api = async url => {
+    const page = Number(new URL(url, 'http://localhost').searchParams.get('page'));
+    requestedPages.push(page);
+    const ids = page === 1 ? Array.from({length:20}, (_, index) => index + 1) : [21];
+    return {total:21, items:ids.map(id => ({...item, id, replyCount:0, replies:[]}))};
+  };
+  await context.setupWatchComments('123');
+  const firstComment = el('comment-list').children[0];
+  assert.equal(el('comments-more').hidden, true);
+  assert.equal(el('comments-tail').hidden, false);
+  observer([{isIntersecting:false}]);
+  assert.deepEqual(requestedPages, [1]);
+  observer([{isIntersecting:true}]);
+  observer([{isIntersecting:true}]);
+  await new Promise(setImmediate);
+  assert.deepEqual(requestedPages, [1, 2]);
+  assert.equal(el('comment-list').children.length, 21);
+  assert.equal(el('comment-list').children[0], firstComment);
+  assert.equal(el('comments-tail').hidden, true);
+  observer([{isIntersecting:true}]);
+  assert.deepEqual(requestedPages, [1, 2]);
+  console.log('PASS: comment publishing, reply previews, login gates, sorting, continuous scrolling, recommendations, floating player');
 })().catch(e=>{console.error(e);process.exitCode=1;});
