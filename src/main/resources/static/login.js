@@ -38,6 +38,7 @@ function accountNotice(message, placement, anchor) {
   notice.classList.toggle('coin-success-notice', placement === 'coin-success');
   notice.classList.toggle('coin-limit-notice', placement === 'coin-limit');
   notice.classList.toggle('comment-block-notice', placement === 'comment-block');
+  notice.classList.toggle('space-notice', placement === 'space');
   notice.style.removeProperty('--notice-left');
   notice.style.removeProperty('--notice-top');
   notice.textContent = message;
