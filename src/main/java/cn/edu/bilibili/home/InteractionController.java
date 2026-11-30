@@ -566,6 +566,27 @@ class InteractionController {
         }).list();
     }
 
+    @DeleteMapping("/history")
+    @Transactional
+    ResponseEntity<Void> deleteHistory(@RequestBody HistoryDeletion input, HttpServletRequest request) {
+        var member = write(request, "历史记录", "Lv0");
+        if (input.videoIds() == null || input.videoIds().isEmpty() || input.videoIds().size() > 100
+                || input.videoIds().stream().anyMatch(id -> id == null || !id.matches("[1-9][0-9]{0,19}"))) {
+            throw error(BAD_REQUEST, "请选择 1 至 100 条历史记录");
+        }
+        jdbc.sql("DELETE FROM browsinghistorytable WHERE UID=CAST(:uid AS UNSIGNED) AND VideoID IN (:ids)")
+                .param("uid", member.uid()).param("ids", input.videoIds()).update();
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/history/all")
+    ResponseEntity<Void> clearHistory(HttpServletRequest request) {
+        var member = write(request, "历史记录", "Lv0");
+        jdbc.sql("DELETE FROM browsinghistorytable WHERE UID=CAST(:uid AS UNSIGNED)")
+                .param("uid", member.uid()).update();
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/search-history")
     ResponseEntity<Void> searchHistory(@RequestBody Text input, HttpServletRequest request) {
         var member = write(request, "视频搜索", "Lv0");
@@ -1244,6 +1265,7 @@ class InteractionController {
     record MentionUser(String uid, String name, boolean followed, long followers) {}
     record MentionProfile(MysqlVideoCatalog.Author author, long likes) {}
     record NumberInput(Integer value) {}
+    record HistoryDeletion(List<String> videoIds) {}
     record TimedText(String value, Integer position, String mode, String size, String color) {}
     record Report(String reason, String description, Boolean blockAuthor) {}
     record Reason(String id, String name, String description) {}

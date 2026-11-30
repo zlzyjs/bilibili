@@ -631,6 +631,7 @@ async function loadSpace() {
       }
     }
   } catch (error) {
-    content.replaceChildren(node('p', 'space-empty', error.message === '404' ? '作者不存在，请返回首页选择其他作者' : '空间加载失败，请稍后重试'));
+    console.error('Author space initialization failed:', error);
+    content.replaceChildren(node('p', 'space-empty', error.message === '404' ? '用户不存在或账号当前不可访问，请返回首页选择其他作者' : '空间加载失败，请稍后重试'));
   }
 }

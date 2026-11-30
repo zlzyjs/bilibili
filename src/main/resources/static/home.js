@@ -518,6 +518,15 @@ async function init() {
     loadCategories();
     return;
   }
+  if (path === '/history') {
+    document.body.classList.add('history-page');
+    document.querySelector('.channels').hidden = true;
+    document.querySelector('.feed').hidden = true;
+    document.title = '历史记录 - dilidili';
+    setupChannelNavigation();
+    loadCategories();
+    return;
+  }
   if (path === '/messages') {
     document.body.classList.add('message-center-page');
     document.querySelector('.channels').hidden = true;
@@ -784,4 +793,14 @@ if (home || category) {
     if (home) el('refresh').hidden = items.length < 2 * featuredCardCount();
   });
 }
-init();
+// Page initialization uses helpers from the deferred login and interaction scripts.
+// DOMContentLoaded fires only after all deferred scripts have finished evaluating.
+function startPage() {
+  init().catch(error => {
+    console.error('Page initialization failed:', error);
+    const target = authorId ? el('space-content') : document.querySelector('.feed');
+    if (target) target.replaceChildren(node('p', 'space-empty', '页面加载失败，请刷新重试'));
+  });
+}
+if (document.readyState !== 'complete') document.addEventListener('DOMContentLoaded', startPage, { once: true });
+else startPage();

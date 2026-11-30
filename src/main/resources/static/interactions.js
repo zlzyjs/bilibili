@@ -2,6 +2,12 @@ async function interaction(path, method = 'GET', body, keepalive = false, csrfTo
   return apiRequest('/api/interactions', path, { method, body, keepalive, csrfToken, fallback: '互动操作失败，请稍后重试' });
 }
 
+function historyRecordingEnabled(uid) {
+  if (uid == null) return true;
+  try { return localStorage.getItem('dd-history-recording-' + String(uid)) !== 'false'; }
+  catch { return true; }
+}
+
 function memberAction(button, action) {
   button.onclick = async () => {
     if (!currentAccount) return openLogin(button);
@@ -916,6 +922,7 @@ function setupVideoInteractions(id, author, player, duration, onDanmaku, authorN
   const currentPosition = () => Math.max(0, Math.min(duration, Math.floor(player.currentTime)));
   async function saveProgress(final = false) {
     if (!viewer || !progressReady || saving || !played || (final && !progressToken)) return;
+    if (!historyRecordingEnabled(viewer)) return;
     const value = currentPosition();
     if (value === lastSaved) return;
     saving = true;
@@ -1251,6 +1258,12 @@ function navDropdown(button, className, build) {
   panel.addEventListener('mouseleave', hide);
   panel.addEventListener('focusin', () => clearTimeout(hideTimer));
   panel.addEventListener('focusout', hide);
+  if (className === 'dd-history') window.addEventListener('historychange', () => {
+    request++;
+    loaded = false;
+    panel.replaceChildren();
+    if (wrap.classList.contains('open')) show();
+  });
   window.addEventListener('accountchange', () => {
     request++;
     loaded = false;
@@ -1338,7 +1351,7 @@ function setupHistoryDropdown(button) {
     const panel = node('div', 'dd-history-page');
     const all = node('button', 'dd-all-btn', '查看全部历史');
     all.type = 'button';
-    all.onclick = openHistoryPanel;
+    all.onclick = () => location.assign('/history');
     if (rows.length) {
       const today = historyDay(Date.now());
       const lists = [[], []];
@@ -1375,7 +1388,7 @@ function setupNav() {
     setupFavoriteDropdown(favorites);
   }
   if (history) {
-    memberAction(history, () => openHistoryPanel());
+    memberAction(history, () => location.assign('/history'));
     setupHistoryDropdown(history);
   }
 }
