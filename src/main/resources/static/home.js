@@ -537,6 +537,15 @@ async function init() {
     loadCategories();
     return;
   }
+  if (path === '/level') {
+    document.querySelector('.channels').hidden = true;
+    document.querySelector('.feed').hidden = true;
+    el('level-page').hidden = false;
+    document.title = '正式会员等级相关 - dilidili';
+    setupChannelNavigation();
+    loadCategories();
+    return;
+  }
   document.body.classList.toggle('discovery-page', discoveryPage);
   document.body.classList.toggle('watch-page', watching);
   document.body.classList.toggle('channel-page', Boolean(category));

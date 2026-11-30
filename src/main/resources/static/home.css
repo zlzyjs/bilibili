@@ -367,11 +367,19 @@ body:not(.inner-page) .home-logo{display:none}
 .account-card-wallet{display:flex;align-items:baseline;justify-content:center;margin:0 0 6px;font-size:12px;line-height:20px;color:#9499a0}
 .account-card-wallet span+span{margin-left:10px}
 .account-card-wallet b{margin-left:5px;color:#18191c;font-weight:400}
-.account-card-level{display:flex;align-items:center;margin:0 0 6px}
+.account-card-level{position:relative;display:flex;align-items:center;margin:0 0 6px}
 .level-badge{display:block;width:32px;height:16px;flex:none;object-fit:contain}
 .level-to{filter:grayscale(1);opacity:.65}
 .level-bar{flex:1;height:2px;margin:0 6px;background:#e3e5e7;overflow:hidden}
 .level-bar i{display:block;height:100%;background:#f3cb85}
+.level-tip{position:absolute;left:calc(100% + 12px);top:-14px;display:none;width:250px;padding:14px 16px;border-radius:8px;background:#fff;color:#18191c;box-shadow:0 0 20px rgba(0,0,0,.14);font-size:12px;line-height:18px}
+.level-tip::before{content:"";position:absolute;right:100%;top:0;width:14px;height:100%}
+.level-tip strong{display:block;margin-bottom:8px;font-size:14px;font-weight:500}
+.level-tip p{margin:0 0 8px;font-weight:500}
+.level-tip p:last-of-type{margin-bottom:0}
+.level-tip small{display:block;font-weight:400;color:#9499a0}
+.level-tip a{display:inline-block;margin-top:10px;color:#00aeec}
+.account-card-level:hover .level-tip{display:block}
 .level-next{display:block;min-height:16px;margin-bottom:10px;color:#c9ccd0;font-size:12px;line-height:16px;text-align:center}
 .account-card-stats{display:flex;justify-content:space-between;margin:0 0 12px;padding:0 20px;text-align:center}
 .account-card-stats a{display:flex;flex-direction:column;align-items:center}

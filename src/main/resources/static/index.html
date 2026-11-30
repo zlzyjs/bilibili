@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
@@ -6,7 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>dilidili · 第二组课程项目</title>
   <link rel="stylesheet" href="/nav-brand.css?v=1">
-  <link rel="stylesheet" href="/home.css?v=97">
+  <link rel="stylesheet" href="/home.css?v=99">
+  <link rel="stylesheet" href="/level.css?v=15">
   <link rel="stylesheet" href="/watch.css?v=20261129-7">
   <link rel="stylesheet" href="/watch-fullscreen.css?v=4">
   <link rel="stylesheet" href="/banner-leaves.css?v=1">
@@ -28,8 +29,8 @@
   <script src="/comment-mentions.js?v=20261129" defer></script>
   <script src="/watch-comments.js?v=20261129-14" defer></script>
   <script src="/watch.js?v=20261130-1" defer></script>
-  <script src="/home.js?v=49" defer></script>
-  <script src="/login.js?v=20" defer></script>
+  <script src="/home.js?v=50" defer></script>
+  <script src="/login.js?v=22" defer></script>
   <script src="/interactions.js?v=20261130-history-recording" defer></script>
   <link rel="stylesheet" href="/messages.css?v=20261128">
   <script src="/messages.js?v=20261128" defer></script>
@@ -124,6 +125,7 @@
               <img id="card-level" class="level-badge" src="/assets/lv0.svg" alt="LV0" width="32" height="16">
               <div class="level-bar" aria-hidden="true"><i id="card-level-bar"></i></div>
               <img id="card-level-to" class="level-badge level-to" src="/assets/lv1.svg" alt="LV1" width="32" height="16">
+              <div id="card-level-tip" class="level-tip" role="tooltip"></div>
             </div>
             <span id="card-level-next" class="level-next"></span>
             <div class="account-card-stats">
@@ -387,6 +389,67 @@
       <h1 id="service-title"></h1>
       <p id="service-message"></p>
       <a class="secondary" href="/">返回首页</a>
+    </section>
+    <section id="level-page" class="level-page" hidden>
+      <img class="level-banner" src="/assets/level-banner.png" alt="正式会员等级相关">
+      <div class="level-content">
+        <h1 class="level-title">正式会员等级相关</h1>
+        <details class="level-faq">
+          <summary><b>01</b>正式会员等级有什么用处？</summary>
+          <div class="level-answer"><p>正式会员等级是账号在站内活跃度的体现，等级越高可使用的社区功能越多，具体权益对照见下方「什么是正式会员等级？」。</p></div>
+        </details>
+        <details class="level-faq" open>
+          <summary><b>02</b>什么是正式会员等级？</summary>
+          <div class="level-answer">
+            <p>正式会员等级是正式会员在网站活跃度的展现，不同的正式会员等级会赋予不同的社区特权，只有通过答题测试成为正式会员后才能拥有正式会员等级。</p>
+            <p>只有获得足够经验值才能提升正式会员等级，各等级要求经验值如下：</p>
+            <div class="level-tv">
+              <div class="level-tv-screen">
+                <table class="level-table">
+                  <thead><tr><th>权益与等级</th><th>Lv0</th><th>Lv1</th><th>Lv2</th></tr></thead>
+                  <tbody>
+                    <tr class="cond"><th>达成条件</th><td>注册成功</td><td>通过答题测试</td><td>观看视频获得<em>一定经验值</em></td></tr>
+                    <tr><th>个人资料</th><td>√</td><td>√</td><td>√</td></tr>
+                    <tr><th>会员等级</th><td>√</td><td>√</td><td>√</td></tr>
+                    <tr><th>历史记录</th><td>√</td><td>√</td><td>√</td></tr>
+                    <tr><th>我的关注</th><td>√</td><td>√</td><td>√</td></tr>
+                    <tr><th>我的粉丝</th><td>√</td><td>√</td><td>√</td></tr>
+                    <tr><th>我的收藏</th><td>×</td><td>√</td><td>√</td></tr>
+                    <tr><th>我的合集</th><td>×</td><td>×</td><td>√</td></tr>
+                    <tr><th>推荐视频</th><td>√</td><td>√</td><td>√</td></tr>
+                    <tr><th>热门视频</th><td>√</td><td>√</td><td>√</td></tr>
+                    <tr><th>视频分区</th><td>√</td><td>√</td><td>√</td></tr>
+                    <tr><th>搜索视频/UP主</th><td>√</td><td>√</td><td>√</td></tr>
+                    <tr><th>搜索历史</th><td>√</td><td>√</td><td>√</td></tr>
+                    <tr><th>视频详情</th><td>√</td><td>√</td><td>√</td></tr>
+                    <tr><th>视频播放</th><td>√</td><td>√</td><td>√</td></tr>
+                    <tr><th>发送弹幕</th><td>×</td><td>×</td><td>√</td></tr>
+                    <tr><th>标签相关</th><td>√</td><td>√</td><td>√</td></tr>
+                    <tr><th>点赞视频/弹幕/评论/回复</th><td>×</td><td>√</td><td>√</td></tr>
+                    <tr><th>投币视频</th><td>×</td><td>√</td><td>√</td></tr>
+                    <tr><th>收藏视频</th><td>×</td><td>√</td><td>√</td></tr>
+                    <tr><th>收藏合集</th><td>×</td><td>√</td><td>√</td></tr>
+                    <tr><th>举报视频/弹幕/评论/回复</th><td>×</td><td>√</td><td>√</td></tr>
+                    <tr><th>转发视频</th><td>×</td><td>√</td><td>√</td></tr>
+                    <tr><th>反馈视频</th><td>×</td><td>√</td><td>√</td></tr>
+                    <tr><th>发布评论</th><td>×</td><td>×</td><td>√</td></tr>
+                    <tr><th>回复评论</th><td>×</td><td>×</td><td>√</td></tr>
+                    <tr><th>为UP主充电</th><td>×</td><td>×</td><td>√</td></tr>
+                    <tr><th>视频投稿</th><td>×</td><td>×</td><td>√</td></tr>
+                    <tr><th>草稿箱</th><td>×</td><td>×</td><td>√</td></tr>
+                    <tr><th>私信</th><td>×</td><td>√</td><td>√</td></tr>
+                    <tr><th>回复我的</th><td>×</td><td>√</td><td>√</td></tr>
+                    <tr><th>@我的</th><td>×</td><td>√</td><td>√</td></tr>
+                    <tr><th>系统通知</th><td>×</td><td>√</td><td>√</td></tr>
+                    <tr class="level-note"><td colspan="4">注意：默认Lv2为用户最高等级</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <span class="level-tv-stand" aria-hidden="true"></span>
+            </div>
+          </div>
+        </details>
+      </div>
     </section>
   </main>
   <footer>dilidili · 第二组数据库课程项目</footer>

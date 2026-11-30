@@ -1,0 +1,36 @@
+.level-page { margin: -24px calc(50% - 50vw) 0; background: #f6f7f8; padding-bottom: 60px; }
+.level-banner { display: block; width: 100%; height: auto; }
+body:has(.level-page:not([hidden])) { overflow-x: hidden; }
+body:has(.level-page:not([hidden])) .navbar { border-bottom: 0; }
+.level-content { width: min(880px, 100%); margin: 24px auto 0; }
+.level-title { margin: 0 0 14px; padding: 22px 24px; border: 1px solid #e3e5e7; border-radius: 4px; background: #fff; color: #00aeec; font-size: 16px; font-weight: 400; }
+.level-faq { margin-bottom: 14px; border: 1px solid #e3e5e7; border-radius: 4px; background: #fff; }
+.level-faq summary { display: flex; align-items: center; gap: 10px; padding: 20px 24px; font-size: 14px; font-weight: 700; color: #18191c; cursor: pointer; list-style: none; }
+.level-faq summary::-webkit-details-marker { display: none; }
+.level-faq summary b { color: #00aeec; font-weight: 500; }
+.level-faq summary::after { content: ""; flex: none; margin-left: auto; width: 8px; height: 8px; border-right: 1px solid #9499a0; border-bottom: 1px solid #9499a0; transform: rotate(-45deg); }
+.level-faq[open] summary::after { transform: rotate(45deg); }
+.level-answer { padding: 0 24px 24px; color: #18191c; font-size: 14px; line-height: 26px; }
+.level-answer p { margin: 0 0 8px; }
+.level-tv { position: relative; width: min(100%, 780px); margin: 52px auto 84px; padding: 10px; border: 4px solid #2b2b33; border-radius: 26px; background: #fff; }
+.level-tv::before, .level-tv::after { content: ""; position: absolute; top: -54px; left: 50%; width: 14px; height: 66px; border: 3px solid #2b2b33; border-radius: 10px; background: #46557a; }
+.level-tv::before { transform: translateX(-50%) rotate(-38deg); transform-origin: bottom center; }
+.level-tv::after { transform: translateX(-50%) rotate(38deg); transform-origin: bottom center; }
+.level-tv-stand { position: absolute; left: 50%; bottom: -50px; width: 104px; height: 48px; transform: translateX(-50%); border: 4px solid #2b2b33; border-top: 0; border-radius: 0 0 12px 12px; background: linear-gradient(#c9ccd0 0 12px, #fff 12px); }
+.level-tv-stand::after { content: ""; position: absolute; left: 50%; bottom: -12px; width: 148px; height: 10px; transform: translateX(-50%); border: 3px solid #2b2b33; border-radius: 7px; background: #fff; }
+.level-tv-screen { display: block; border: 2px solid #2b2b33; border-radius: 14px; background: #fff; overflow: hidden; }
+.level-table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 1.4; color: #18191c; }
+.level-table th, .level-table td { border: 1px solid #b9bec5; padding: 2px 10px; text-align: center; font-weight: 400; }
+.level-table thead th { background: #b7c3e2; font-weight: 500; }
+.level-table th:first-child { text-align: left; }
+.level-table tbody tr:nth-child(even) { background: #f6f7f8; }
+.level-table tbody .cond { background: #e9edf9; }
+.level-table em { color: #e05a6b; font-style: normal; }
+.level-table .level-note td { background: #fff7d6; text-align: left; font-size: 12px; }
+@media (max-width: 720px) {
+  .level-tv { margin-top: 48px; border-radius: 18px; }
+  .level-tv::before, .level-tv::after { top: -52px; height: 62px; }
+}
+@media (max-width: 700px) {
+  .level-page { margin-top: -16px; }
+}
