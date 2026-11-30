@@ -230,8 +230,8 @@ function spaceViewTools(view, params, page, url, navigate) {
   return { layoutToggle, playAll, pagination, grid, section, empty: spaceEmptyState };
 }
 
-async function spaceCollectionContent({ view, params, page, url, videos, collections, navigate, createCollection }) {
-  const { playAll, pagination, section, empty } = spaceViewTools(view, params, page, url, navigate);
+async function spaceCollectionContent({ view, params, page, url, videos, collections, navigate, manageCollections }) {
+  const { playAll, pagination, section, grid, empty } = spaceViewTools(view, params, page, url, navigate);
   const collectionUrl = (id) => url({ tab: 'collection', collection: id });
   if (view === 'collection') {
     const collection = collections.find((entry) => entry.id === params.get('collection'));
@@ -274,13 +274,23 @@ async function spaceCollectionContent({ view, params, page, url, videos, collect
       trigger.focus();
     });
     tools.append(order);
+    if (manageCollections) {
+      tools.append(personalCollectionMenu(collection, manageCollections));
+      addVideoTile(block, collection, result.items);
+    }
     block.firstChild.after(node('p', 'collection-summary', '合集 · ' + collection.videos + ' 个视频'), tools);
     return [block, pagination(result)];
   }
   const previews = await Promise.all(collections.map(async (collection) => {
-    const result = await videos({ compilationId: collection.id, size: view === 'home' ? 5 : 6, sort: 'sequence' });
+    const result = await videos({ compilationId: collection.id, size: view === 'home' || manageCollections ? 5 : 6, sort: 'sequence' });
     return { collection, items: result.items };
   }));
+
+  function addVideoTile(block, collection, items) {
+    const cards = items.length ? block.lastChild : grid([]);
+    if (!items.length) block.lastChild.replaceWith(cards);
+    cards.prepend(personalCollectionAddTile(() => manageCollections.add(collection)));
+  }
 
   function draw({ collection, items }, cards) {
     if (cards) {
@@ -297,6 +307,7 @@ async function spaceCollectionContent({ view, params, page, url, videos, collect
     if (items.length) actions.append(playAll(items[0]));
     actions.append(spaceMoreLink(collectionUrl(collection.id)));
     block.firstChild.append(actions);
+    if (manageCollections && view === 'lists') addVideoTile(block, collection, items);
     return block;
   }
 
@@ -317,16 +328,17 @@ async function spaceCollectionContent({ view, params, page, url, videos, collect
   });
   tools.append(layout, spaceCollectionHelp());
   heading.append(node('h2', '', '合集'), tools);
+  const create = manageCollections && node('button', previews.length ? 'personal-collection-create' : 'space-empty-action', '＋ 新建合集');
+  if (create) {
+    create.type = 'button';
+    create.onclick = manageCollections.create;
+  }
   if (!previews.length) {
-    const action = createCollection && node('button', 'space-empty-action', '＋ 新建合集');
-    if (action) {
-      action.type = 'button';
-      action.onclick = createCollection;
-    }
-    return [heading, empty(createCollection ? '你可以将自己上传的视频整理成合集，方便别人查看。' : '空间主人还没创建合集', {
-      illustrated: true, action,
+    return [heading, empty(manageCollections ? '你可以将自己上传的视频整理成合集，方便别人查看。' : '空间主人还没创建合集', {
+      illustrated: true, action: create,
     })];
   }
+  if (create) tools.before(create);
   renderLayout();
   return [heading, results];
 
@@ -437,20 +449,24 @@ async function loadSpace() {
       profile.classList.toggle('space-blocked', blocked);
       unblock.hidden = !blocked;
       form.hidden = blocked;
-      profile.classList.toggle('space-uploads', view === 'uploads');
-      profile.classList.toggle('space-lists', view === 'lists' || view === 'collection');
-      profile.classList.toggle('space-favorites', view === 'favorites');
+      function applyLayout() {
+        profile.classList.toggle('space-uploads', view === 'uploads');
+        profile.classList.toggle('space-lists', view === 'lists' || view === 'collection');
+        profile.classList.toggle('space-favorites', view === 'favorites');
+      }
       setSpaceTab(tabLinks, view === 'collection' ? 'lists' : view);
       align();
       form.elements.keyword.value = view === 'favorites' ? '' : keyword;
       const { layoutToggle, playAll, pagination, grid, section, empty } = spaceViewTools(view, params, page, url, navigate);
       if (blocked) {
+        applyLayout();
         favoriteView = null;
         content.removeAttribute('aria-busy');
         content.replaceChildren(empty('无法查看空间内容，请将该用户移出黑名单'));
         return;
       }
       if (view === 'favorites') {
+        applyLayout();
         favoriteView ??= createSpaceFavorites(content, {
           folders: summary.folders, url: (changes = {}) => url({ tab: 'favorites', ...changes }),
           navigate, authorId,
@@ -461,13 +477,20 @@ async function loadSpace() {
       }
       favoriteView = null;
       content.setAttribute('aria-busy', 'true');
-      content.replaceChildren(node('p', 'space-empty', '正在加载…'));
+      if (!content.hasChildNodes()) {
+        applyLayout();
+        content.append(node('p', 'space-empty', '正在加载…'));
+      }
 
       try {
         const blocks = await renderContent();
-        if (request === revision) content.replaceChildren(...blocks);
+        if (request !== revision) return;
+        applyLayout();
+        content.replaceChildren(...blocks);
       } catch {
-        if (request === revision) content.replaceChildren(node('p', 'space-empty', '内容加载失败，请重试'));
+        if (request !== revision) return;
+        applyLayout();
+        content.replaceChildren(node('p', 'space-empty', '内容加载失败，请重试'));
       } finally {
         if (request === revision) content.removeAttribute('aria-busy');
       }

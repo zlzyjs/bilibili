@@ -456,3 +456,64 @@
   .personal-space-page .space-sidebar section{display:block;padding:16px}
 }
 
+.personal-collection-create{
+  padding:7px 14px;border:1px solid var(--line);border-radius:7px;color:var(--muted);white-space:nowrap
+}
+.personal-collection-create:hover,.personal-collection-add:hover{border-color:var(--blue);color:var(--blue)}
+.personal-collection-add{
+  display:grid;place-content:center;justify-items:center;gap:8px;align-self:start;aspect-ratio:16/9;
+  min-width:0;border:2px dashed #c9cdd3;border-radius:7px;color:var(--muted);font-size:14px;padding:8px
+}
+.personal-collection-add-symbol{font-size:28px;line-height:1}
+.personal-collection-menu{position:relative;margin-inline-start:8px;color:var(--muted)}
+.personal-collection-menu summary{display:grid;place-items:center;width:36px;height:36px;border-radius:7px;font-size:22px;cursor:pointer;list-style:none}
+.personal-collection-menu summary::-webkit-details-marker{display:none}
+.personal-collection-menu summary:hover,.personal-collection-menu[open] summary{background:var(--wash);color:var(--ink)}
+.personal-collection-options{
+  position:absolute;z-index:2;inset:calc(100% + 5px) 0 auto auto;min-width:116px;
+  padding:6px;border:1px solid var(--line);border-radius:10px;background:#fff;box-shadow:0 8px 22px #0002
+}
+.personal-collection-options button{width:100%;padding:9px 10px;border-radius:5px;white-space:nowrap}
+.personal-collection-options button:is(:hover,:focus-visible){background:var(--wash);color:var(--ink)}
+.interaction-dialog.personal-collection-dialog{
+  width:min(352px,calc(100% - 32px));max-height:calc(100dvh - 32px);padding:25px 20px 18px
+}
+.personal-collection-dialog h2{margin:0 26px 14px;text-align:center;font-size:16px;font-weight:500;line-height:1.4}
+.personal-collection-dialog .interaction-close{top:10px;right:10px;font-size:19px;line-height:1;color:#61666d}
+.personal-collection-dialog .interaction-status:empty,.personal-collection-paging:empty{display:none}
+.personal-collection-name label{display:grid;gap:6px;font-size:14px}
+.personal-collection-name-field,.personal-collection-search{
+  display:flex;align-items:center;gap:8px;padding:0 10px;border:1px solid var(--line);border-radius:6px
+}
+.personal-collection-name-field:focus-within,.personal-collection-search:focus-within{border-color:var(--blue)}
+.personal-collection-name-field input,.personal-collection-search input{
+  min-width:0;flex:1;height:34px;padding:0;border:0;background:transparent;font:inherit
+}
+.personal-collection-name-field input:focus-visible,.personal-collection-search input:focus-visible{outline:0;box-shadow:none}
+.personal-collection-text{color:var(--muted);font-size:13px;font-weight:400}
+.personal-collection-name-field .personal-collection-text{flex:none}
+.personal-collection-footer{display:flex;justify-content:center;gap:10px;margin-top:16px}
+.personal-collection-footer button{flex:1;height:32px;min-height:32px;padding:0 8px;border-radius:7px;font-size:14px}
+.personal-collection-footer .login-primary{background:#62ace2}
+.personal-collection-footer .login-primary:hover:not(:disabled){background:#549fd6}
+.personal-collection-footer button:disabled{opacity:.5;cursor:default}
+.personal-collection-delete-copy{margin:0;text-align:center;text-wrap:balance;font-size:13px;line-height:1.5;color:#61666d;overflow-wrap:anywhere}
+.interaction-dialog.personal-collection-picker{width:min(690px,calc(100% - 32px))}
+.personal-collection-clear{color:var(--muted);padding:4px 0;white-space:nowrap}
+.personal-collection-clear:hover:not(:disabled){color:var(--blue)}
+.personal-collection-clear:disabled{color:var(--muted);opacity:.55;cursor:default}
+.personal-collection-toolbar{display:flex;align-items:center;gap:10px;margin:14px 0 12px}
+.personal-collection-sort{margin-inline-start:auto;white-space:nowrap}
+.personal-collection-sort .personal-featured-sort-options{right:0}
+.personal-collection-picker .personal-collection-footer button{flex:0 1 140px}
+.personal-collection-video-results{height:clamp(120px,38dvh,330px);overflow:auto;overscroll-behavior:contain}
+.personal-collection-video-results>p{text-align:center;margin-block:20px}
+.personal-collection-video-row{
+  display:grid;grid-template-columns:auto clamp(68px,16vw,132px) minmax(0,1fr);align-items:center;
+  gap:clamp(8px,2vw,14px);padding:6px;border-radius:7px;cursor:pointer
+}
+.personal-collection-video-row:hover{background:var(--wash)}
+.personal-collection-video-row input{width:16px;height:16px;margin:0;accent-color:var(--blue)}
+.personal-collection-video-row .card-cover{display:block;width:100%;aspect-ratio:16/9}
+.personal-collection-video-info{display:grid;gap:7px;overflow-wrap:anywhere}
+.personal-collection-paging{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:10px}

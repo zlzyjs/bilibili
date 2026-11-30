@@ -352,10 +352,12 @@ function setupPersonalSpace() {
     const mode = selectedTab === 'collection' || tabLinks.has(selectedTab) || relationView ? selectedTab : 'home';
     const collectionView = mode === 'lists' || mode === 'collection';
     const activeTab = collectionView ? 'lists' : tabLinks.has(mode) ? mode : '';
-    profile.classList.toggle('space-uploads', mode === 'uploads');
-    profile.classList.toggle('space-lists', collectionView);
-    profile.classList.toggle('space-favorites', mode === 'favorites');
-    profile.classList.toggle('space-relations', relationView);
+    function applyLayout() {
+      profile.classList.toggle('space-uploads', mode === 'uploads');
+      profile.classList.toggle('space-lists', collectionView);
+      profile.classList.toggle('space-favorites', mode === 'favorites');
+      profile.classList.toggle('space-relations', relationView);
+    }
     for (const kind of ['following', 'followers']) {
       const stat = el('author-' + kind).parentElement;
       if (kind === mode) stat.setAttribute('aria-current', 'page');
@@ -490,7 +492,10 @@ function setupPersonalSpace() {
     currentSpace.favoriteView = null;
     const counts = profile.querySelector('.space-counts');
     content.setAttribute('aria-busy', 'true');
-    content.replaceChildren(node('p', 'space-empty', '正在加载…'));
+    if (!content.hasChildNodes()) {
+      applyLayout();
+      content.append(node('p', 'space-empty', '正在加载…'));
+    }
 
     const videos = (options = {}) => api('/videos?' + new URLSearchParams({
       authorId: account.uid, sort, size: 10, ...options,
@@ -501,6 +506,7 @@ function setupPersonalSpace() {
     });
     const favoritesUrl = (selection = {}) => url({ tab: 'favorites', ...selection });
     const peopleQuery = mode === 'following' || mode === 'mutual' ? (params.get('q') || '').trim().slice(0, 80) : '';
+    const manageCollections = collectionView ? personalCollectionActions(refreshCollections) : null;
     try {
       if (!currentSpace.summary || mode === 'favorites' || mode === 'home') {
         const summaryRequest = interaction('/me/space').catch(error => {
@@ -512,7 +518,7 @@ function setupPersonalSpace() {
       const [summary, collectionContent, result, subscriptions, featured, people, recentVideos] = await Promise.all([
         currentSpace.summary,
         (mode === 'home' || collectionView) ? spaceCollectionContent({
-          view: mode, params, page, url, collections, navigate, createCollection,
+          view: mode, params, page, url, collections, navigate, manageCollections,
           videos: options => videos({ size: 20, ...options }),
         }) : null,
         ['home', 'uploads'].includes(mode) ? loadVideos(sort, mode === 'uploads' ? page : 0) : null,
@@ -526,26 +532,8 @@ function setupPersonalSpace() {
       tabLinks.get('favorites').lastElementChild.textContent = '收藏 ' + summary.folders.length;
       if (!counts.querySelector('.personal-stat')) appendSpaceStats(counts, summary.stats);
       alignIndicator();
+      applyLayout();
       content.replaceChildren();
-
-      function createCollection() {
-        interactionPanel('新建合集', (body, feedback, close) => {
-          const title = node('input');
-          title.type = 'text';
-          title.required = true;
-          title.maxLength = 100;
-          interactionForm(body, feedback, [{ label: '合集名称', input: title }], '创建', async () => {
-            const collection = await interaction('/me/collections', 'POST', { title: title.value.trim() });
-            close();
-            if (space !== currentSpace) return;
-            collections.push(collection);
-            tabLinks.get('lists').lastElementChild.textContent = '合集 ' + collections.length;
-            accountNotice('合集已创建');
-            render();
-          });
-          title.focus();
-        });
-      }
 
       function showFeatured() {
         const panel = node('section', 'personal-featured space-section');
@@ -922,11 +910,30 @@ function setupPersonalSpace() {
       }
     } catch {
       if (request !== revision) return;
+      applyLayout();
       const error = node('div', 'personal-space-status');
       error.append(node('p', '', '内容加载失败，请重试'), button('重新加载', render));
       content.replaceChildren(error);
     } finally {
       if (request === revision) content.removeAttribute('aria-busy');
+    }
+
+    async function refreshCollections(message, deletedId) {
+      if (space !== currentSpace) return;
+      try {
+        const latest = await interaction('/me/collections');
+        if (space !== currentSpace) return;
+        currentSpace.collections = latest;
+        tabLinks.get('lists').lastElementChild.textContent = '合集 ' + latest.length;
+        accountNotice(message);
+        const active = new URLSearchParams(location.search);
+        if (deletedId && active.get('tab') === 'collection' && active.get('collection') === deletedId) {
+          history.replaceState(history.state, '', url({ tab: 'lists' }));
+        }
+        render();
+      } catch {
+        if (space === currentSpace) accountNotice(message + '，合集列表刷新失败，请重新加载页面');
+      }
     }
   }
 
@@ -936,6 +943,7 @@ function setupPersonalSpace() {
     const target = new URL(entry.href);
     if (target.origin !== location.origin || target.pathname !== '/me') return;
     event.preventDefault();
+    if (tabs.contains(entry) && target.href === location.href) return;
     navigate(target.href);
   });
   window.addEventListener('popstate', render);

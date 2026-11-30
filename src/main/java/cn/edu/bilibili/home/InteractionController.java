@@ -27,6 +27,8 @@ import static org.springframework.http.HttpStatus.*;
 @RequestMapping("/api/interactions")
 class InteractionController {
     private static final int FAVORITE_FOLDER_CAPACITY = 1000;
+    private static final int COLLECTION_CAPACITY = 999;
+    private static final int COLLECTION_PICKER_PAGE_SIZE = 20;
     private final JdbcClient jdbc;
     private final AuthController auth;
     private final MysqlVideoCatalog catalog;
@@ -729,13 +731,107 @@ class InteractionController {
     }
 
     @PostMapping("/me/collections")
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     MysqlVideoCatalog.Compilation createCollection(@RequestBody CollectionDraft input, HttpServletRequest request) {
         var member = write(request, "视频合集", "Lv2");
         String title = content(input.title(), 100);
         var keys = new org.springframework.jdbc.support.GeneratedKeyHolder();
         jdbc.sql("INSERT INTO compilationtable (UID, CompilationTitle) VALUES (:uid, :title)")
                 .param("uid", member.uid()).param("title", title).update(keys);
-        return new MysqlVideoCatalog.Compilation(keys.getKey().toString(), title, 0);
+        String id = keys.getKey().toString();
+        int added = input.videoIds() == null || input.videoIds().isEmpty()
+                ? 0 : addCollectionVideos(id, member.uid(), input.videoIds());
+        return new MysqlVideoCatalog.Compilation(id, title, added);
+    }
+
+    @GetMapping("/me/collections/available-videos")
+    VideoController.VideoPage collectionCandidates(@RequestParam(defaultValue = "") String q,
+            @RequestParam(defaultValue = "latest") MysqlVideoCatalog.Sort sort,
+            @RequestParam(defaultValue = "0") int page, HttpServletRequest request) {
+        var member = read(request);
+        if (q.length() > 80 || page < 0 || page > 10000
+                || sort != MysqlVideoCatalog.Sort.latest && sort != MysqlVideoCatalog.Sort.popular) {
+            throw error(BAD_REQUEST, "分页、排序或检索参数超出范围");
+        }
+        int size = COLLECTION_PICKER_PAGE_SIZE;
+        var query = new MysqlVideoCatalog.Query(null, member.uid(), null, q.strip(), "", sort, page * size, size + 1);
+        var videos = catalog.findVideos(query, true);
+        return new VideoController.VideoPage(videos.stream().limit(size).map(VideoController::card).toList(),
+                videos.size() > size, null);
+    }
+
+    @PutMapping("/me/collections/{id}")
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    ResponseEntity<Void> renameCollection(@PathVariable String id, @RequestBody CollectionDraft input,
+            HttpServletRequest request) {
+        var member = write(request, "视频合集", "Lv2");
+        String title = content(input.title(), 100);
+        lockCollection(id, member.uid());
+        jdbc.sql("UPDATE compilationtable SET CompilationTitle=:title WHERE CompilationID=CAST(:id AS UNSIGNED)")
+                .param("id", id).param("title", title).update();
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/me/collections/{id}/videos")
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    ResponseEntity<Void> addCollectionVideos(@PathVariable String id, @RequestBody CollectionVideos input,
+            HttpServletRequest request) {
+        var member = write(request, "视频合集", "Lv2");
+        lockCollection(id, member.uid());
+        addCollectionVideos(id, member.uid(), input.videoIds());
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/me/collections/{id}")
+    ResponseEntity<Void> deleteCollection(@PathVariable String id, HttpServletRequest request) {
+        var member = write(request, "视频合集", "Lv2");
+        requireId(id);
+        int deleted = jdbc.sql("""
+                DELETE FROM compilationtable WHERE CompilationID=CAST(:id AS UNSIGNED) AND UID=CAST(:uid AS UNSIGNED)
+                """).param("id", id).param("uid", member.uid()).update();
+        if (deleted == 0) throw error(NOT_FOUND, "合集不存在");
+        return ResponseEntity.noContent().build();
+    }
+
+    private void lockCollection(String id, String uid) {
+        requireId(id);
+        jdbc.sql("""
+                SELECT CompilationID FROM compilationtable
+                WHERE CompilationID=CAST(:id AS UNSIGNED) AND UID=CAST(:uid AS UNSIGNED) FOR UPDATE
+                """).param("id", id).param("uid", uid).query(String.class).optional()
+                .orElseThrow(() -> error(NOT_FOUND, "合集不存在"));
+    }
+
+    private int addCollectionVideos(String id, String uid, List<String> videoIds) {
+        if (videoIds == null || videoIds.isEmpty() || videoIds.size() > COLLECTION_CAPACITY) {
+            throw error(BAD_REQUEST, "请选择要添加的视频，最多可选 999 个");
+        }
+        videoIds.forEach(InteractionController::requireId);
+        var selected = videoIds.stream().distinct().map(java.math.BigInteger::new).toList();
+        int added = jdbc.sql("""
+                UPDATE videotable SET CompilationID=CAST(:id AS UNSIGNED)
+                WHERE UID=CAST(:uid AS UNSIGNED) AND VideoID IN (:videos)
+                  AND CompilationID IS NULL AND VideoStatus='published' AND VisibleStatus='public'
+                """).param("id", id).param("uid", uid).param("videos", selected).update();
+        jdbc.sql("""
+                SELECT COUNT(*) AS Total,
+                       COUNT(CASE WHEN VideoID IN (:videos) AND UID=CAST(:uid AS UNSIGNED)
+                                  THEN 1 END) AS Selected
+                FROM videotable WHERE CompilationID=CAST(:id AS UNSIGNED)
+                """).param("id", id).param("uid", uid).param("videos", selected).query((rs, row) -> {
+                    if (rs.getInt("Selected") != selected.size()) {
+                        throw error(CONFLICT, "所选视频有变动，请重新打开窗口选择");
+                    }
+                    if (added > 0 && rs.getLong("Total") > COLLECTION_CAPACITY) {
+                        throw error(CONFLICT, "合集最多可包含 999 个视频");
+                    }
+                    return true;
+                }).single();
+        if (added > 0) {
+            jdbc.sql("UPDATE compilationtable SET UpdateTime=CURRENT_TIMESTAMP WHERE CompilationID=CAST(:id AS UNSIGNED)")
+                    .param("id", id).update();
+        }
+        return selected.size();
     }
 
     @PutMapping("/me/folders/{id}")
@@ -1157,7 +1253,8 @@ class InteractionController {
     record CoinResult(long count, double coinsGiven) {}
     record Folder(String id, String name, boolean selected, boolean privateFolder, long count, Integer capacity) {}
     record FolderName(String name) {}
-    record CollectionDraft(String title) {}
+    record CollectionDraft(String title, List<String> videoIds) {}
+    record CollectionVideos(List<String> videoIds) {}
     record FolderDraft(String name, Boolean publiclyVisible, String description) {}
     record FolderChange(String id, Boolean enabled) {}
     record FolderChanges(List<FolderChange> changes) {}

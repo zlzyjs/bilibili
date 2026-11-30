@@ -65,7 +65,12 @@ class MysqlVideoCatalog {
     }
 
     List<Video> findVideos(Query query) {
+        return findVideos(query, false);
+    }
+
+    List<Video> findVideos(Query query, boolean unassignedOnly) {
         StringBuilder sql = new StringBuilder(PUBLIC_VIDEOS).append(videoFilters(query));
+        if (unassignedOnly) sql.append(" AND v.CompilationID IS NULL");
         sql.append(switch (query.sort()) {
             case latest -> " ORDER BY v.UploadTime DESC, v.VideoID DESC";
             case popular -> " ORDER BY Plays DESC, v.VideoID ASC";
