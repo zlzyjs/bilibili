@@ -53,6 +53,33 @@ function accountNotice(message, placement, anchor) {
   accountNoticeTimer = setTimeout(() => notice.hidden = true, 3200);
 }
 
+const levelTips = [
+  [['浏览视频', '推荐、热门、分区与视频详情'], ['搜索与标签', '搜索视频/UP主、搜索历史、标签相关'], ['个人中心', '个人资料、历史记录、我的关注、我的粉丝']],
+  [['弹幕与互动', '发送弹幕、点赞、投币、举报、转发'], ['收藏与私信', '我的收藏、收藏视频/合集、私信、消息通知'], ['基础浏览权益', 'Lv0 的全部功能']],
+  [['创作与投稿', '视频投稿、我的合集、草稿箱'], ['评论与充电', '发布评论、回复评论、为 UP 主充电'], ['互动与基础权益', 'Lv1 及以下的全部功能']],
+];
+
+function renderLevelTip(level) {
+  const tip = el('card-level-tip');
+  tip.textContent = '';
+  const head = document.createElement('strong');
+  head.textContent = '作为 Lv' + level + '，你可以：';
+  tip.append(head);
+  levelTips[level].forEach(([title, detail], index) => {
+    const item = document.createElement('p');
+    item.textContent = (index + 1) + '. ' + title;
+    const note = document.createElement('small');
+    note.textContent = detail;
+    item.append(note);
+    tip.append(item);
+  });
+  const more = document.createElement('a');
+  more.href = '/level';
+  more.target = '_self';
+  more.textContent = '会员等级相关说明 >';
+  tip.append(more);
+}
+
 function renderCardLevel(value) {
   const level = Math.max(0, Math.min(2, parseInt(String(value).replace(/\D/g, ''), 10) || 0));
   const badge = el('card-level');
@@ -64,6 +91,7 @@ function renderCardLevel(value) {
     next.src = '/assets/lv' + (level + 1) + '.svg';
     next.alt = 'LV' + (level + 1);
   }
+  renderLevelTip(level);
   return level;
 }
 
