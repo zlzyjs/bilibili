@@ -7,5 +7,7 @@
 .workbuddy/
 build-diagnostic.log
 __pycache__/
-/.local/data-backups/
 *.sql
+
+# Local administrator verification; not required to run the website.
+/scripts/verify-admin.py

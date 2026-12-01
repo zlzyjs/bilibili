@@ -182,14 +182,16 @@ class MysqlVideoCatalog {
 
     List<Compilation> compilations(String authorId, boolean includeEmpty) {
         return jdbc.sql("""
-                SELECT c.CompilationID, c.CompilationTitle, COUNT(v.VideoID) AS Videos
+                SELECT c.CompilationID, c.CompilationTitle, c.CompilationDescription, c.CoverUrl, COUNT(v.VideoID) AS Videos
                 FROM compilationtable c LEFT JOIN videotable v ON v.CompilationID = c.CompilationID
                   AND v.UID = c.UID AND v.VideoStatus = 'published' AND v.VisibleStatus = 'public'
                 WHERE c.UID = CAST(:id AS UNSIGNED) AND (:includeEmpty OR v.VideoID IS NOT NULL)
-                GROUP BY c.CompilationID, c.CompilationTitle ORDER BY c.CompilationID
+                GROUP BY c.CompilationID, c.CompilationTitle, c.CompilationDescription, c.CoverUrl ORDER BY c.CompilationID
                 """).param("id", authorId).param("includeEmpty", includeEmpty)
                 .query((rs, row) -> new Compilation(rs.getString("CompilationID"),
-                        rs.getString("CompilationTitle"), rs.getLong("Videos"))).list();
+                        rs.getString("CompilationTitle"), rs.getLong("Videos"),
+                        rs.getString("CompilationDescription"), "/api/collections/" + rs.getString("CompilationID") + "/cover",
+                        rs.getString("CoverUrl") != null && !rs.getString("CoverUrl").isBlank())).list();
     }
 
     List<String> tags(String id) {
@@ -557,7 +559,26 @@ class MysqlVideoCatalog {
     record Category(String id, String name) {}
     record Author(String id, String name, String signature, String headUrl, String birthday,
                   String level, long following, long followers, long videos) {}
-    record Compilation(String id, String title, long videos) {}
+    record Compilation(String id, String title, long videos, String description, String coverUrl, boolean customCover) {
+        Compilation(String id, String title, long videos) {
+            this(id, title, videos, null, "/api/collections/" + id + "/cover", false);
+        }
+    }
+
+    String compilationCover(String id, String viewer) {
+        return jdbc.sql("""
+                SELECT COALESCE(NULLIF(TRIM(c.CoverUrl), ''),
+                    (SELECT v.CoverUrl FROM videotable v WHERE v.CompilationID=c.CompilationID
+                      AND v.UID=c.UID AND v.VideoStatus='published' AND v.VisibleStatus='public'
+                     ORDER BY v.VideoID LIMIT 1)) AS Cover
+                FROM compilationtable c WHERE c.CompilationID=CAST(:id AS UNSIGNED)
+                  AND (c.UID=CAST(:viewer AS UNSIGNED) OR EXISTS
+                    (SELECT 1 FROM videotable v WHERE v.CompilationID=c.CompilationID AND v.UID=c.UID
+                       AND v.VideoStatus='published' AND v.VisibleStatus='public'))
+                """).param("id", id).param("viewer", viewer, java.sql.Types.VARCHAR)
+                .query((rs, row) -> rs.getString("Cover")).list().stream().filter(java.util.Objects::nonNull)
+                .findFirst().orElse(null);
+    }
     record Video(String id, String title, String description, String author, String authorId, String categoryId,
                  String category, int duration, long plays, long danmaku, LocalDateTime publishedAt,
                  String coverPath, String videoPath, String compilation, String compilationOwner) {}

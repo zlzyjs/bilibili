@@ -152,7 +152,7 @@ class StudioController {
                 .param("uid", uid).param("q", term).query((rs, row) -> Map.entry(rs.getString(1),rs.getLong(2)))
                 .list().stream().collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
         var items = jdbc.sql(VIDEOS + """
-                SELECT v.VideoID,v.display_title,v.display_description,v.VideoDuration,v.VideoStatus,v.VisibleStatus,v.display_time,v.state,
+                SELECT v.VideoID,v.display_title,v.display_description,v.VideoDuration,v.VideoStatus,v.VisibleStatus,v.display_time,v.state,v.CompilationID,
                 """ + METRICS + """
                 FROM own v LEFT JOIN playcounttable p USING(VideoID)
                 WHERE (LOCATE(:q,v.display_title)>0 OR :q='') AND ((:state='all' AND v.state<>'draft') OR v.state=:state)
@@ -163,6 +163,7 @@ class StudioController {
                         rs.getInt("VideoDuration"), rs.getString("state"), rs.getString("VisibleStatus"),
                         rs.getObject("display_time", LocalDateTime.class),
                         "published".equals(rs.getString("VideoStatus")) && "public".equals(rs.getString("VisibleStatus")),
+                        rs.getString("CompilationID"),
                         new Metrics(rs.getLong("plays"),rs.getLong("likes"),rs.getLong("comments"),rs.getLong("danmaku"),
                                 rs.getLong("favorites"),rs.getLong("shares"),rs.getLong("coins")))).list();
         return new VideoPage(items, counts, "all".equals(state) ? counts.entrySet().stream().filter(entry -> !entry.getKey().equals("draft")).mapToLong(Map.Entry::getValue).sum()
@@ -337,7 +338,7 @@ class StudioController {
     record Point(String metric,LocalDate date,BigDecimal value) {}
     record Trend(LocalDate start,LocalDate end,List<Point> points) {}
     record Draft(String id,String title,String description,int duration,String state,String visibility,
-                 LocalDateTime uploadTime,boolean playable,Metrics metrics) {}
+                 LocalDateTime uploadTime,boolean playable,String compilationId,Metrics metrics) {}
     record VideoPage(List<Draft> items,Map<String,Long> counts,long total) {}
     record Fan(String id,String name,LocalDateTime since,boolean following) {}
     record FanPage(List<Fan> items,long total,long followers) {}

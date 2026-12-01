@@ -362,7 +362,7 @@ function collectionCard(entry) {
   image.alt = '';
   image.loading = 'lazy';
   cover.append(image);
-  attachCover(image, '/api/videos/' + encodeURIComponent(entry.coverVideoId) + '/cover', entry.title);
+  attachCover(image, '/api/collections/' + encodeURIComponent(entry.id) + '/cover', entry.title);
   row.append(text, cover);
   return row;
 }

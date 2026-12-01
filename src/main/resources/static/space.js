@@ -240,6 +240,7 @@ async function spaceCollectionContent({ view, params, page, url, videos, collect
     const result = await videos({ compilationId: collection.id, sort: collectionSort, page, size: spaceVideosPerPage, includeTotal: true });
     const block = section('合集·' + collection.title, result.items);
     block.classList.add('space-collection-detail');
+    if (collection.description) block.firstChild.after(node('p', 'collection-summary', collection.description));
     const back = link(url({ tab: 'lists' }), null, 'collection-back');
     back.setAttribute('aria-label', '返回合集列表');
     back.append(icon('left'));
@@ -297,7 +298,7 @@ async function spaceCollectionContent({ view, params, page, url, videos, collect
       const a = link(collectionUrl(collection.id), null, 'collection-tile');
       const cover = node('div', 'card-cover'); const img = node('img'); img.alt = ''; img.loading = 'lazy';
       cover.append(img, node('span', 'collection-count', '合集 ' + collection.videos + ' 个视频'));
-      if (items.length) attachCover(img, items[0].coverUrl, '合集');
+      if (collection.coverUrl || items.length) attachCover(img, collection.coverUrl || items[0].coverUrl, '合集');
       else { img.hidden = true; cover.dataset.fallback = '合集'; }
       a.append(cover, node('h3', '', collection.title)); return a;
     }

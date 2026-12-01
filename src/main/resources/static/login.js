@@ -212,6 +212,11 @@ function openLogin(button = loginTrigger) {
 }
 
 function showAuthView(view) {
+  setMascots(false);
+  const adminPanel = document.getElementById('admin-login-form');
+  if (adminPanel) adminPanel.hidden = true;
+  const adminEntry = document.getElementById('admin-login-entry');
+  if (adminEntry) adminEntry.textContent = '管理员';
   resetPasswordVisibility();
   resetRegistrationValidation();
   loginForm.hidden = view !== 'login';
@@ -287,10 +292,10 @@ function setPasswordVisibility(toggle, visible) {
 }
 
 function resetPasswordVisibility() {
-  passwordToggles.forEach((toggle) => setPasswordVisibility(toggle, false));
+  loginDialog.querySelectorAll('.password-toggle').forEach((toggle) => setPasswordVisibility(toggle, false));
 }
 
-passwordToggles.forEach((toggle) => {
+function bindPasswordToggle(toggle) {
   toggle.addEventListener('click', () => {
     setPasswordVisibility(toggle, toggle.getAttribute('aria-pressed') === 'false');
   });
@@ -299,7 +304,8 @@ passwordToggles.forEach((toggle) => {
   field.addEventListener('focusout', (event) => {
     if (!field.contains(event.relatedTarget)) setMascots(false);
   });
-});
+}
+passwordToggles.forEach(bindPasswordToggle);
 
 const registrationFields = [...registerForm.querySelectorAll('input')];
 const loginFields = [...loginForm.querySelectorAll('input')];
@@ -481,6 +487,10 @@ const registrationPage = ['/service/注册', '/service/' + encodeURIComponent('�
 const studioLogin = path === '/' && new Map([['1', '/studio'], ['upload', '/studio/upload']])
   .get(new URLSearchParams(location.search).get('studio-login'));
 refreshAccount().then(() => {
+  if (new URLSearchParams(location.search).get('admin-login') === '1') {
+    document.getElementById('admin-login-entry').click();
+    return;
+  }
   if (studioLogin) {
     if (currentAccount) location.replace(studioLogin);
     else openLogin(el('nav-login'));
@@ -488,3 +498,48 @@ refreshAccount().then(() => {
     showAuthView('register');
   }
 });
+
+// Administrators use the shared dialog, with no registration or user-session side effects.
+const adminLoginEntry = document.createElement('button');
+adminLoginEntry.id = 'admin-login-entry';
+adminLoginEntry.type = 'button';
+adminLoginEntry.textContent = '管理员';
+adminLoginEntry.style.cssText = 'position:absolute;right:62px;top:20px;border:0;background:transparent;color:#00aeec;cursor:pointer;font:inherit;font-size:14px';
+loginDialog.append(adminLoginEntry);
+const adminLoginForm = document.createElement('form');
+adminLoginForm.id = 'admin-login-form';
+adminLoginForm.className = 'login-form';
+adminLoginForm.hidden = true;
+adminLoginForm.innerHTML = '<div class="login-fields"><label><span>手机号</span><input name="phone" type="tel" autocomplete="username" placeholder="请输入管理员手机号" maxlength="11" pattern="1[3-9][0-9]{9}" required></label><div class="password-field"><label for="admin-login-password">密码</label><input id="admin-login-password" name="password" type="password" autocomplete="current-password" placeholder="请输入管理员密码" maxlength="72" required><button type="button" class="password-toggle" aria-controls="admin-login-password" aria-label="显示密码" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-password-eye"/><path class="password-toggle-slash" d="M3 3l18 18"/></svg></button></div></div><p class="login-message" role="status"></p><p style="font-size:12px;color:#9499a0">管理员账号由系统分配</p><div class="login-actions"><button type="button" class="secondary">返回用户登录</button><button type="submit" class="login-primary">登录</button></div>';
+loginDialog.append(adminLoginForm);
+bindPasswordToggle(adminLoginForm.querySelector('.password-toggle'));
+adminLoginForm.querySelector('.secondary').onclick = () => showAuthView('login');
+adminLoginEntry.onclick = () => {
+  if (!adminLoginForm.hidden) { showAuthView('login'); return; }
+  resetPasswordVisibility();
+  setMascots(false);
+  loginForm.hidden = registerForm.hidden = registerResult.hidden = true;
+  adminLoginForm.hidden = false;
+  adminLoginEntry.textContent = '用户登录';
+  el('login-title').textContent = '管理员登录';
+  hideLoginPopup();
+  if (!loginDialog.open) loginDialog.showModal();
+  adminLoginForm.elements.phone.focus();
+};
+loginDialog.addEventListener('close', () => adminLoginForm.reset());
+adminLoginForm.onsubmit = async event => {
+  event.preventDefault();
+  const button = adminLoginForm.querySelector('[type="submit"]');
+  const message = adminLoginForm.querySelector('[role="status"]');
+  button.disabled = true; message.textContent = '';
+  try {
+    const { token } = await authApi('csrf');
+    const response = await fetch('/api/admin/login', {method:'POST', headers:{'Content-Type':'application/json','X-CSRF-Token':token}, body:JSON.stringify(Object.fromEntries(new FormData(adminLoginForm)))});
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.message || data.detail || ({401:'手机号或密码错误',403:'管理员账号已停用或会话失效',503:'管理员手机号配置尚未完成'}[response.status]) || '登录失败，请稍后重试');
+    }
+    location.assign('/admin');
+  } catch(error) { message.textContent = error.message; }
+  finally { button.disabled = false; }
+};

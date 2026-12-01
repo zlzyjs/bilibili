@@ -12,6 +12,12 @@ import org.springframework.web.bind.annotation.GetMapping;
 class PageController {
     private final Resource index = new ClassPathResource("static/index.html");
 
+    @GetMapping({"/admin", "/admin/{section}"})
+    ResponseEntity<Resource> admin() {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .contentType(MediaType.TEXT_HTML).body(new ClassPathResource("static/admin.html"));
+    }
+
     @GetMapping({"/studio", "/studio/{section}"})
     ResponseEntity<Resource> studio() {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())

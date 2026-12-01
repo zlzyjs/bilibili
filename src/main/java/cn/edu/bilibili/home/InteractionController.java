@@ -757,8 +757,9 @@ class InteractionController {
         var member = write(request, "视频合集", "Lv2");
         String title = content(input.title(), 100);
         var keys = new org.springframework.jdbc.support.GeneratedKeyHolder();
-        jdbc.sql("INSERT INTO compilationtable (UID, CompilationTitle) VALUES (:uid, :title)")
-                .param("uid", member.uid()).param("title", title).update(keys);
+        jdbc.sql("INSERT INTO compilationtable (UID, CompilationTitle, CompilationDescription) VALUES (:uid, :title, :description)")
+                .param("uid", member.uid()).param("title", title)
+                .param("description", collectionDescription(input.description()), Types.VARCHAR).update(keys);
         String id = keys.getKey().toString();
         int added = input.videoIds() == null || input.videoIds().isEmpty()
                 ? 0 : addCollectionVideos(id, member.uid(), input.videoIds());
@@ -788,8 +789,9 @@ class InteractionController {
         var member = write(request, "视频合集", "Lv2");
         String title = content(input.title(), 100);
         lockCollection(id, member.uid());
-        jdbc.sql("UPDATE compilationtable SET CompilationTitle=:title WHERE CompilationID=CAST(:id AS UNSIGNED)")
-                .param("id", id).param("title", title).update();
+        jdbc.sql("UPDATE compilationtable SET CompilationTitle=:title, CompilationDescription=CASE WHEN :provided THEN :description ELSE CompilationDescription END WHERE CompilationID=CAST(:id AS UNSIGNED)")
+                .param("id", id).param("title", title).param("provided", input.description() != null)
+                .param("description", collectionDescription(input.description()), Types.VARCHAR).update();
         return ResponseEntity.noContent().build();
     }
 
@@ -1275,7 +1277,35 @@ class InteractionController {
     record CoinResult(long count, double coinsGiven) {}
     record Folder(String id, String name, boolean selected, boolean privateFolder, long count, Integer capacity) {}
     record FolderName(String name) {}
-    record CollectionDraft(String title, List<String> videoIds) {}
+    record CollectionDraft(String title, List<String> videoIds, String description) {}
+
+    private static String collectionDescription(String description) {
+        if (description == null || description.isBlank()) return null;
+        return content(description, 200);
+    }
+
+    @PostMapping(path = "/me/collections/{id}/cover", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Transactional
+    ResponseEntity<Void> uploadCollectionCover(@PathVariable String id, @RequestParam("image") MultipartFile file,
+                                              HttpServletRequest request) {
+        var member = write(request, "视频合集", "Lv2");
+        lockCollection(id, member.uid());
+        var image = inbox.imageUpload(file);
+        String path = oss.putImage("compilation_covers/" + member.uid() + "/", image.mime(), image.bytes());
+        jdbc.sql("UPDATE compilationtable SET CoverUrl=:cover WHERE CompilationID=CAST(:id AS UNSIGNED)")
+                .param("cover", path).param("id", id).update();
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/me/collections/{id}/cover")
+    @Transactional
+    ResponseEntity<Void> resetCollectionCover(@PathVariable String id, HttpServletRequest request) {
+        var member = write(request, "视频合集", "Lv2");
+        lockCollection(id, member.uid());
+        jdbc.sql("UPDATE compilationtable SET CoverUrl=NULL WHERE CompilationID=CAST(:id AS UNSIGNED)")
+                .param("id", id).update();
+        return ResponseEntity.noContent().build();
+    }
     record CollectionVideos(List<String> videoIds) {}
     record FolderDraft(String name, Boolean publiclyVisible, String description) {}
     record FolderChange(String id, Boolean enabled) {}

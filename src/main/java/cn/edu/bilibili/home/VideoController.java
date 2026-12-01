@@ -246,6 +246,16 @@ class VideoController {
         return image(path, "covers/");
     }
 
+    @GetMapping("/collections/{id}/cover")
+    ResponseEntity<Resource> compilationCover(@PathVariable String id, jakarta.servlet.http.HttpServletRequest request) {
+        validId(id);
+        var member = auth.currentMember(request);
+        String path = catalog.compilationCover(id, member == null ? null : member.uid());
+        if (path == null || path.isBlank()) throw new ResponseStatusException(NOT_FOUND);
+        boolean custom = path.contains("/compilation_covers/");
+        return image(path, custom ? "compilation_covers/" : "covers/");
+    }
+
     ResponseEntity<Resource> image(String path, String directory) {
         URI remote = oss.location(path, directory);
         if (remote != null) return redirect(remote);
