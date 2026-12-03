@@ -60,7 +60,8 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
     node:(tag,cls,text)=>Object.assign(new Element(),{className:cls,textContent:text}),
     link:(href,label,className)=>Object.assign(new Element(),{href,className,textContent:label}),
     icon:name=>Object.assign(new Element(),{name}),card:()=>new Element(),attachCover:(img,url)=>{img.src=url;},
-    api:async url=> playlist.videoRequest && /^\/videos\/[^/]+$/.test(url) ? playlist.videoRequest(url) : url.endsWith('/collection')?collection:url.endsWith('/engagement')?{like:3,coin:4,favorite:5,share:6}:url.endsWith('/danmaku')?(playlist.danmakuRows ?? [
+    api:async url=> url.startsWith('/videos?authorId=') && playlist.uploadsRequest ? playlist.uploadsRequest(new URLSearchParams(url.split('?')[1]))
+      : playlist.videoRequest && /^\/videos\/[^/]+$/.test(url) ? playlist.videoRequest(url) : url.endsWith('/collection')?collection:url.endsWith('/engagement')?{like:3,coin:4,favorite:5,share:6}:url.endsWith('/danmaku')?(playlist.danmakuRows ?? [
       {id:'1',userId:'7',content:'A',timestamp:2,sentAt:'2026-11-12T12:00:00'}, {id:'2',userId:'7',content:'B',timestamp:3,sentAt:'2026-11-12T12:01:00'}, {id:'3',userId:'8',content:'C',timestamp:4,sentAt:'2026-11-12T12:02:00'}
     ]):url.startsWith('/authors/')?{followers:10}:url.startsWith('/videos?')?{items:playlist.related ?? []}: {video:{id:location.pathname.split('/')[2],title:'Video ' + location.pathname.split('/')[2],authorId:'1',streamUrl:'/test.mp4',plays:1,danmaku:3},tags:[],...accolades}
   };
@@ -310,6 +311,11 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   const collectionPage = await setup(new Map(), {title:'Test collection',plays:30,items:[{id:'10001',title:'First',duration:60,plays:20,danmaku:3,coverUrl:'/first.jpg'},{id:'10002',title:'Second',duration:90,plays:10,danmaku:2,coverUrl:'/second.jpg'}]});
   assert.equal(collectionPage.el('video-collection').hidden,false);assert.equal(collectionPage.el('collection-position').textContent,'(1/2)');
   assert.equal(collectionPage.el('related-heading').hidden, true);
+  const descriptionHint = collectionPage.el('collection-meta').children.find(item => item.className === 'collection-description-hint');
+  const [descriptionTrigger, descriptionTooltip] = descriptionHint.children;
+  assert.equal(descriptionHint.hidden, false);
+  assert.equal(descriptionTrigger.getAttribute('aria-describedby'), descriptionTooltip.id);
+  assert.equal(descriptionTooltip.textContent, '暂无简介');
   const collectionList = collectionPage.el('collection-list');
   const [activeEpisode, otherEpisode] = collectionList.children;
   assert.equal(collectionList.children.length, 2);
@@ -513,7 +519,7 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   assert.equal(standalone.el('video-title').textContent, 'Video 10005');
   assert.equal(descriptionToggle.getAttribute('aria-expanded'), 'false', 'switching videos resets the description');
   const folderPlaylist = await setup(new Map(), {
-    title:'Regular collection', items:[{id:'10001'},{id:'10002'}]
+    title:'Regular collection', description:'合集简介', items:[{id:'10001'},{id:'10002'}]
   }, {}, folderOptions);
   assert.equal(folderPlaylist.el('collection-title').textContent, 'Selected folder');
   assert.equal(folderPlaylist.el('collection-position').textContent, '1/2');
@@ -522,6 +528,8 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   assert.equal(folderPlaylist.el('folder-playback-modes').hidden, false);
   assert.equal(folderPlaylist.el('video-subscribe').hidden, true);
   assert.equal(folderPlaylist.el('related-heading').hidden, true);
+  const folderDescriptionHint = folderPlaylist.el('collection-meta').children.find(item => item.className === 'collection-description-hint');
+  assert.equal(folderDescriptionHint.hidden, true);
   const folderExpand = folderPlaylist.el('collection-expand');
   assert.equal(folderExpand.getAttribute('aria-expanded'), 'true');
   folderExpand.onclick();
@@ -592,7 +600,7 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   assert.deepEqual(folderPlaylist.disposed, ['10001', '10003']);
   assert.deepEqual(folderPlaylist.fullReloads, [], 'switching and history never reload the document');
   let finishSlowVideo;
-  const detail = id => ({video:{id,title:'Video ' + id,authorId:'1',streamUrl:'/' + id + '.mp4'},tags:[]});
+  const detail = (id, author) => ({video:{id,title:'Video ' + id,author,authorId:'1',streamUrl:'/' + id + '.mp4'},tags:[]});
   const rapid = await setup(new Map(), undefined, {}, {
     ...folderOptions,
     videos:[...folderOptions.videos, {id:'10004'}],
@@ -621,7 +629,71 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   folderPlaylist.pageEvent('accountchange', {detail:null});
   assert.equal(folderPlaylist.el('collection-title').textContent, 'Regular collection');
   assert.equal(folderPlaylist.el('folder-playback-modes').hidden, true);
+  assert.equal(folderDescriptionHint.hidden, false);
+  assert.equal(folderDescriptionHint.children[1].textContent, '合集简介');
   console.log('PASS: sidebar queue precedence, folder links, collapse, reverse order, loop, immediate shuffle and sign-out fallback');
+  const uploadPages = [];
+  const uploads = await setup(new Map(), {title:'Regular collection',items:[{id:'10001'}]}, {}, {
+    search: '?playlist=uploads-1-popular',
+    videoRequest: url => detail(url.split('/').at(-1), '投稿作者'),
+    uploadsRequest: query => {
+      assert.equal(query.get('authorId'), '1');
+      assert.equal(query.get('sort'), 'popular');
+      const page = Number(query.get('page'));
+      uploadPages.push(page);
+      return { items: page === 0 ? [{id:'10001'}, {id:'10003'}] : [{id:'10004'}], hasMore: page === 0 };
+    },
+  });
+  const uploadList = uploads.el('collection-list');
+  assert.deepEqual(uploadPages, [0, 1]);
+  assert.equal(uploads.p.paused, false);
+  assert.equal(uploads.el('collection-title').textContent, '投稿作者');
+  assert.equal(uploads.el('collection-plays').textContent, 'UP主的全部视频');
+  assert.equal(uploads.el('collection-position').textContent, '1/3');
+  assert.equal(uploads.el('video-subscribe').hidden, true);
+  assert.equal(uploads.el('folder-playback-loop').hidden, true);
+  assert.equal(uploads.el('danmaku-panel').inert, false);
+  assert.equal(uploadList.children[0].getAttribute('aria-current'), 'true');
+  assert.equal(uploadList.children[2].href, '/video/10004?playlist=uploads-1-popular');
+  uploads.el('collection-expand').onclick();
+  assert.equal(uploadList.hidden, true);
+  uploads.el('collection-expand').onclick();
+  assert.equal(uploadList.hidden, false);
+  uploads.p.emit('ended');
+  await new Promise(setImmediate);
+  assert.equal(uploads.navigations.at(-1), '/video/10003?playlist=uploads-1-popular');
+  assert.equal(uploads.el('collection-position').textContent, '2/3');
+  assert.deepEqual(uploadPages, [0, 1], 'switching videos reuses the loaded upload queue');
+  uploadList.scrollTop = 80;
+  uploads.el('folder-playback-sequence').onclick();
+  assert.equal(uploadList.scrollTop, 0);
+  await new Promise(setImmediate);
+  assert.equal(uploadList.children[0].href, '/video/10004?playlist=uploads-1-popular');
+  assert.equal(uploads.navigations.at(-1), '/video/10004?playlist=uploads-1-popular');
+  assert.equal(uploads.el('collection-position').textContent, '1/3');
+  assert.equal(uploads.el('folder-playback-sequence').dataset.tooltip, '倒序播放');
+  uploads.p.emit('ended');
+  await new Promise(setImmediate);
+  assert.equal(uploads.navigations.at(-1), '/video/10003?playlist=uploads-1-popular');
+  uploads.p.emit('ended');
+  await new Promise(setImmediate);
+  assert.equal(uploads.navigations.at(-1), '/video/10001?playlist=uploads-1-popular');
+  assert.equal(uploads.el('collection-position').textContent, '3/3');
+  uploads.p.emit('ended');
+  await new Promise(setImmediate);
+  assert.equal(uploads.navigations.at(-1), '/video/10004?playlist=uploads-1-popular');
+  uploads.el('folder-playback-sequence').onclick();
+  await new Promise(setImmediate);
+  assert.equal(uploads.navigations.at(-1), '/video/10001?playlist=uploads-1-popular');
+  assert.equal(uploads.el('collection-position').textContent, '1/3');
+  assert.equal(uploads.el('folder-playback-sequence').dataset.tooltip, '顺序播放');
+  let mismatchRequests = 0;
+  const mismatchedUploads = await setup(new Map(), {title:'Regular collection',items:[{id:'10001'}]}, {}, {
+    search: '?playlist=uploads-2-latest', uploadsRequest: () => { mismatchRequests++; },
+  });
+  assert.equal(mismatchRequests, 0);
+  assert.equal(mismatchedUploads.el('collection-title').textContent, 'Regular collection');
+  console.log('PASS: author uploads queue pagination, precedence, collapse, reverse and continuous playback');
   member.pageEvent('accountchange', { detail: { uid: '10001' } });
   assert.equal(member.el('trial-ended').hidden, true);
   await member.el('play-toggle').onclick();

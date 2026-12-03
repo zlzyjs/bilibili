@@ -220,13 +220,14 @@ class VideoController {
     @GetMapping("/videos/{id}/collection")
     VideoCollection collection(@PathVariable String id) {
         var video = find(id);
-        if (video.compilation() == null) return new VideoCollection(null, List.of(), 0, null);
+        if (video.compilation() == null) return new VideoCollection(null, List.of(), 0, null, null);
         var videos = catalog.collectionVideos(id);
         return new VideoCollection(video.compilation(), videos.stream().map(VideoController::card).toList(),
-                videos.stream().mapToLong(MysqlVideoCatalog.Video::plays).sum(), video.compilationOwner());
+                videos.stream().mapToLong(MysqlVideoCatalog.Video::plays).sum(), video.compilationOwner(),
+                video.compilationDescription());
     }
 
-    record VideoCollection(String title, List<VideoCard> items, long plays, String ownerId) {}
+    record VideoCollection(String title, List<VideoCard> items, long plays, String ownerId, String description) {}
 
     @GetMapping("/videos/{id}/engagement")
     MysqlVideoCatalog.Engagement engagement(@PathVariable String id) {
@@ -257,12 +258,12 @@ class VideoController {
     }
 
     @GetMapping("/folders/{id}/cover")
-    ResponseEntity<Resource> favoriteCover(@PathVariable String id,jakarta.servlet.http.HttpServletRequest request) {
+    ResponseEntity<Resource> favoriteCover(@PathVariable String id, jakarta.servlet.http.HttpServletRequest request) {
         validId(id);
-        var member=auth.currentMember(request);
-        String path=catalog.favoriteCover(id,member==null?null:member.uid());
-        if(path==null||path.isBlank())throw new ResponseStatusException(NOT_FOUND);
-        return image(path,"favourite_covers/");
+        var member = auth.currentMember(request);
+        String path = catalog.favoriteCover(id, member == null ? null : member.uid());
+        if (path == null) throw new ResponseStatusException(NOT_FOUND);
+        return image(path, "favourite_covers/");
     }
 
     ResponseEntity<Resource> image(String path, String directory) {
