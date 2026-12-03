@@ -304,7 +304,7 @@ function createSpaceFavorites(content, { folders, subscriptions = [], url, navig
     }, 'space-favorite-action space-favorite-batch');
     if (!isSubscription) actions.append(batchButton);
     info.append(node('h2', '', selected.name), meta, actions);
-    header.append(spaceFavoriteCover(selected.coverVideoId), info);
+    header.append(spaceFavoriteCover(selected.coverVideoId, selected.coverUrl), info);
 
     const toolbar = node('div', 'personal-favorite-toolbar');
     const filters = node('div', 'personal-favorite-filters');
@@ -526,6 +526,24 @@ function showSpaceFavoriteFolderEditor(folder, onSaved) {
     save.disabled = !name.value.trim();
     let saving = false;
 
+    let savedId=folder?.id,coverUrl;
+    const coverLabel=node('label','personal-folder-field');coverLabel.append(node('span','','收藏夹封面'));
+    const coverInput=node('input');coverInput.type='file';coverInput.accept='image/jpeg,image/png,image/gif';
+    const coverPreview=node('img','personal-folder-cover-preview');coverPreview.alt='收藏夹封面预览';
+    coverPreview.hidden=!folder?.coverUrl;if(folder?.coverUrl)coverPreview.src=folder.coverUrl;
+    coverLabel.append(coverInput,coverPreview,node('span','personal-folder-cover-hint','JPG、PNG、GIF，大小不超过 4 MB'));
+    coverInput.onchange=()=>{
+      const file=coverInput.files[0];
+      if(coverUrl){URL.revokeObjectURL(coverUrl);coverUrl=null;}
+      if(!file){coverPreview.hidden=!folder?.coverUrl;if(folder?.coverUrl)coverPreview.src=folder.coverUrl;return;}
+      if(!['image/jpeg','image/png','image/gif'].includes(file.type)||!file.size||file.size>4*1024*1024){
+        coverInput.value='';feedback.textContent='请选择不超过 4 MB 的 JPG、PNG 或 GIF 图片';
+        coverPreview.hidden=!folder?.coverUrl;if(folder?.coverUrl)coverPreview.src=folder.coverUrl;return;
+      }
+      feedback.textContent='';coverUrl=URL.createObjectURL(file);coverPreview.src=coverUrl;coverPreview.hidden=false;
+    };
+    dialog.addEventListener('close',()=>{if(coverUrl)URL.revokeObjectURL(coverUrl);},{once:true});
+
     function textField(title, field, max) {
       const label = node('label', 'personal-folder-field');
       const heading = node('span', '', title);
@@ -552,23 +570,28 @@ function showSpaceFavoriteFolderEditor(folder, onSaved) {
 
     const actions = node('div', 'personal-folder-actions');
     actions.append(cancel, save);
-    form.append(textField('名称', name, 20), visibility, textField('简介', description, 200), feedback, actions);
+    form.append(textField('名称', name, 20), visibility, textField('简介', description, 200), coverLabel, feedback, actions);
     body.append(form);
     dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
     form.addEventListener('submit', async event => {
       event.preventDefault();
       if (saving || !name.value.trim() || currentAccount?.uid !== uid) return;
-      saving = closeButton.disabled = cancel.disabled = save.disabled = true;
+      saving = closeButton.disabled = cancel.disabled = save.disabled = coverInput.disabled = true;
       feedback.textContent = '';
       try {
         const draft = { name: name.value.trim(), publiclyVisible: publiclyVisible.checked, description: description.value.trim() };
-        const saved = await interaction(folder ? '/me/folders/' + encodeURIComponent(folder.id) : '/me/folders', folder ? 'PUT' : 'POST', draft);
+        const saved = await interaction(savedId ? '/me/folders/' + encodeURIComponent(savedId) : '/me/folders', savedId ? 'PUT' : 'POST', draft);
+        savedId ??= saved.id;
+        if(coverInput.files.length){
+          const upload=new FormData();upload.append('image',coverInput.files[0]);
+          await interaction('/me/folders/'+encodeURIComponent(savedId)+'/cover','POST',upload);
+        }
         close();
-        if (currentAccount?.uid === uid) await onSaved(saved, draft);
+        if (currentAccount?.uid === uid) await onSaved({...saved,id:savedId}, draft);
       } catch (error) {
-        feedback.textContent = error.message;
+        feedback.textContent = (savedId&&!folder?'收藏夹已创建，可再次保存以完成封面上传：':'')+error.message;
       } finally {
-        saving = closeButton.disabled = cancel.disabled = false;
+        saving = closeButton.disabled = cancel.disabled = coverInput.disabled = false;
         save.disabled = !name.value.trim();
       }
     });

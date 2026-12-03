@@ -9,10 +9,6 @@ async function uploadVideo() {
   const categories = await api('/api/categories');
   const status = node('p', 'upload-status');
   status.setAttribute('role', 'status');
-  const completedActions = group('studio-tools',
-    link('/studio/videos?state=pending', '查看审核中的稿件', 'studio-btn'),
-    link('/studio/upload', '继续投稿', 'studio-btn'));
-  completedActions.hidden = true;
   const fileInput = node('input');
   fileInput.type = 'file';
   fileInput.accept = '.mp4,video/mp4';
@@ -200,8 +196,38 @@ async function uploadVideo() {
     group('upload-spec upload-spec-resolution', node('strong', '', '视频分辨率'), node('p', '', '推荐分辨率：1080P、4K，高分辨率更清晰流畅～')));
   const tab = group('upload-tabs', node('span', 'upload-active-tab', '视频投稿'));
   const footer = node('p', 'upload-agreement', '上传视频，即表示您已同意使用协议与社区公约，请勿上传色情、反动等违规视频。');
-  const result = panel(tab, guidance, drop, fileInput, form, status, completedActions, footer, coverDialog);
+  const result = panel(tab, guidance, drop, fileInput, form, status, footer, coverDialog);
   result.classList.add('studio-upload-page');
+
+  function showSubmissionSuccess() {
+    preview.pause();
+    preview.removeAttribute('src');
+    preview.load();
+    frameGeneration++;
+    if (source?.startsWith('blob:')) URL.revokeObjectURL(source);
+    if (coverUrl) URL.revokeObjectURL(coverUrl);
+    frameUrls.splice(0).forEach(url => URL.revokeObjectURL(url));
+    document.removeEventListener('click', outsideStatement);
+    result.classList.remove('is-editing');
+    result.classList.add('is-submitted');
+    tab.firstChild.textContent = '视频投稿';
+    for (const label of ['短剧投稿', '专栏投稿', 'UP动画', '互动视频投稿']) {
+      tab.append(node('span', 'upload-other-tab', label));
+    }
+    const illustration = node('img', 'upload-success-image');
+    illustration.src = '/assets/account-success.png';
+    illustration.alt = '';
+    const heading = node('h2', '', '稿件投递成功');
+    heading.tabIndex = -1;
+    const success = group('upload-success', illustration, heading,
+      node('p', 'upload-success-description', '稿件已提交审核，可在稿件管理中查看审核进度。'),
+      group('upload-success-actions',
+        link('/studio/videos?state=pending', '查看进度', 'studio-btn'),
+        link('/studio/upload', '再投一个', 'studio-btn studio-primary')));
+    result.replaceChildren(tab, success);
+    window.scrollTo(0, 0);
+    heading.focus({ preventScroll: true });
+  }
 
   let selected;
   let source;
@@ -485,9 +511,7 @@ async function uploadVideo() {
       const { token: csrf } = await api('/api/auth/csrf');
       await sendVideo(payload, csrf, progress, status);
       progress.value = 1;
-      submit.textContent = '已提交';
-      status.textContent = original ? '修改已提交审核。' : '投稿已提交审核。';
-      completedActions.hidden = false;
+      showSubmissionSuccess();
     } catch (error) {
       status.textContent = error.message;
       progress.hidden = true;

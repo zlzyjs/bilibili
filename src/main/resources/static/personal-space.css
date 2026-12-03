@@ -274,6 +274,8 @@
 .personal-folder-dialog h2{margin:6px 28px 26px;text-align:center;font-size:16px;font-weight:500;line-height:22px}
 .personal-folder-dialog .interaction-close{top:15px;right:15px;font-size:23px;line-height:1;color:#61666d}
 .personal-folder-form{display:grid;gap:22px;font-size:14px;line-height:20px}
+.personal-folder-cover-preview{display:block;width:160px;aspect-ratio:16/9;object-fit:cover;border-radius:4px}
+.personal-folder-cover-hint{font-size:12px;color:#9499a0}
 .personal-folder-field,.personal-folder-visibility{display:grid;gap:8px}
 .personal-folder-required{color:#d92b2b}
 .personal-folder-control{position:relative;display:flex;min-width:0;border:1px solid var(--line);border-radius:6px}

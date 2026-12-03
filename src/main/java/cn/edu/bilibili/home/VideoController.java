@@ -256,6 +256,15 @@ class VideoController {
         return image(path, custom ? "compilation_covers/" : "covers/");
     }
 
+    @GetMapping("/folders/{id}/cover")
+    ResponseEntity<Resource> favoriteCover(@PathVariable String id,jakarta.servlet.http.HttpServletRequest request) {
+        validId(id);
+        var member=auth.currentMember(request);
+        String path=catalog.favoriteCover(id,member==null?null:member.uid());
+        if(path==null||path.isBlank())throw new ResponseStatusException(NOT_FOUND);
+        return image(path,"favourite_covers/");
+    }
+
     ResponseEntity<Resource> image(String path, String directory) {
         URI remote = oss.location(path, directory);
         if (remote != null) return redirect(remote);

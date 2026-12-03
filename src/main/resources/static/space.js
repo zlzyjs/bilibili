@@ -86,16 +86,16 @@ function appendSpaceStats(counts, stats) {
   }
 }
 
-function spaceFavoriteCover(coverId) {
+function spaceFavoriteCover(coverId, coverUrl) {
   const stack = node('div', 'personal-favorite-stack');
   const cover = node('div', 'personal-favorite-cover');
   cover.append(icon('tv'));
-  if (coverId) {
+  if (coverUrl || coverId) {
     const image = node('img');
     image.alt = '';
     image.loading = 'lazy';
     image.addEventListener('error', () => image.remove(), { once: true });
-    image.src = '/api/videos/' + encodeURIComponent(coverId) + '/cover';
+    image.src = coverUrl || '/api/videos/' + encodeURIComponent(coverId) + '/cover';
     cover.append(image);
   }
   stack.append(cover);
@@ -104,7 +104,7 @@ function spaceFavoriteCover(coverId) {
 
 function spaceFavoriteTile(folder, href) {
   const entry = link(href, null, 'personal-favorite-tile');
-  const stack = spaceFavoriteCover(folder.coverVideoId);
+  const stack = spaceFavoriteCover(folder.coverVideoId, folder.coverUrl);
   const overlay = node('span', 'personal-favorite-count', folder.count + '个视频');
   if (folder.privateFolder) overlay.prepend(icon('space-lock'));
   stack.firstElementChild.append(overlay);

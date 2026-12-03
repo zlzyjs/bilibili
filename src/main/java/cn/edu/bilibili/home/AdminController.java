@@ -15,6 +15,8 @@ class AdminController {
     private final JdbcTemplate db;
     private final AuthController auth;
     private final TransactionTemplate tx;
+    private final VideoController media;
+    private final OssMedia oss;
     private final BCryptPasswordEncoder passwords = new BCryptPasswordEncoder();
     private final String dummy = passwords.encode(UUID.randomUUID().toString());
     private static final String FIELDS="CAST(AdministratorID AS CHAR) AdministratorID,AdministratorName,AdministratorType,AdministratorStatus,CreationTime,LastLoginTime";
@@ -23,7 +25,7 @@ class AdminController {
         Map.entry("users","用户查询&资料审核"),Map.entry("profiles","用户查询&资料审核"),Map.entry("videos","视频查询&审核"),Map.entry("categories","视频分区"),
         Map.entry("report-users","举报用户处理"),Map.entry("report-videos","举报视频处理"),Map.entry("report-danmaku","举报弹幕管理"),Map.entry("report-comments","举报评论管理"),Map.entry("report-replies","举报回复管理"),Map.entry("report-types","举报类型查询&处理"));
     private static final Map<String,Integer> TARGETS=Map.of("report-users",5,"report-videos",0,"report-danmaku",1,"report-comments",2,"report-replies",3);
-    AdminController(JdbcTemplate db, AuthController auth, org.springframework.transaction.PlatformTransactionManager manager){this.db=db;this.auth=auth;this.tx=new TransactionTemplate(manager);}
+    AdminController(JdbcTemplate db, AuthController auth, org.springframework.transaction.PlatformTransactionManager manager, VideoController media, OssMedia oss){this.db=db;this.auth=auth;this.tx=new TransactionTemplate(manager);this.media=media;this.oss=oss;}
     @ModelAttribute void noCache(jakarta.servlet.http.HttpServletResponse response){response.setHeader("Cache-Control","no-store");}
     @ExceptionHandler(ResponseStatusException.class)
     org.springframework.http.ResponseEntity<Map<String,String>> error(ResponseStatusException e){return org.springframework.http.ResponseEntity.status(e.getStatusCode()).body(Map.of("message",Objects.requireNonNullElse(e.getReason(),"请求失败")));}
@@ -59,6 +61,47 @@ class AdminController {
         boolean superAdmin=((Number)a.get("AdministratorType")).intValue()==1;
         if(Set.of("admins","permissions","grants").contains(section)&&!superAdmin)throw fail(HttpStatus.FORBIDDEN,"仅超级管理员可访问");
         if(!superAdmin&&db.queryForObject("SELECT COUNT(*) FROM administratorpermissiontable ap JOIN permissiontable p ON p.PermissionID=ap.PermissionID WHERE ap.AdministratorID=? AND p.PermissionName=?",Integer.class,a.get("AdministratorID"),p)==0)throw fail(HttpStatus.FORBIDDEN,"没有此模块的管理权限");
+    }
+    @GetMapping("/profiles/{auditId}/avatar")
+    org.springframework.http.ResponseEntity<org.springframework.core.io.Resource> profileAvatar(@PathVariable String auditId,HttpServletRequest r){
+        allowed(current(r),"profiles");
+        if(!AuthController.validUid(auditId))throw fail(HttpStatus.BAD_REQUEST,"??????");
+        var records=db.queryForList("SELECT p.HeadUrl FROM audittable a JOIN userprofileaudittable p ON p.UserProfileAuditID=a.TargetID WHERE a.TargetType=0 AND a.AuditID=?",auditId);
+        if(records.isEmpty())throw fail(HttpStatus.NOT_FOUND,"???????");
+        String path=Objects.toString(records.get(0).get("HeadUrl"),"");
+        if(path.isBlank()||path.equals("media/avatars/default.png"))
+            return org.springframework.http.ResponseEntity.ok().contentType(org.springframework.http.MediaType.IMAGE_GIF)
+                    .body(new org.springframework.core.io.ClassPathResource("static/assets/guest-avatar.gif"));
+        return media.image(path,"avatars/");
+    }
+    @GetMapping("/{section}/{id}/media/{kind}")
+    org.springframework.http.ResponseEntity<org.springframework.core.io.Resource> recordMedia(
+            @PathVariable String section,@PathVariable String id,@PathVariable String kind,
+            HttpServletRequest request,jakarta.servlet.http.HttpServletResponse response) throws java.io.IOException {
+        allowed(current(request),section);
+        if(!AuthController.validUid(id))throw fail(HttpStatus.BAD_REQUEST,"记录编号无效");
+        String sql=switch(section){
+            case "videos" -> "SELECT p.CoverUrl,p.VideoContent FROM audittable a JOIN videopendingaudittable p ON p.PendingAuditID=a.TargetID WHERE a.TargetType=1 AND a.AuditID=?";
+            case "profiles" -> "SELECT p.HeadUrl FROM audittable a JOIN userprofileaudittable p ON p.UserProfileAuditID=a.TargetID WHERE a.TargetType=0 AND a.AuditID=?";
+            case "users" -> "SELECT HeadUrl FROM usertable WHERE UID=?";
+            case "report-videos" -> "SELECT v.CoverUrl,v.VideoContent FROM reporttable r JOIN videotable v ON v.VideoID=r.TargetID WHERE r.TargetType=0 AND r.ReportID=?";
+            case "report-users" -> "SELECT u.HeadUrl FROM reporttable r JOIN usertable u ON u.UID=r.TargetID WHERE r.TargetType=5 AND r.ReportID=?";
+            default -> throw fail(HttpStatus.NOT_FOUND,"该模块没有媒体资源");
+        };
+        var rows=db.queryForList(sql,id);
+        if(rows.isEmpty())throw fail(HttpStatus.NOT_FOUND,"记录不存在");
+        String column=switch(kind){case "cover" -> "CoverUrl";case "stream" -> "VideoContent";case "avatar" -> "HeadUrl";default -> throw fail(HttpStatus.NOT_FOUND,"媒体类型不存在");};
+        if(!rows.get(0).containsKey(column))throw fail(HttpStatus.NOT_FOUND,"记录没有该媒体类型");
+        String path=Objects.toString(rows.get(0).get(column),"");
+        if(kind.equals("avatar")&&(path.isBlank()||path.equals("media/avatars/default.png")))
+            return org.springframework.http.ResponseEntity.ok().contentType(org.springframework.http.MediaType.IMAGE_GIF)
+                    .body(new org.springframework.core.io.ClassPathResource("static/assets/guest-avatar.gif"));
+        if(path.isBlank())throw fail(HttpStatus.NOT_FOUND,"媒体文件不存在");
+        if(kind.equals("stream")){
+            if(path.startsWith("oss://")){oss.streamVideo(path,request,response);return null;}
+            return media.videoFile(path);
+        }
+        return media.image(path,kind.equals("avatar")?"avatars/":"covers/");
     }
     @GetMapping("/{section}") Map<String,Object> list(@PathVariable String section,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="") String q,@RequestParam(defaultValue="") String state,HttpServletRequest r){
         var a=current(r);allowed(a,section);String sql;

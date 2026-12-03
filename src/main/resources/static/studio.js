@@ -132,8 +132,12 @@ function setContent(...children) {
 async function api(path, options) {
   const response = await fetch(path.startsWith('/api/') ? path : '/api/studio' + path, { cache: 'no-store', ...options });
   if (response.ok) return response.status === 204 ? null : response.json();
-  const error = new Error(response.status === 403 ? '当前账号没有操作权限' :
-    response.status === 409 ? '稿件暂时无法提交，请检查是否已有审核申请或缺少视频资料' : '请求失败，请重试');
+  const problem = await response.json().catch(() => ({}));
+  const serverMessage = typeof problem.message === 'string' ? problem.message : typeof problem.detail === 'string' ? problem.detail : '';
+  const fallback = response.status === 403 ? '当前账号没有操作权限' :
+    response.status === 409 ? '稿件暂时无法提交，请检查是否已有审核申请或缺少视频资料' :
+    response.status === 413 ? '上传文件超过服务器允许的大小' : '请求失败（HTTP ' + response.status + '），请重试';
+  const error = new Error(serverMessage || fallback);
   error.status = response.status;
   throw error;
 }
@@ -248,8 +252,11 @@ async function overview() {
   return [group('studio-dashboard', group('studio-overview', video, side), recentPanel)];
 }
 
-function studioCover(video) {
-  const cover = group('studio-video-image');
+function studioCover(video, clickable = false) {
+  const cover = clickable && video.playable
+    ? link('/video/' + encodeURIComponent(video.id), null, 'studio-video-image')
+    : group('studio-video-image');
+  if (clickable && video.playable) cover.setAttribute('aria-label', '查看视频：' + video.title);
   const image = node('img');
   image.alt = '';
   image.loading = 'lazy';
@@ -324,7 +331,8 @@ async function videos() {
     heading.append(video.playable ? link('/video/' + encodeURIComponent(video.id), video.title) : video.title);
     const date = video.uploadTime ? iso(video.uploadTime).replace(/^(\d{4})-(\d{2})-(\d{2}) /, '$1年$2月$3日 ') : '—';
     const metadata = group('manuscript-metadata', node('time', '', date));
-    if (['pending', 'rejected', 'draft'].includes(video.state)) metadata.append(node('span', 'manuscript-state', states[video.state]));
+    if (['pending', 'rejected', 'draft'].includes(video.state)) metadata.append(node('span', 'manuscript-state',
+      video.state === 'pending' ? '等待管理员审核' : states[video.state]));
     const counters = group('manuscript-counters', ...Object.entries(overviewMetrics).map(([key, symbol]) => {
       const counter = group('manuscript-counter', overviewIcon(symbol, 'manuscript-icon'), node('span', '', number.format(video.metrics[key] || 0)));
       counter.title = metrics[key];
@@ -333,8 +341,17 @@ async function videos() {
     }));
     const details = group('studio-video-info', heading, metadata, counters);
     const tools = group('studio-tools');
+    if (video.state === 'pending') {
+      const checkProgress = action('查询进度', async () => {
+        checkProgress.disabled = true;
+        await refresh(videos);
+        checkProgress.disabled = false;
+      });
+      checkProgress.classList.add('manuscript-check-progress');
+      tools.append(checkProgress);
+    }
     if (account.level === 'Lv2' && video.state !== 'pending') tools.append(action('编辑', () => editVideo(video)));
-    const cover = studioCover(video);
+    const cover = studioCover(video, true);
     if (video.visibility === 'private') cover.append(node('small', 'manuscript-private', '仅自己可见'));
     row.append(cover, details, tools);
     list.append(row);
@@ -359,7 +376,7 @@ async function videos() {
   return [result];
 }
 
-let studioCollectionSort = 'newest';
+let studioCollectionSort = 'modified';
 const collectionApi = '/api/interactions/me/collections';
 
 async function manuscriptCollectionVideos() {
@@ -555,37 +572,214 @@ async function joinManuscriptCollection() {
 }
 
 async function studioCollections() {
-  const items = await api(collectionApi);
-  items.sort((a, b) => studioCollectionSort === 'title' ? a.title.localeCompare(b.title, 'zh-CN')
-    : studioCollectionSort === 'videos' ? b.videos - a.videos : Number(b.id) - Number(a.id));
-  const tabs = group('manuscript-tabs', link('/studio/videos', '视频管理'), node('span', 'is-active', '合集管理'));
-  const sort = select('合集排序', [['newest', '创建时间'], ['title', '合集名称'], ['videos', '视频数量']], studioCollectionSort);
-  sort.onchange = () => { studioCollectionSort = sort.value; refresh(studioCollections); };
-  const add = action('＋ 添加合集', () => editStudioCollection(), true);
-  add.disabled = account.level !== 'Lv2';
-  if (add.disabled) add.title = 'Lv2 账号可创建合集';
-  const toolbar = group('studio-collection-toolbar', sort, add);
-  const list = group('studio-collection-list');
-  for (const item of items) {
-    const title = link('/space/' + encodeURIComponent(account.uid) + '?tab=collection&collection=' + encodeURIComponent(item.id), item.title);
-    const details = group('studio-video-info', node('h3'), node('p', 'studio-muted', item.videos + ' 个视频'));
-    details.firstChild.append(title);
-    if (item.description) details.append(node('p', 'studio-muted', item.description));
-    const tools = group('studio-tools');
-    if (account.level === 'Lv2') tools.append(action('编辑合集', () => editStudioCollection(item)),
-      action('添加视频', () => pickStudioCollectionVideos(item)));
-    const cover = group('studio-collection-icon', node('span', '', '▤'));
-    const image = node('img'); image.alt = ''; image.loading = 'lazy';
-    image.onerror = () => { image.remove(); };
-    image.src = item.coverUrl;
-    cover.append(image);
-    list.append(group('studio-collection-row', cover, details, tools));
+  if (new URLSearchParams(location.search).get('action') === 'create') return createStudioCollectionPage();
+  const editId=new URLSearchParams(location.search).get('edit');
+  if(editId){
+    const items=await api(collectionApi);
+    const item=items.find(entry=>entry.id===editId);
+    if(!item)return [panel(node('p','','合集不存在或无权编辑'),link('/studio/collections','返回合集管理','studio-btn'))];
+    return createStudioCollectionPage(item);
   }
-  if (!items.length) list.append(group('studio-collection-empty', node('span', 'studio-collection-empty-icon', '▤'),
-    node('p', '', '当前没有合集记录')));
-  const result = panel(tabs, toolbar, list);
-  result.classList.add('studio-manuscripts', 'studio-collections');
+  const [items, originals] = await Promise.all([api('/collections'), api(collectionApi)]);
+  const originalById = new Map(originals.map(item => [item.id, item]));
+  items.sort((a,b) => studioCollectionSort === 'title' ? a.title.localeCompare(b.title,'zh-CN')
+    : studioCollectionSort === 'videos' ? b.videos-a.videos
+    : studioCollectionSort === 'newest' ? Number(b.id)-Number(a.id)
+    : String(b.updatedTime || '').localeCompare(String(a.updatedTime || '')) || Number(b.id)-Number(a.id));
+  const tabs = group('manuscript-tabs',link('/studio/videos','视频管理'),node('span','is-active','合集管理'));
+  const sort = select('合集排序',[['modified','修改时间'],['newest','创建时间'],['title','合集名称'],['videos','视频数量']],studioCollectionSort);
+  sort.onchange = () => { studioCollectionSort=sort.value; refresh(studioCollections); };
+  const add = action('＋ 添加合集',()=>navigateStudio('/studio/collections?action=create'),true);
+  add.disabled = account.level !== 'Lv2';
+  const list = group('studio-collection-list');
+  const previewSlots = [];
+  for (const item of items) {
+    const collection = {...originalById.get(item.id),...item};
+    const destination = '/space/'+encodeURIComponent(account.uid)+'?tab=collection&collection='+encodeURIComponent(item.id);
+    const heading = node('h3'); heading.append(link(destination,item.title));
+    const tools = group('studio-tools');
+    if (account.level === 'Lv2') tools.append(action('编辑',()=>editStudioCollection(collection)),action('删除',()=>deleteStudioCollection(collection)));
+    const metadata = group('studio-collection-metadata',node('time','',iso(item.updatedTime)),node('span','studio-collection-badge','正常显示'));
+    const counters = group('manuscript-counters',...Object.entries(overviewMetrics).map(([key,symbol])=>{
+      const counter = group('manuscript-counter',overviewIcon(symbol,'manuscript-icon'),node('span','',number.format(item[key] || 0)));
+      counter.setAttribute('aria-label',metrics[key]+' '+(item[key] || 0)); counter.title=metrics[key]; return counter;
+    }));
+    const episodes = group('studio-collection-episodes');
+    if (account.level === 'Lv2') episodes.append(action('添加单集',()=>pickStudioCollectionVideos(collection)));
+    const previews = group('studio-collection-previews'); episodes.append(previews);
+    if (item.videos) previewSlots.push({item,previews,destination});
+    list.append(group('studio-collection-card',group('studio-collection-card-heading',heading,tools),metadata,counters,episodes));
+  }
+  if (!items.length) list.append(group('studio-collection-empty',node('span','studio-collection-empty-icon','▤'),node('p','','当前没有合集记录')));
+  const result = panel(tabs,group('studio-collection-toolbar',sort,add),list);
+  result.classList.add('studio-manuscripts','studio-collections');
+  await Promise.all(previewSlots.map(async ({item,previews,destination})=>{
+    try {
+      const data = await api('/api/videos?'+new URLSearchParams({compilationId:item.id,authorId:account.uid,sort:'sequence',size:3}));
+      for (const video of data.items) {
+        const tile = link('/video/'+encodeURIComponent(video.id),null,'studio-collection-episode');
+        const image = node('img'); image.src=video.coverUrl; image.alt=''; image.loading='lazy';
+        tile.append(image,node('span','',video.title)); previews.append(tile);
+      }
+      previews.append(link(destination,'查看全部 · 共'+item.videos+'集','studio-collection-view-all'));
+    } catch { previews.append(node('p','studio-muted','单集预览加载失败'),action('重新加载',()=>refresh(studioCollections))); }
+  }));
   return [result];
+}
+
+function createStudioCollectionPage(item) {
+  if (account.level !== 'Lv2') return [panel(node('p', '', 'Lv2 账号可创建合集'),link('/studio/collections','返回合集管理','studio-btn'))];
+  const tabs=group('manuscript-tabs',link('/studio/videos','视频管理'),link('/studio/collections','合集管理','is-active'));
+  const breadcrumb=group('studio-collection-breadcrumb',link('/studio/collections','合集管理'),node('span','','›'),node('span','',item?'编辑合集':'添加合集'));
+  const title=node('input','studio-input');title.required=true;title.maxLength=50;title.placeholder='请输入合集标题';title.id='collection-create-title';
+  const titleCount=node('span','collection-editor-count','0/50');
+  title.oninput=()=>{titleCount.textContent=title.value.length+'/50';};
+  title.value=item?.title || '';title.oninput();
+  const titleLabel=node('label','collection-editor-label is-required','合集标题');titleLabel.htmlFor=title.id;
+  const description=node('textarea','studio-input');description.maxLength=200;description.id='collection-create-description';
+  const descriptionCount=node('span','collection-editor-count','0/200');
+  description.oninput=()=>{descriptionCount.textContent=description.value.length+'/200';};
+  description.value=item?.description || '';description.oninput();
+  const descriptionLabel=node('label','collection-editor-label','合集简介');descriptionLabel.htmlFor=description.id;
+  const coverInput=node('input');coverInput.type='file';coverInput.accept='image/jpeg,image/png,image/gif';coverInput.hidden=true;
+  const image=node('img');image.alt='合集封面预览';image.hidden=!item?.coverUrl;if(item?.coverUrl)image.src=item.coverUrl;
+  const coverHint=group('collection-editor-cover-hint',node('span','','点击上传封面'),node('span','','≥ 960 × 540'));
+  coverHint.hidden=!!item?.coverUrl;
+  const pickCover=action('',()=>coverInput.click());pickCover.className='collection-editor-cover';
+  pickCover.setAttribute('aria-label','上传合集封面，尺寸至少 960 × 540');pickCover.append(image,coverHint);
+  const error=node('p','studio-collection-error');error.setAttribute('role','status');
+  let coverFile,previewUrl,savedId=item?.id,busy=false,coverVersion=0,disposed=false;
+  let episodeDraft=[],episodesLoading=false;
+  coverInput.onchange=()=>{
+    const file=coverInput.files[0];if(!file)return;
+    const version=++coverVersion;
+    if(!['image/jpeg','image/png','image/gif'].includes(file.type)||!file.size||file.size>4*1024*1024){error.textContent='请选择不超过 4 MB 的 JPG、PNG 或 GIF 图片';coverInput.value='';return;}
+    const candidate=URL.createObjectURL(file),probe=new Image();
+    probe.onload=()=>{
+      if(version!==coverVersion||disposed){URL.revokeObjectURL(candidate);return;}
+      if(probe.naturalWidth<960||probe.naturalHeight<540||probe.naturalWidth*probe.naturalHeight>12000000){
+        URL.revokeObjectURL(candidate);error.textContent='封面尺寸至少为 960 × 540，且不超过 1200 万像素';coverInput.value='';return;
+      }
+      if(previewUrl)URL.revokeObjectURL(previewUrl);
+      previewUrl=candidate;coverFile=file;image.src=candidate;image.hidden=false;coverHint.hidden=true;error.textContent='';
+      pickCover.setAttribute('aria-label','更换合集封面');
+    };
+    probe.onerror=()=>{URL.revokeObjectURL(candidate);if(version===coverVersion&&!disposed)error.textContent='封面图片无法读取，请重新选择';};
+    probe.src=candidate;
+  };
+  const save=action('立即提交',()=>{},true);save.type='submit';
+  const cancel=action('取消',()=>navigateStudio('/studio/collections'));
+  const fields=group('collection-editor-fields',
+    group('collection-editor-field',titleLabel,group('collection-editor-control',group('collection-editor-title',title,titleCount),
+      node('p','collection-editor-hint','标题影响观众对合集的第一印象，特点鲜明的名字更能打动人哦！'))),
+    group('collection-editor-field',descriptionLabel,group('collection-editor-description',description,descriptionCount)),
+    error,group('collection-editor-actions',save,cancel));
+  const cover=group('collection-editor-cover-field',node('span','collection-editor-label is-required','合集封面'),group('collection-editor-cover-control',pickCover,coverInput,
+    group('collection-editor-hint collection-editor-cover-spec',node('span','','JPG、PNG、GIF'),node('span','','大小不超过 4 MB'))));
+  const form=node('form','collection-editor-form');form.append(fields,cover);
+  const heading=node('h2','collection-editor-heading','合集基本信息');
+  const headingRow=group('collection-editor-heading-row',heading);
+  if(item)headingRow.append(node('span','studio-collection-badge','正常显示'),node('span','collection-editor-id','合集ID：'+item.id));
+  const result=panel(tabs,breadcrumb,headingRow,form);
+  result.classList.add('studio-manuscripts','studio-collections','studio-collection-editor');
+  if(item){
+    result.classList.add('is-editing-collection');
+    const episodes=group('collection-editor-episodes');
+    const count=node('span','','视频（'+item.videos+'）');
+    const tableSlot=group('collection-editor-table-slot');
+    const tableError=node('p','studio-collection-error');tableError.setAttribute('role','status');
+    const add=action('＋添加视频',()=>pickStudioCollectionVideos(item,loadEpisodes),true);
+    episodes.append(group('collection-editor-episode-toolbar',count,add),tableSlot,tableError);
+    const actions=fields.querySelector('.collection-editor-actions');
+    form.append(episodes,actions);
+    let loadVersion=0;
+    async function loadEpisodes(){
+      const version=++loadVersion;episodesLoading=true;
+      tableSlot.replaceChildren(node('p','studio-muted','正在加载…'));tableError.textContent='';
+      try{
+        const base='/collections/'+encodeURIComponent(item.id)+'/videos?page=';
+        const data=await api(base+0);
+        const rest=await Promise.all(Array.from({length:Math.max(0,Math.ceil(data.total/12)-1)},(_,index)=>api(base+(index+1))));
+        if(disposed||version!==loadVersion)return;
+        const current=[...data.items,...rest.flatMap(page=>page.items)];
+        const merged=current;
+        episodeDraft=merged;item.videos=current.length;count.textContent='视频（'+current.length+'）';
+        renderEpisodes();
+      }catch(failure){if(!disposed&&version===loadVersion){tableSlot.replaceChildren(action('重新加载',loadEpisodes));tableError.textContent=failure.message;}}
+      finally{if(version===loadVersion)episodesLoading=false;}
+    }
+    function renderEpisodes(){
+        const table=node('table','collection-editor-episode-table'),thead=node('thead'),header=node('tr'),body=node('tbody');
+        for(const caption of ['序号','稿件标题','状态','操作'])header.append(node('th','',caption));
+        thead.append(header);table.append(thead,body);
+        for(const [index,video] of episodeDraft.entries()){
+          const row=node('tr'),titleCell=node('td'),tools=node('td');
+          titleCell.append(video.playable?link('/video/'+encodeURIComponent(video.id),video.title):node('span','',video.title));
+          const edit=action('编辑稿件',()=>editVideo(video));edit.disabled=video.state==='pending';
+          const remove=action('移出合集',()=>{
+            const {dialog,error,close}=collectionDialog('移出合集');
+            const confirm=action('确定',async()=>{
+              confirm.disabled=close.disabled=true;
+              try{await fanMutation(collectionApi+'/'+encodeURIComponent(item.id)+'/videos/'+encodeURIComponent(video.id),'DELETE');dialog.close();await loadEpisodes();}
+              catch(failure){error.textContent=failure.message;}
+              finally{confirm.disabled=close.disabled=false;}
+            },true);
+            dialog.addEventListener('cancel',event=>{if(confirm.disabled)event.preventDefault();});
+            dialog.append(node('p','','确定将“'+video.title+'”移出合集？视频稿件会保留。'),error,group('studio-tools',close,confirm));dialog.showModal();
+          });
+          tools.append(group('studio-tools',edit,remove));
+          row.append(node('td','',index+1),titleCell,
+            node('td','',video.state==='published'?(video.visibility==='private'?'仅自己可见':'正常显示'):video.state==='pending'?'等待管理员审核':states[video.state]),tools);body.append(row);
+        }
+        if(!episodeDraft.length)tableSlot.replaceChildren(node('p','studio-empty','暂无单集，点击“添加视频”选择稿件'));
+        else tableSlot.replaceChildren(table);
+    }
+    loadEpisodes();
+  }
+  result.addEventListener('studio:leave',()=>{disposed=true;coverVersion++;if(previewUrl)URL.revokeObjectURL(previewUrl);},{once:true});
+  form.onsubmit=async event=>{
+    event.preventDefault();if(busy)return;
+    if(episodesLoading){error.textContent='单集列表正在加载，请稍后提交';return;}
+    if(!title.value.trim()){error.textContent='请输入合集标题';title.focus();return;}
+    if(!coverFile&&!item){error.textContent='请上传合集封面';pickCover.focus();return;}
+    busy=true;error.textContent='';save.textContent='正在提交…';
+    for(const control of form.elements)control.disabled=true;
+    let metadataSaved=false;
+    try {
+      const saved=await fanMutation(collectionApi+(savedId?'/'+encodeURIComponent(savedId):''),savedId?'PUT':'POST',
+        {title:title.value.trim(),description:description.value.trim()});
+      savedId ??= saved.id;
+      metadataSaved=true;
+      if(coverFile){
+        const body=new FormData();body.append('image',coverFile);
+        const {token}=await api('/api/auth/csrf');
+        await api(collectionApi+'/'+encodeURIComponent(savedId)+'/cover',{method:'POST',headers:{'X-CSRF-Token':token},body});
+      }
+      if(!disposed)await navigateStudio('/studio/collections');
+    }catch(failure){if(!disposed)error.textContent=(metadataSaved?'合集信息已保存，封面尚未保存，再次提交可继续完成：':'')+failure.message;}
+    finally{busy=false;save.textContent='立即提交';for(const control of form.elements)control.disabled=false;}
+  };
+  return [result];
+}
+
+function deleteStudioCollection(item) {
+  const {dialog,error,close} = collectionDialog('你确定要删除这个合集吗？');
+  dialog.classList.add('studio-delete-collection');
+  const description=node('p','studio-delete-collection-description','删除合集不影响其中包含的视频稿件。');
+  description.id='studio-delete-collection-description';
+  dialog.setAttribute('aria-describedby',description.id);
+  let busy=false;
+  const remove = action('确定',async()=>{
+    if(busy)return;
+    busy=true;error.textContent='';
+    remove.disabled=close.disabled=true;
+    try { await fanMutation(collectionApi+'/'+encodeURIComponent(item.id),'DELETE'); dialog.close(); await refresh(studioCollections); }
+    catch(failure) { error.textContent=failure.message; }
+    finally { busy=false;remove.disabled=close.disabled=false; }
+  },true);
+  dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
+  dialog.append(description,error,group('studio-delete-collection-actions',remove,close));
+  dialog.showModal();
 }
 
 function collectionDialog(title) {
@@ -603,102 +797,88 @@ function collectionDialog(title) {
 }
 
 function editStudioCollection(item) {
-  const { dialog, error, close } = collectionDialog(item ? '编辑合集' : '添加合集');
-  let savedId = item?.id;
-  const form = node('form');
-  const input = node('input', 'studio-input');
-  input.required = true; input.maxLength = 100; input.value = item?.title || '';
-  input.placeholder = '请输入合集名称';
-  const label = node('label', '', '合集名称'); label.append(input);
-  const description = node('textarea', 'studio-input'); description.maxLength = 200;
-  description.value = item?.description || ''; description.placeholder = '介绍一下这个合集（选填，最多 200 字）';
-  const descriptionLabel = node('label', '', '合集简介'); descriptionLabel.append(description);
-  const coverInput = node('input', 'studio-input'); coverInput.type = 'file'; coverInput.accept = 'image/jpeg,image/png,image/gif';
-  const coverLabel = node('label', '', '自定义合集封面（选填）'); coverLabel.append(coverInput);
-  const resetCover = node('input'); resetCover.type = 'checkbox';
-  const resetLabel = node('label', 'studio-collection-cover-reset');
-  resetLabel.append(resetCover, node('span', '', '恢复使用合集里第一个视频的封面'));
-  resetLabel.hidden = !item?.customCover;
-  coverInput.onchange = () => { if (coverInput.files.length) resetCover.checked = false; };
-  resetCover.onchange = () => { if (resetCover.checked) coverInput.value = ''; };
-  const hint = node('p', 'studio-muted', '未设置自定义封面时，直接使用合集里第一个视频的现有封面，不会重复上传。');
-  const save = action(item ? '保存' : '创建合集', () => {}, true);
-  save.type = 'submit';
-  form.append(label, descriptionLabel, coverLabel, resetLabel, hint, error, group('studio-tools', close, save));
-  form.onsubmit = async event => {
-    event.preventDefault();
-    if (!input.value.trim()) { error.textContent = '请输入合集名称'; return; }
-    save.disabled = true;
-    let metadataSaved = false;
-    try {
-      const saved = await fanMutation(collectionApi + (savedId ? '/' + encodeURIComponent(savedId) : ''), savedId ? 'PUT' : 'POST',
-        { title: input.value.trim(), description: description.value.trim() });
-      savedId ??= saved.id;
-      metadataSaved = true;
-      if (coverInput.files.length) {
-        const body = new FormData(); body.append('image', coverInput.files[0]);
-        const { token } = await api('/api/auth/csrf');
-        await api(collectionApi + '/' + encodeURIComponent(savedId) + '/cover',
-          { method: 'POST', headers: { 'X-CSRF-Token': token }, body });
-      } else if (resetCover.checked) {
-        await fanMutation(collectionApi + '/' + encodeURIComponent(savedId) + '/cover', 'DELETE');
-      }
-      dialog.close(); await refresh(studioCollections);
-    } catch (failure) { error.textContent = (metadataSaved ? '合集资料已保存，封面操作未完成：' : '') + failure.message; }
-    finally { save.disabled = false; }
-  };
-  dialog.append(form); dialog.showModal(); input.focus();
+  return navigateStudio('/studio/collections?' + (item ? 'edit=' + encodeURIComponent(item.id) : 'action=create'));
 }
 
-function pickStudioCollectionVideos(item) {
-  const { dialog, error, close } = collectionDialog('添加视频 · ' + item.title);
-  const chosen = new Set();
-  let page = 0, query = '', version = 0;
-  const search = node('form', 'studio-tools');
-  const input = node('input', 'studio-input');
-  input.placeholder = '搜索自己的公开视频'; input.maxLength = 80;
-  input.setAttribute('aria-label', '搜索视频');
-  const submit = action('搜索', () => {}); submit.type = 'submit';
-  search.append(input, submit);
-  const list = group('studio-collection-picker');
-  const prev = action('上一页', () => { page--; load(); });
-  const next = action('下一页', () => { page++; load(); });
-  const count = node('span', 'studio-muted', '已选 0 个');
-  const save = action('添加到合集', async () => {
-    save.disabled = true;
-    try {
-      await fanMutation(collectionApi + '/' + encodeURIComponent(item.id) + '/videos', 'POST', { videoIds: [...chosen] });
-      dialog.close(); await refresh(studioCollections);
-    } catch (failure) { error.textContent = failure.message; save.disabled = !chosen.size; }
-  }, true);
-  save.disabled = true;
-  async function load() {
-    const token = ++version;
-    prev.disabled = next.disabled = true;
-    list.textContent = '正在加载…'; error.textContent = '';
-    try {
-      const data = await api(collectionApi + '/available-videos?' + new URLSearchParams({ page, q: query }));
-      if (token !== version || !dialog.isConnected) return;
-      list.replaceChildren();
-      for (const video of data.items) {
-        const label = node('label', 'studio-collection-choice');
-        const check = node('input'); check.type = 'checkbox'; check.checked = chosen.has(video.id);
-        check.onchange = () => {
-          if (check.checked && chosen.size >= 999 - item.videos) {
-            check.checked = false; error.textContent = '合集最多可包含 999 个视频'; return;
-          }
-          if (check.checked) chosen.add(video.id); else chosen.delete(video.id);
-          count.textContent = '已选 ' + chosen.size + ' 个'; save.disabled = !chosen.size;
-        };
-        label.append(check, node('span', '', video.title)); list.append(label);
-      }
-      if (!data.items.length) list.append(node('p', 'studio-empty', '暂无可添加的视频（仅显示未加入合集的公开视频）'));
-      prev.disabled = page === 0; next.disabled = !data.hasMore;
-    } catch (failure) { if (token === version) { list.replaceChildren(); error.textContent = failure.message; } }
+function pickStudioCollectionVideos(item, onAdded = () => refresh(studioCollections)) {
+  const {dialog,error,close} = collectionDialog('添加单集');
+  dialog.classList.add('studio-episode-dialog');
+  const chosen = new Map();
+  let page=0,query='',version=0,busy=false,timer;
+  const search = node('form','studio-episode-search');
+  const input = node('input','studio-input'); input.type='search'; input.maxLength=80;
+  input.placeholder='请输入标题稿件或稿件id，进行搜索'; input.setAttribute('aria-label','搜索稿件标题或编号');
+  const searchButton=action('搜索',()=>{}); searchButton.type='submit';
+  search.append(node('span','','选择要添加的稿件'),input,searchButton,link('/studio/upload','去投稿','studio-btn studio-primary'));
+  const caption=node('p','studio-episode-caption');
+  const list=group('studio-episode-candidates'),selected=group('studio-episode-selected');
+  selected.setAttribute('aria-label','已选择的稿件');
+  const count=node('span','studio-muted'); count.setAttribute('role','status');
+  const prev=action('上一页',()=>{page--;load();}),next=action('下一页',()=>{page++;load();});
+  const pageLabel=node('span','studio-muted');
+  const save=action('下一步',()=>{
+    if (!chosen.size || busy) return;
+    const summary=group('studio-episode-confirm',node('p','','将以下 '+chosen.size+' 个稿件加入“'+item.title+'”：'));
+    for (const video of chosen.values()) summary.append(node('p','',video.title));
+    const back=action('上一步',()=>{summary.remove();search.hidden=caption.hidden=columns.hidden=pagination.hidden=footer.hidden=false;});
+    const confirm=action('确认添加',async()=>{
+      if (busy) return;
+      busy=true;confirm.disabled=back.disabled=cancel.disabled=true; error.textContent='';
+      try {
+        await fanMutation(collectionApi+'/'+encodeURIComponent(item.id)+'/videos','POST',{videoIds:[...chosen.keys()]});
+        dialog.close(); await onAdded();
+      } catch(failure) { error.textContent=failure.message; }
+      finally {busy=false;confirm.disabled=back.disabled=cancel.disabled=false;}
+    },true);
+    const cancel=action('取消',()=>dialog.close());
+    summary.append(group('studio-episode-footer',back,cancel,confirm));
+    search.hidden=caption.hidden=columns.hidden=pagination.hidden=footer.hidden=true;
+    dialog.append(summary);
+  },true);
+  function renderSelection() {
+    selected.replaceChildren();
+    for (const video of chosen.values()) {
+      const remove=action('×',()=>{chosen.delete(video.id);renderSelection();});
+      remove.setAttribute('aria-label','移除 '+video.title);
+      selected.append(group('studio-episode-selected-row',node('span','',video.title),remove));
+    }
+    if (!chosen.size) selected.append(node('p','studio-empty','请从左侧选择稿件'));
+    list.querySelectorAll('input[type="checkbox"]').forEach(check=>{check.checked=chosen.has(check.value);});
+    count.textContent='已选 '+chosen.size+' 个';save.disabled=!chosen.size;
   }
-  search.onsubmit = event => { event.preventDefault(); query = input.value.trim(); page = 0; load(); };
-  dialog.append(search, list, group('studio-tools', prev, next, count), error, group('studio-tools', close, save));
-  dialog.showModal(); load();
+  async function load() {
+    const token=++version;
+    prev.disabled=next.disabled=true; list.replaceChildren(node('p','studio-muted','正在加载…'));error.textContent='';
+    caption.textContent=query?'标题或编号包含“'+query+'”的稿件：':'可添加的稿件：';
+    try {
+      const data=await api(collectionApi+'/available-videos?'+new URLSearchParams({page,q:query}));
+      if(token!==version || !dialog.isConnected)return;
+      list.replaceChildren();
+      for(const video of data.items) {
+        const label=node('label','studio-episode-choice');
+        const check=node('input');check.type='checkbox';check.value=video.id;check.checked=chosen.has(video.id);
+        check.onchange=()=>{
+          if(check.checked && chosen.size>=999-item.videos){check.checked=false;error.textContent='合集最多可包含 999 个视频';return;}
+          if(check.checked)chosen.set(video.id,video);else chosen.delete(video.id);
+          error.textContent='';renderSelection();
+        };
+        const stats=group('studio-episode-video-stats',node('span','','播放 '+number.format(video.plays)),node('span','','弹幕 '+number.format(video.danmaku)));
+        const title=node('span','studio-episode-video-title',video.title);title.title=video.title;
+        label.append(check,group('studio-episode-video-copy',title,stats)); list.append(label);
+      }
+      if(!data.items.length)list.append(node('p','studio-empty','暂无可添加的稿件，仅显示尚未加入合集的已发布公开视频'));
+      prev.disabled=page===0;next.disabled=!data.hasMore;pageLabel.textContent='第 '+(page+1)+' 页';renderSelection();
+    }catch(failure){if(token===version){list.replaceChildren(action('重新加载',load));error.textContent=failure.message;}}
+  }
+  function searchNow(){clearTimeout(timer);query=input.value.trim();page=0;load();}
+  search.onsubmit=event=>{event.preventDefault();searchNow();};
+  input.oninput=()=>{clearTimeout(timer);timer=setTimeout(searchNow,300);};
+  const columns=group('studio-episode-columns',list,node('span','studio-episode-direction','›'),selected);
+  const pagination=group('studio-episode-pagination',prev,pageLabel,next,count);
+  const footer=group('studio-episode-footer',close,save);
+  dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
+  dialog.addEventListener('close',()=>{clearTimeout(timer);version++;},{once:true});
+  dialog.append(search,caption,columns,pagination,error,footer);dialog.showModal();renderSelection();load();
 }
 
 function editVideo(video) {

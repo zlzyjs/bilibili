@@ -123,7 +123,7 @@ class MysqlVideoCatalog {
     }
 
     private static String searchWhere(String keyword, String tag) {
-        return (keyword.isEmpty() ? "" : " AND (LOCATE(:q, v.VideoTitle) > 0 OR LOCATE(:q, v.VideoDescription) > 0"
+        return (keyword.isEmpty() ? "" : " AND (CAST(v.VideoID AS CHAR)=:q OR LOCATE(:q, v.VideoTitle) > 0 OR LOCATE(:q, v.VideoDescription) > 0"
                 + " OR LOCATE(:q, u.Name) > 0 OR EXISTS (SELECT 1 " + VIDEO_TAGS
                 + " WHERE vt.VideoID = v.VideoID AND LOCATE(:q, t.TagName) > 0))")
                 + (tag.isEmpty() ? "" : " AND EXISTS (SELECT 1 " + VIDEO_TAGS
@@ -192,6 +192,12 @@ class MysqlVideoCatalog {
                         rs.getString("CompilationTitle"), rs.getLong("Videos"),
                         rs.getString("CompilationDescription"), "/api/collections/" + rs.getString("CompilationID") + "/cover",
                         rs.getString("CoverUrl") != null && !rs.getString("CoverUrl").isBlank())).list();
+    }
+
+    String favoriteCover(String id,String viewer) {
+        return jdbc.sql("SELECT CoverUrl FROM favourittable WHERE FavouritID=CAST(:id AS UNSIGNED) AND (VisibleState=1 OR UID=CAST(:viewer AS UNSIGNED))")
+                .param("id",id).param("viewer",viewer,java.sql.Types.VARCHAR)
+                .query((rs,row)->java.util.Objects.toString(rs.getString("CoverUrl"),"")).optional().orElse(null);
     }
 
     List<String> tags(String id) {

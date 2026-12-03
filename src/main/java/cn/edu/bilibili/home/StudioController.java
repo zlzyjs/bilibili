@@ -170,6 +170,49 @@ class StudioController {
                                                                : counts.getOrDefault(state, 0L));
     }
 
+    @GetMapping("/collections/{id}/videos")
+    Map<String,Object> collectionVideos(@PathVariable String id,@RequestParam(defaultValue="0") int page,HttpServletRequest request) {
+        String uid=member(request).uid();
+        if(!AuthController.validUid(id))throw new ResponseStatusException(BAD_REQUEST);
+        int start=offset(page);
+        if(jdbc.sql("SELECT COUNT(*) FROM compilationtable WHERE CompilationID=CAST(:id AS UNSIGNED) AND UID=CAST(:uid AS UNSIGNED)")
+                .param("id",id).param("uid",uid).query(Long.class).single()==0)throw new ResponseStatusException(NOT_FOUND,"合集不存在");
+        long total=jdbc.sql("SELECT COUNT(*) FROM videotable WHERE CompilationID=CAST(:id AS UNSIGNED) AND UID=CAST(:uid AS UNSIGNED)")
+                .param("id",id).param("uid",uid).query(Long.class).single();
+        var items=jdbc.sql(VIDEOS+"SELECT VideoID,display_title,state,VisibleStatus,VideoStatus FROM own WHERE CompilationID=CAST(:id AS UNSIGNED) ORDER BY VideoID LIMIT 12 OFFSET :offset")
+                .param("uid",uid).param("id",id).param("offset",start).query((rs,row)->Map.of(
+                        "id",rs.getString("VideoID"),"title",rs.getString("display_title"),"state",rs.getString("state"),
+                        "visibility",rs.getString("VisibleStatus"),"playable","published".equals(rs.getString("VideoStatus"))&&"public".equals(rs.getString("VisibleStatus")))).list();
+        return Map.of("items",items,"total",total);
+    }
+
+    @GetMapping("/collections")
+    List<Map<String,Object>> collections(HttpServletRequest request) {
+        String uid=member(request).uid();
+        return jdbc.sql("WITH members AS (SELECT v.CompilationID," + METRICS + """
+                FROM videotable v LEFT JOIN playcounttable p USING(VideoID)
+                WHERE v.UID=CAST(:uid AS UNSIGNED) AND v.VideoStatus='published' AND v.VisibleStatus='public'
+                )
+                SELECT CAST(c.CompilationID AS CHAR) AS id,c.CompilationTitle AS title,
+                  c.CompilationDescription AS description,c.UpdateTime AS updatedTime,
+                  COUNT(m.CompilationID) AS videos,
+                  COALESCE(SUM(m.plays),0) AS plays,COALESCE(SUM(m.likes),0) AS likes,
+                  COALESCE(SUM(m.comments),0) AS comments,COALESCE(SUM(m.danmaku),0) AS danmaku,
+                  COALESCE(SUM(m.favorites),0) AS favorites,COALESCE(SUM(m.shares),0) AS shares,
+                  COALESCE(SUM(m.coins),0) AS coins
+                FROM compilationtable c LEFT JOIN members m ON m.CompilationID=c.CompilationID
+                WHERE c.UID=CAST(:uid AS UNSIGNED)
+                GROUP BY c.CompilationID,c.CompilationTitle,c.CompilationDescription,c.UpdateTime
+                ORDER BY c.UpdateTime DESC,c.CompilationID DESC
+                """).param("uid",uid).query((rs,row)->{
+                    Map<String,Object> item=new java.util.LinkedHashMap<>();
+                    for(String key:List.of("id","title","description"))item.put(key,rs.getString(key));
+                    item.put("updatedTime",rs.getObject("updatedTime",LocalDateTime.class));
+                    for(String key:List.of("videos","plays","likes","comments","danmaku","favorites","shares","coins"))item.put(key,rs.getLong(key));
+                    return item;
+                }).list();
+    }
+
     @GetMapping("/videos/{id}/cover")
     ResponseEntity<Resource> cover(@PathVariable String id, HttpServletRequest request) {
         String path = ownVideo(member(request).uid(), id).cover();

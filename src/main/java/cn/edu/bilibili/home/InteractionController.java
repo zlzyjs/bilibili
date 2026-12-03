@@ -715,7 +715,7 @@ class InteractionController {
                 """).param("uid", uid).query((rs, row) -> new SpaceStats(rs.getLong(1), rs.getLong(2))).single();
         List<SpaceFolder> folders = jdbc.sql("""
                 SELECT f.FavouritID, f.FavoriteName, COUNT(v.VideoID), f.VisibleState=0 AS IsPrivate, f.FavoriteDescription,
-                       COALESCE(SUM(p.PlayCount),0) AS Plays,
+                       COALESCE(SUM(p.PlayCount),0) AS Plays, f.CoverUrl AS FolderCover,
                        (SELECT saved.VideoID FROM collectvideotable saved JOIN videotable cover USING(VideoID)
                         WHERE saved.FavouritID=f.FavouritID AND cover.VideoStatus='published' AND cover.VisibleStatus='public'
                         ORDER BY saved.CollectTime DESC, saved.VideoID DESC LIMIT 1) AS CoverVideo
@@ -723,11 +723,12 @@ class InteractionController {
                 LEFT JOIN videotable v ON v.VideoID=c.VideoID AND v.VideoStatus='published' AND v.VisibleStatus='public'
                 LEFT JOIN playcounttable p ON p.VideoID=v.VideoID
                 WHERE f.UID=CAST(:uid AS UNSIGNED) AND (:includePrivate OR f.VisibleState=1)
-                GROUP BY f.FavouritID, f.FavoriteName, f.VisibleState, f.FavoriteDescription
+                GROUP BY f.FavouritID, f.FavoriteName, f.VisibleState, f.FavoriteDescription, f.CoverUrl
                 ORDER BY (f.FavoriteName='默认收藏夹') DESC, f.FavouritID
                 """).param("uid", uid).param("includePrivate", includePrivate).query((rs, row) -> new SpaceFolder(rs.getString(1), rs.getString(2),
                         rs.getLong(3), rs.getString("CoverVideo"), rs.getBoolean("IsPrivate"),
-                        rs.getString("FavoriteDescription"), rs.getLong("Plays"))).list();
+                        rs.getString("FavoriteDescription"), rs.getLong("Plays"),
+                        rs.getString("FolderCover")==null || rs.getString("FolderCover").isBlank() ? null : "/api/folders/"+rs.getString(1)+"/cover")).list();
         return new SpaceSummary(stats, folders);
     }
 
@@ -802,6 +803,18 @@ class InteractionController {
         var member = write(request, "视频合集", "Lv2");
         lockCollection(id, member.uid());
         addCollectionVideos(id, member.uid(), input.videoIds());
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/me/collections/{id}/videos/{videoId}")
+    @Transactional
+    ResponseEntity<Void> removeCollectionVideo(@PathVariable String id,@PathVariable String videoId,HttpServletRequest request) {
+        var member=write(request,"视频合集","Lv2");
+        requireId(videoId);lockCollection(id,member.uid());
+        int changed=jdbc.sql("UPDATE videotable SET CompilationID=NULL WHERE VideoID=CAST(:video AS UNSIGNED) AND CompilationID=CAST(:id AS UNSIGNED) AND UID=CAST(:uid AS UNSIGNED)")
+                .param("video",videoId).param("id",id).param("uid",member.uid()).update();
+        if(changed==0)throw error(CONFLICT,"稿件已不在该合集中，请刷新列表");
+        jdbc.sql("UPDATE compilationtable SET UpdateTime=CURRENT_TIMESTAMP WHERE CompilationID=CAST(:id AS UNSIGNED)").param("id",id).update();
         return ResponseEntity.noContent().build();
     }
 
@@ -1284,6 +1297,18 @@ class InteractionController {
         return content(description, 200);
     }
 
+    @PostMapping(path = "/me/folders/{id}/cover", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Transactional
+    ResponseEntity<Void> uploadFolderCover(@PathVariable String id,@RequestParam("image") MultipartFile file,HttpServletRequest request) {
+        var member=write(request,"收藏","Lv1");
+        lockFavoriteFolder(id,member.uid());
+        var image=inbox.imageUpload(file);
+        String path=oss.putImage("media/favourite_covers/"+member.uid()+"/",image.mime(),image.bytes());
+        jdbc.sql("UPDATE favourittable SET CoverUrl=:cover WHERE FavouritID=CAST(:id AS UNSIGNED) AND UID=CAST(:uid AS UNSIGNED)")
+                .param("cover",path).param("id",id).param("uid",member.uid()).update();
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping(path = "/me/collections/{id}/cover", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Transactional
     ResponseEntity<Void> uploadCollectionCover(@PathVariable String id, @RequestParam("image") MultipartFile file,
@@ -1291,7 +1316,7 @@ class InteractionController {
         var member = write(request, "视频合集", "Lv2");
         lockCollection(id, member.uid());
         var image = inbox.imageUpload(file);
-        String path = oss.putImage("compilation_covers/" + member.uid() + "/", image.mime(), image.bytes());
+        String path = oss.putImage("media/compilation_covers/" + member.uid() + "/", image.mime(), image.bytes());
         jdbc.sql("UPDATE compilationtable SET CoverUrl=:cover WHERE CompilationID=CAST(:id AS UNSIGNED)")
                 .param("cover", path).param("id", id).update();
         return ResponseEntity.noContent().build();
@@ -1316,7 +1341,7 @@ class InteractionController {
     record FavoriteLink(String folderId, String folder, String id, String title, String cover, String author,
                         String authorId, int duration) {}
     record SpaceStats(long plays, long likes) {}
-    record SpaceFolder(String id, String name, long count, String coverVideoId, boolean privateFolder, String description, long plays) {}
+    record SpaceFolder(String id, String name, long count, String coverVideoId, boolean privateFolder, String description, long plays, String coverUrl) {}
     record SpaceSavedVideo(String id, String title, String author, String authorId, int duration, long plays,
                            long danmaku, LocalDateTime publishedAt, LocalDateTime collectedAt) {}
     record SpaceFolderCopy(List<String> videoIds) {}
