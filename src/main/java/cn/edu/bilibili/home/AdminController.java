@@ -146,7 +146,15 @@ class AdminController {
                 if(TARGETS.containsKey(section)){
                     if(db.queryForObject("SELECT COUNT(*) FROM reporttable WHERE ReportID=? AND TargetType=?",Integer.class,id,TARGETS.get(section))!=1)throw fail(HttpStatus.BAD_REQUEST,"举报不属于当前模块");
                     db.update("CALL sp_handle_report(?,?,?,?)",id,admin,result,reason);
-                }else db.update("CALL "+(section.equals("profiles")?"sp_review_profile_audit":"sp_review_video_audit")+"(?,?,?,?)",id,admin,result,reason);
+                }else if(section.equals("profiles"))tx.executeWithoutResult(status->{
+                    db.update("CALL sp_review_profile_audit(?,?,?,?)",id,admin,result,reason);
+                    if(result==1)db.update("""
+                            INSERT INTO systemnotificationtable(ReceiverUID,NotificationContent)
+                            SELECT p.UID,CONCAT('昵称修改审核通过，你的昵称已更新为「',p.Name,'」')
+                            FROM userprofileaudittable p JOIN audittable a
+                              ON a.TargetType=0 AND a.TargetID=p.UserProfileAuditID
+                            WHERE a.AuditID=?""",id);
+                });else db.update("CALL sp_review_video_audit(?,?,?,?)",id,admin,result,reason);
             }else tx.executeWithoutResult(status->{
                 switch(section){
                     case "profile":db.update("UPDATE administratortable SET AdministratorName=? WHERE AdministratorID=?",text(b,"AdministratorName",16),admin);break;
