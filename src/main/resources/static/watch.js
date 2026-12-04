@@ -574,7 +574,8 @@ async function loadWatchPage() {
       .filter(row => row.sentAt && row.sentAt.slice(0, 10) <= historyDate)
       .sort((a, b) => b.sentAt.localeCompare(a.sentAt)) : null;
     const ownView = watchSidebar.isOwnView();
-    const rows = ownView ? danmaku.filter(ownsDanmaku) : (historicalRows ?? danmaku);
+    const rows = ownView ? danmaku.filter(ownsDanmaku)
+      : (historicalRows ?? danmaku).filter(row => !watchSidebar.matchesContentRule(row.content));
     el('danmaku-content-heading').textContent = historyDate && !ownView
       ? '弹幕内容（' + Number(historyDate.slice(5, 7)) + '月' + Number(historyDate.slice(8, 10)) + '日）'
       : '弹幕内容';
