@@ -43,6 +43,11 @@ html:has(.account-center-page)::-webkit-scrollbar{width:0;height:0}
 .ac-dialog-explain { margin:32px 0 0; color:#212121; font-size:14px }
 .ac-dialog-ok { display:block; width:120px; height:32px; margin:32px auto 0; border:0; border-radius:4px; background:#00a1d6; color:#fff; font:inherit; font-size:14px; line-height:32px; cursor:pointer }
 .ac-dialog-ok:hover { background:#00b5e5 }
+.ac-dialog-box.is-failed { height:auto; padding-bottom:24px }
+.ac-dialog-box.is-failed .ac-dialog-img { width:220px; height:140px; background-image:url('/assets/account-failed.png'); background-size:100% 100% }
+.ac-dialog-box.is-failed .ac-dialog-explain { margin-top:16px; font-size:16px }
+.ac-dialog-reason { margin:8px 0 0; color:#9499a0; font-size:13px }
+.ac-dialog-box.is-failed .ac-dialog-ok { margin-top:26px }
 .ac-parent,.ac-avatar-link,.ac-blocked a { color:var(--accent); font-weight:400 }
 .ac-parent { border-right:1px solid var(--line); padding-right:12px; font-size:14px }
 .ac-status { margin:0 0 0 auto; color:var(--sub); font-size:13px }
