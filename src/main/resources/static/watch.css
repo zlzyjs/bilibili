@@ -486,6 +486,7 @@ body:has(.watch-layout:not([hidden])) .layout { max-width: 2440px; width: 84%; m
 .collection-item .card-cover, .collection-item-stats { display: none; }
 .collection-item.current { color: #00aeec; background: #fff; }
 .collection-item:hover { background: #fff9; }
+.collection-item:is(:hover, :focus-visible) .collection-item-title { color: var(--blue); }
 :is(.collection-list[data-expanded="true"], [data-queue="folder"] .collection-list) { display: grid; gap: 12px; }
 :is(.collection-list[data-expanded="true"], [data-queue="folder"] .collection-list) .collection-item {
   display: grid;
@@ -540,6 +541,7 @@ body:has(.watch-layout:not([hidden])) .layout { max-width: 2440px; width: 84%; m
 .watch-sidebar :is(#related-videos, #related-extra) { gap: 12px; }
 .watch-sidebar :is(#related-videos, #related-extra) .card { grid-template-columns: min(40%, 141px) minmax(0, 1fr); }
 .watch-sidebar :is(#related-videos, #related-extra) .card-cover { grid-row: span 3; border-radius: 6px; }
+.related-hover-preview { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .watch-sidebar :is(#related-videos, #related-extra) .card-title { font-size: 15px; }
 .watch-sidebar :is(#related-videos, #related-extra) .card-byline { margin: 4px 0 0; }
 .related-stats { display: flex; flex-wrap: wrap; gap: 2px 8px; align-self: start; margin: 3px 0 0; color: #9499a0; font-size: 12px; }

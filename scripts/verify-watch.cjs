@@ -542,10 +542,18 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   assert.deepEqual(folderPlaylist.el('collection-list').children.map(row => row.href), [
     '/video/10001?playlist=folder-42', '/video/10003?playlist=folder-42'
   ]);
+  const originalFolderRow = folderPlaylist.el('collection-list').children[0];
+  const originalRecommendationRows = folderPlaylist.el('related-videos').children;
+  folderPlaylist.el('collection-list').scrollTop = 75;
   folderPlaylist.p.emit('ended');
   await new Promise(setImmediate);
   assert.deepEqual(folderPlaylist.navigations, ['/video/10003?playlist=folder-42']);
   assert.ok(folderPlaylist.interactionCalls.some(([path]) => path === '/me/folders/42/videos'));
+  assert.equal(folderPlaylist.interactionCalls.filter(([path]) => path === '/me/folders/42/videos').length, 1);
+  assert.equal(folderPlaylist.el('collection-list').children[0], originalFolderRow);
+  assert.equal(folderPlaylist.el('collection-list').scrollTop, 75);
+  assert.equal(folderPlaylist.el('collection-list').children[1].getAttribute('aria-current'), 'true');
+  assert.equal(folderPlaylist.el('related-videos').children, originalRecommendationRows);
   const lastFolderVideo = await setup(new Map(), undefined, {}, {
     ...folderOptions, videos: [folderOptions.videos[1], folderOptions.videos[0]],
   });

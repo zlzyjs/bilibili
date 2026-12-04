@@ -718,6 +718,7 @@ async function loadWatchPage() {
   }
   await loadVideo();
   let collection = await api('/videos/' + id + '/collection').catch(() => null);
+  let collectionVideoId = id;
   const queuePanel = el('video-collection'), queueList = el('collection-list');
   const queueMeta = el('collection-meta');
   const descriptionHint = node('span', 'collection-description-hint');
@@ -880,7 +881,20 @@ async function loadWatchPage() {
     };
   }
 
-  let collectionItems = collection?.title ? (collection.items ?? []) : [];
+  function selectFolderVideo(index) {
+    const fullscreenList = el('fullscreen-collection-list');
+    for (const list of [queueList, fullscreenList]) {
+      const previous = list.children[queueIndex];
+      const current = list.children[index];
+      previous?.classList.remove('current');
+      previous?.removeAttribute('aria-current');
+      current?.classList.add('current');
+      current?.setAttribute('aria-current', 'true');
+    }
+    queueIndex = index;
+    el('collection-position').textContent = (index + 1) + '/' + queue.length;
+  }
+
   async function refreshQueue() {
     const request = ++queueRequest;
     const requestedId = id;
@@ -897,7 +911,13 @@ async function loadWatchPage() {
         return;
       }
     }
-    renderQueue(collectionItems);
+    if (collectionVideoId !== requestedId) {
+      const latest = await api('/videos/' + encodeURIComponent(requestedId) + '/collection').catch(() => null);
+      if (request !== queueRequest || requestedId !== id) return;
+      collection = latest;
+      collectionVideoId = requestedId;
+    }
+    renderQueue(collection?.title ? (collection.items ?? []) : []);
     if (!folderPlaylist || (!folderPlaylist.owner && !signedIn)) return;
     const { owner, folder: folderId } = folderPlaylist;
     const source = owner ? '/authors/' + encodeURIComponent(owner) : '/me';
@@ -915,6 +935,7 @@ async function loadWatchPage() {
   await refreshQueue();
   setupWatchComments(id, () => videoAuthor);
   restoreFloatingPlayer = setupWatchScroll(player, shell);
+  let stopRelatedPreview;
   async function loadRelated() {
     const revision = videoRevision;
     try {
@@ -922,7 +943,8 @@ async function loadWatchPage() {
     if (revision !== videoRevision) return;
     const related = result.items.filter(v => String(v.id) !== id);
     nextVideo = related[0];
-    setupRelatedExpansion(related);
+    stopRelatedPreview?.();
+    stopRelatedPreview = setupRelatedExpansion(related);
   } catch { if (revision === videoRevision) el('related-videos').textContent = '暂无推荐视频'; }
   }
   await loadRelated();
@@ -952,11 +974,15 @@ async function loadWatchPage() {
     const query = new URL(href, location.href).searchParams;
     const nextPlaylist = query.get('playlist') || (query.get('fav') ? 'folder-' + query.get('fav') : null);
     if (String(nextId) === id && nextPlaylist === playlist) return;
+    const folderIndex = folderPlaylist && nextPlaylist === activePlaylist && queuePanel.dataset.queue === 'folder'
+      ? queue.findIndex(video => String(video.id) === String(nextId)) : -1;
     switching = true;
     player.pause();
     disposeInteractions?.(); disposeInteractions = null;
     stopPresence?.(); stopPresence = null;
     id = String(nextId);
+    if (folderIndex >= 0) selectFolderVideo(folderIndex);
+    stopRelatedPreview?.();
     if (push) history.pushState(null, '', href);
     if (nextPlaylist !== playlist) {
       reverseUploads = false;
@@ -973,7 +999,8 @@ async function loadWatchPage() {
     danmaku = []; withdrawn.clear(); shown.clear(); pendingWithdrawals.clear();
     reportedDanmaku = new Set(); historyDate = ''; historicalRows = null;
     resetDanmakuHistory();
-    lastVideoTime = 0; nextVideo = null;
+    lastVideoTime = 0;
+    if (folderIndex < 0) nextVideo = null;
     player.removeAttribute('src'); player.load();
     el('player-status').hidden = true;
     el('player-author-avatar').hidden = false;
@@ -985,10 +1012,14 @@ async function loadWatchPage() {
     setupWatchComments(id, () => videoAuthor);
     const loaded = await loadVideo();
     if (revision !== videoRevision) return;
+    if (folderIndex >= 0) {
+      switching = false;
+      return;
+    }
     const nextCollection = loaded ? await api('/videos/' + encodeURIComponent(id) + '/collection').catch(() => null) : null;
     if (revision !== videoRevision) return;
     collection = nextCollection;
-    collectionItems = collection?.title ? (collection.items ?? []) : [];
+    collectionVideoId = id;
     await refreshQueue();
     await loadRelated();
     if (revision === videoRevision) switching = false;
