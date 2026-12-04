@@ -455,6 +455,25 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   hover.el('dm-keywords-open').onclick();assert.equal(hover.el('sidebar-block-view').hidden,false);assert.equal(hover.el('danmaku-sidebar-title').textContent,'屏蔽设定');
   hover.el('sidebar-view-list').onclick(event);assert.equal(hover.el('sidebar-list-view').hidden,false);
   assert.equal(hover.el('sidebar-block-view').hidden,true);
+  const filtered = await setup(new Map(), undefined, {}, {danmakuRows:[
+    {id:'71',userId:'7',content:'期待下一期！',timestamp:2,sentAt:'2026-11-12T12:00:00'},
+    {id:'72',userId:'8',content:'前排围观',timestamp:3,sentAt:'2026-11-12T12:01:00'},
+  ]});
+  const filteredRows = () => filtered.el('danmaku-list').children.map(row => row.children[1].textContent);
+  filtered.el('shield-input').value = '期待下一期';
+  filtered.el('shield-add').onclick();
+  assert.deepEqual(filteredRows(), ['前排围观']);
+  const rule = () => filtered.el('shield-rows').children[0].children[1];
+  assert.equal(rule().textContent, '停用');
+  rule().onclick();
+  assert.equal(rule().textContent, '启用');
+  assert.deepEqual(filteredRows(), ['期待下一期！', '前排围观']);
+  rule().onclick();
+  filtered.el('shield-input').value = '/^前排/';
+  filtered.el('shield-add').onclick();
+  assert.equal(filtered.el('danmaku-list').children[0].textContent, '暂无弹幕');
+  filtered.el('shield-enabled').onchange({target:{checked:false}});
+  assert.deepEqual(filteredRows(), ['期待下一期！', '前排围观']);
   assert.ok(hover.el('danmaku-overlay').attributes.style.includes('top:1%'));
   hover.fullscreen(true);assert.equal(hover.el('player-shell').classList.contains('fullscreen-layout'),true);
   assert.ok(hover.el('fullscreen-danmaku-slot').children.includes(hover.el('danmaku-compose')));
