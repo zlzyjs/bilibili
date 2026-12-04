@@ -515,7 +515,7 @@ function setupPersonalSpace() {
         });
         currentSpace.summary = summaryRequest;
       }
-      const [summary, collectionContent, result, subscriptions, featured, people, recentVideos] = await Promise.all([
+      const [summary, collectionContent, result, subscriptions, featured, people, recentVideos, firstUploadPage] = await Promise.all([
         currentSpace.summary,
         (mode === 'home' || collectionView) ? spaceCollectionContent({
           view: mode, params, page, url, collections, navigate, manageCollections,
@@ -527,6 +527,7 @@ function setupPersonalSpace() {
           ? api('/videos/' + preferences.featured).then(detail => detail.video).catch(() => null) : null,
         relationView ? interaction('/me/relations/' + mode + '?' + new URLSearchParams({ q: peopleQuery, page })) : null,
         mode === 'home' ? interaction('/me/recent-videos').catch(() => null) : null,
+        mode === 'uploads' && page && !keyword ? videos({ page: 0, size: 1 }) : null,
       ]);
       if (request !== revision) return;
       tabLinks.get('favorites').lastElementChild.textContent = '收藏 ' + summary.folders.length;
@@ -607,9 +608,9 @@ function setupPersonalSpace() {
         let pager;
         list.append(feedback);
         content.append(list);
-        drawVideos(result);
+        drawVideos(result, firstUploadPage?.items[0]);
 
-        function drawVideos(videoPage) {
+        function drawVideos(videoPage, firstVideo = videoPage.items[0]) {
           const nextCards = uploads && videoPage.items.length
             ? uploadGrid(videoPage.items)
             : grid(videoPage.items, videoCard, keyword ? '没有找到相关视频' : '暂无公开视频');
@@ -625,11 +626,14 @@ function setupPersonalSpace() {
           if (!uploads) return;
           layout.href = url({ ...query, sort: currentSort, page: currentPage, layout: params.get('layout') === 'list' ? '' : 'list' });
           tools.replaceChildren();
-          const firstVideo = videoPage.items[0];
           if (firstVideo) {
-            const play = link('/video/' + encodeURIComponent(firstVideo.id), '播放视频', 'space-action-link');
-            play.prepend(icon('space-play-all'));
-            tools.append(play);
+            if (keyword) {
+              const play = link('/video/' + encodeURIComponent(firstVideo.id), '播放视频', 'space-action-link');
+              play.prepend(icon('space-play-all'));
+              tools.append(play);
+            } else {
+              tools.append(spacePlayAllLink(spaceUploadsPlaybackUrl(firstVideo, account.uid, currentSort)));
+            }
           }
           const nextPager = pagination(videoPage, currentPage, { ...query, sort: currentSort }, pager);
           if (!pager) content.append(nextPager);

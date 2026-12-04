@@ -14,7 +14,7 @@ class MysqlVideoCatalog {
     private static final String VIDEO_SELECT = """
             SELECT v.VideoID, v.VideoTitle, v.VideoDescription, u.UID, u.Name, v.CategoryID, c.CategoryName,
                    v.VideoDuration, COALESCE(p.PlayCount, 0) AS Plays, v.UploadTime,
-                   v.CoverUrl, v.VideoContent, co.CompilationTitle, co.UID AS CompilationOwner,
+                   v.CoverUrl, v.VideoContent, co.CompilationTitle, co.CompilationDescription, co.UID AS CompilationOwner,
                    (SELECT COUNT(*) FROM danmakutable d
                      WHERE d.VideoID = v.VideoID AND d.DanmakuStatus = 'active') AS Danmaku
             FROM videotable v
@@ -192,12 +192,6 @@ class MysqlVideoCatalog {
                         rs.getString("CompilationTitle"), rs.getLong("Videos"),
                         rs.getString("CompilationDescription"), "/api/collections/" + rs.getString("CompilationID") + "/cover",
                         rs.getString("CoverUrl") != null && !rs.getString("CoverUrl").isBlank())).list();
-    }
-
-    String favoriteCover(String id,String viewer) {
-        return jdbc.sql("SELECT CoverUrl FROM favourittable WHERE FavouritID=CAST(:id AS UNSIGNED) AND (VisibleState=1 OR UID=CAST(:viewer AS UNSIGNED))")
-                .param("id",id).param("viewer",viewer,java.sql.Types.VARCHAR)
-                .query((rs,row)->java.util.Objects.toString(rs.getString("CoverUrl"),"")).optional().orElse(null);
     }
 
     List<String> tags(String id) {
@@ -550,7 +544,8 @@ class MysqlVideoCatalog {
                 rs.getString("Name"), rs.getString("UID"), rs.getString("CategoryID"), rs.getString("CategoryName"),
                 rs.getInt("VideoDuration"), rs.getLong("Plays"), rs.getLong("Danmaku"),
                 rs.getObject("UploadTime", LocalDateTime.class), rs.getString("CoverUrl"),
-                rs.getString("VideoContent"), rs.getString("CompilationTitle"), rs.getString("CompilationOwner"));
+                rs.getString("VideoContent"), rs.getString("CompilationTitle"), rs.getString("CompilationOwner"),
+                rs.getString("CompilationDescription"));
     }
 
     static LocalDate today() {
@@ -585,8 +580,17 @@ class MysqlVideoCatalog {
                 .query((rs, row) -> rs.getString("Cover")).list().stream().filter(java.util.Objects::nonNull)
                 .findFirst().orElse(null);
     }
+    String favoriteCover(String id, String viewer) {
+        return jdbc.sql("""
+                SELECT CoverUrl FROM favourittable WHERE FavouritID=CAST(:id AS UNSIGNED)
+                  AND (VisibleState=1 OR UID=CAST(:viewer AS UNSIGNED))
+                  AND NULLIF(TRIM(CoverUrl), '') IS NOT NULL
+                """).param("id", id).param("viewer", viewer, java.sql.Types.VARCHAR)
+                .query(String.class).optional().orElse(null);
+    }
+
     record Video(String id, String title, String description, String author, String authorId, String categoryId,
                  String category, int duration, long plays, long danmaku, LocalDateTime publishedAt,
-                 String coverPath, String videoPath, String compilation, String compilationOwner) {}
+                 String coverPath, String videoPath, String compilation, String compilationOwner, String compilationDescription) {}
     record Query(String categoryId, String authorId, String compilationId, String keyword, String tag, Sort sort, int offset, int limit) {}
 }

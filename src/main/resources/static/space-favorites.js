@@ -494,6 +494,243 @@ function spaceFavoriteDate(value) {
   return (year === new Date().getFullYear() ? '' : year + '年') + month + '月' + day + '日';
 }
 
+function spaceDetailsTextField(title, field, max, onInput = () => {}) {
+  const label = node('label', 'personal-folder-field');
+  const heading = node('span', '', title);
+  if (field.required) {
+    const required = node('span', 'personal-folder-required', ' *');
+    required.setAttribute('aria-hidden', 'true');
+    heading.append(required);
+  }
+  const control = node('span', 'personal-folder-control');
+  const count = node('span', 'personal-folder-count', Array.from(field.value).length + ' / ' + max);
+  count.setAttribute('aria-hidden', 'true');
+  control.append(field, count);
+  label.append(heading, control);
+  function measure() {
+    const characters = Array.from(field.value);
+    if (characters.length > max) field.value = characters.slice(0, max).join('');
+    count.textContent = Math.min(characters.length, max) + ' / ' + max;
+    onInput();
+  }
+  field.addEventListener('input', event => { if (!event.isComposing) measure(); });
+  field.addEventListener('compositionend', measure);
+  return label;
+}
+
+function spaceDetailsPayload(draft, cover) {
+  if (!cover) return draft;
+  const body = new FormData();
+  body.append('draft', new Blob([JSON.stringify(draft)], { type: 'application/json' }));
+  body.append('image', cover, 'cover.jpg');
+  return body;
+}
+
+function spaceCoverField(dialog, draft, currentUrl, feedback) {
+  const field = node('div', 'space-cover-field');
+  const button = node('button', 'space-cover-stack space-cover-button');
+  button.type = 'button';
+  const surface = node('span', 'space-cover-surface');
+  button.append(surface);
+  const input = node('input');
+  input.type = 'file';
+  input.accept = 'image/jpeg,image/png';
+  input.hidden = true;
+  const filePicker = () => { input.click(); };
+  let previewUrl;
+
+  function dispose() {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = null;
+    dialog.removeEventListener('close', dispose);
+  }
+  function draw() {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = draft.cover ? URL.createObjectURL(draft.cover) : null;
+    const src = previewUrl || currentUrl;
+    button.setAttribute('aria-label', src ? '更换封面' : '上传封面');
+    surface.replaceChildren(node('span', 'space-cover-plus', '+'));
+    if (src) {
+      const image = node('img');
+      image.alt = '';
+      image.onerror = () => image.remove();
+      image.src = src;
+      surface.append(image);
+    }
+  }
+  input.onchange = () => {
+    const file = input.files[0];
+    input.value = '';
+    if (!file) return;
+    feedback.textContent = '';
+    editSpaceCover(file, image => {
+      draft.cover = image;
+      draw();
+    });
+  };
+  button.onclick = filePicker;
+  dialog.addEventListener('close', dispose, { once: true });
+  field.append(button, input);
+  draw();
+  return { field, dispose };
+}
+
+function editSpaceCover(file, onConfirm) {
+  interactionPanel('编辑封面', (body, feedback, close) => {
+    const dialog = body.closest('dialog');
+    dialog.classList.add('space-cover-editor');
+    const closeButton = dialog.querySelector('.interaction-close');
+    closeButton.textContent = '×';
+    closeButton.setAttribute('aria-label', '关闭');
+    const layout = node('div', 'space-cover-editor-layout');
+    const source = node('canvas', 'space-cover-source');
+    source.width = 640;
+    source.height = 400;
+    source.tabIndex = 0;
+    source.setAttribute('aria-label', '裁剪区域，可拖动图片或使用方向键调整位置，滚轮或加减键缩放');
+    const preview = node('canvas', 'space-cover-surface');
+    preview.width = 960;
+    preview.height = 540;
+    preview.setAttribute('aria-label', '封面预览');
+    const stack = node('div', 'space-cover-stack');
+    stack.append(preview);
+    const side = node('div', 'space-cover-editor-side');
+    const replace = node('button', 'space-cover-replace', '重新上传');
+    replace.type = 'button';
+    replace.prepend(icon('upload'));
+    const input = node('input');
+    input.type = 'file';
+    input.accept = 'image/jpeg,image/png';
+    input.hidden = true;
+    replace.onclick = () => input.click();
+    side.append(stack, node('span', 'space-cover-caption', '封面预览'), replace, input);
+    layout.append(source, side);
+    const actions = node('div', 'personal-folder-actions space-cover-editor-actions');
+    const back = node('button', 'secondary', '返回上级');
+    const confirm = node('button', 'personal-primary', '确定');
+    back.type = confirm.type = 'button';
+    back.onclick = close;
+    actions.append(back, confirm);
+    body.append(layout, node('p', 'space-cover-hint', '建议上传 960 × 600 或更大的 JPEG 或 PNG 图片，大小不超过 5 MB。拖动调整位置，滚轮缩放。'), feedback, actions);
+
+    const cropHeight = source.width * 9 / 16;
+    const cropTop = (source.height - cropHeight) / 2;
+    const context = source.getContext('2d');
+    const output = preview.getContext('2d');
+    let image, x, y, scale, minScale, drag, generation = 0;
+
+    function draw() {
+      const width = image.naturalWidth * scale, height = image.naturalHeight * scale;
+      x = Math.min(0, Math.max(source.width - width, x));
+      y = Math.min(cropTop, Math.max(cropTop + cropHeight - height, y));
+      context.fillStyle = '#222';
+      context.fillRect(0, 0, source.width, source.height);
+      context.drawImage(image, x, y, width, height);
+      context.fillStyle = '#0008';
+      context.fillRect(0, 0, source.width, cropTop);
+      context.fillRect(0, cropTop + cropHeight, source.width, cropTop);
+      context.strokeStyle = '#ffd548';
+      context.lineWidth = 2;
+      context.setLineDash([6, 4]);
+      context.strokeRect(1, cropTop + 1, source.width - 2, cropHeight - 2);
+      output.fillStyle = '#fff';
+      output.fillRect(0, 0, preview.width, preview.height);
+      output.drawImage(image, -x / scale, (cropTop - y) / scale,
+        source.width / scale, cropHeight / scale, 0, 0, preview.width, preview.height);
+    }
+
+    async function load(selected) {
+      const request = ++generation;
+      feedback.textContent = '';
+      if (!['image/jpeg', 'image/png'].includes(selected.type) || !selected.size || selected.size > 5 * 1024 * 1024) {
+        feedback.textContent = '请选择不超过 5 MB 的 JPEG 或 PNG 图片';
+        confirm.disabled = !image;
+        return;
+      }
+      confirm.disabled = true;
+      const src = URL.createObjectURL(selected);
+      try {
+        const decoded = new Image();
+        decoded.src = src;
+        await decoded.decode();
+        if (!dialog.open || request !== generation) return;
+        image = decoded;
+        scale = minScale = Math.max(source.width / image.naturalWidth, cropHeight / image.naturalHeight);
+        x = (source.width - image.naturalWidth * scale) / 2;
+        y = (source.height - image.naturalHeight * scale) / 2;
+        draw();
+        source.focus();
+      } catch {
+        if (dialog.open && request === generation) feedback.textContent = '无法读取图片，请重新上传';
+      } finally {
+        URL.revokeObjectURL(src);
+        if (dialog.open && request === generation) confirm.disabled = !image;
+      }
+    }
+
+    function zoom(factor) {
+      const next = Math.min(minScale * 4, Math.max(minScale, scale * factor));
+      x = source.width / 2 - (source.width / 2 - x) * next / scale;
+      y = source.height / 2 - (source.height / 2 - y) * next / scale;
+      scale = next;
+      draw();
+    }
+    source.onpointerdown = event => {
+      if (!image || event.button !== 0 || drag) return;
+      drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      source.setPointerCapture(event.pointerId);
+    };
+    source.onpointermove = event => {
+      if (drag?.id !== event.pointerId) return;
+      const bounds = source.getBoundingClientRect();
+      x += (event.clientX - drag.x) * source.width / bounds.width;
+      y += (event.clientY - drag.y) * source.height / bounds.height;
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      draw();
+    };
+    source.onlostpointercapture = () => { drag = null; };
+    source.addEventListener('wheel', event => {
+      if (!image) return;
+      event.preventDefault();
+      zoom(event.deltaY < 0 ? 1.1 : 1 / 1.1);
+    }, { passive: false });
+    source.onkeydown = event => {
+      if (!image) return;
+      const directions = { ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, -8], ArrowDown: [0, 8] };
+      if (Object.hasOwn(directions, event.key)) {
+        event.preventDefault();
+        const [dx, dy] = directions[event.key];
+        x += dx;
+        y += dy;
+        draw();
+      } else if (event.key === '+' || event.key === '=' || event.key === '-') {
+        event.preventDefault();
+        zoom(event.key === '-' ? 1 / 1.1 : 1.1);
+      }
+    };
+    input.onchange = () => {
+      const selected = input.files[0];
+      input.value = '';
+      if (selected) load(selected);
+    };
+    confirm.onclick = () => {
+      confirm.disabled = replace.disabled = true;
+      preview.toBlob(blob => {
+        if (!dialog.open) return;
+        if (blob) {
+          onConfirm(blob);
+          close();
+        } else {
+          feedback.textContent = '无法生成封面，请重试';
+          confirm.disabled = replace.disabled = false;
+        }
+      }, 'image/jpeg', 0.9);
+    };
+    load(file);
+  });
+}
+
 function showSpaceFavoriteFolderEditor(folder, onSaved) {
   const uid = currentAccount.uid;
   interactionPanel(folder ? '收藏夹信息' : '新建收藏夹', (body, feedback, close) => {
@@ -525,73 +762,32 @@ function showSpaceFavoriteFolderEditor(folder, onSaved) {
     save.type = 'submit';
     save.disabled = !name.value.trim();
     let saving = false;
-
-    let savedId=folder?.id,coverUrl;
-    const coverLabel=node('label','personal-folder-field');coverLabel.append(node('span','','收藏夹封面'));
-    const coverInput=node('input');coverInput.type='file';coverInput.accept='image/jpeg,image/png,image/gif';
-    const coverPreview=node('img','personal-folder-cover-preview');coverPreview.alt='收藏夹封面预览';
-    coverPreview.hidden=!folder?.coverUrl;if(folder?.coverUrl)coverPreview.src=folder.coverUrl;
-    coverLabel.append(coverInput,coverPreview,node('span','personal-folder-cover-hint','JPG、PNG、GIF，大小不超过 4 MB'));
-    coverInput.onchange=()=>{
-      const file=coverInput.files[0];
-      if(coverUrl){URL.revokeObjectURL(coverUrl);coverUrl=null;}
-      if(!file){coverPreview.hidden=!folder?.coverUrl;if(folder?.coverUrl)coverPreview.src=folder.coverUrl;return;}
-      if(!['image/jpeg','image/png','image/gif'].includes(file.type)||!file.size||file.size>4*1024*1024){
-        coverInput.value='';feedback.textContent='请选择不超过 4 MB 的 JPG、PNG 或 GIF 图片';
-        coverPreview.hidden=!folder?.coverUrl;if(folder?.coverUrl)coverPreview.src=folder.coverUrl;return;
-      }
-      feedback.textContent='';coverUrl=URL.createObjectURL(file);coverPreview.src=coverUrl;coverPreview.hidden=false;
-    };
-    dialog.addEventListener('close',()=>{if(coverUrl)URL.revokeObjectURL(coverUrl);},{once:true});
-
-    function textField(title, field, max) {
-      const label = node('label', 'personal-folder-field');
-      const heading = node('span', '', title);
-      if (field.required) {
-        const required = node('span', 'personal-folder-required', ' *');
-        required.setAttribute('aria-hidden', 'true');
-        heading.append(required);
-      }
-      const control = node('span', 'personal-folder-control');
-      const count = node('span', 'personal-folder-count', Array.from(field.value).length + ' / ' + max);
-      count.setAttribute('aria-hidden', 'true');
-      control.append(field, count);
-      label.append(heading, control);
-      function measure() {
-        const characters = Array.from(field.value);
-        if (characters.length > max) field.value = characters.slice(0, max).join('');
-        count.textContent = Math.min(characters.length, max) + ' / ' + max;
-        save.disabled = saving || !name.value.trim();
-      }
-      field.addEventListener('input', event => { if (!event.isComposing) measure(); });
-      field.addEventListener('compositionend', measure);
-      return label;
-    }
+    const coverDraft = {};
+    const cover = spaceCoverField(dialog, coverDraft, folder?.coverUrl, feedback);
 
     const actions = node('div', 'personal-folder-actions');
     actions.append(cancel, save);
-    form.append(textField('名称', name, 20), visibility, textField('简介', description, 200), coverLabel, feedback, actions);
+    const nameField = spaceDetailsTextField('名称', name, 20, () => { save.disabled = saving || !name.value.trim(); });
+    form.append(cover.field, nameField, visibility, spaceDetailsTextField('简介', description, 200), feedback, actions);
     body.append(form);
     dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
     form.addEventListener('submit', async event => {
       event.preventDefault();
       if (saving || !name.value.trim() || currentAccount?.uid !== uid) return;
-      saving = closeButton.disabled = cancel.disabled = save.disabled = coverInput.disabled = true;
+      saving = closeButton.disabled = cancel.disabled = save.disabled = true;
+      form.inert = true;
       feedback.textContent = '';
       try {
         const draft = { name: name.value.trim(), publiclyVisible: publiclyVisible.checked, description: description.value.trim() };
-        const saved = await interaction(savedId ? '/me/folders/' + encodeURIComponent(savedId) : '/me/folders', savedId ? 'PUT' : 'POST', draft);
-        savedId ??= saved.id;
-        if(coverInput.files.length){
-          const upload=new FormData();upload.append('image',coverInput.files[0]);
-          await interaction('/me/folders/'+encodeURIComponent(savedId)+'/cover','POST',upload);
-        }
+        const saved = await interaction(folder ? '/me/folders/' + encodeURIComponent(folder.id) : '/me/folders',
+          folder ? 'PUT' : 'POST', spaceDetailsPayload(draft, coverDraft.cover));
         close();
-        if (currentAccount?.uid === uid) await onSaved({...saved,id:savedId}, draft);
+        if (currentAccount?.uid === uid) await onSaved(saved, draft);
       } catch (error) {
-        feedback.textContent = (savedId&&!folder?'收藏夹已创建，可再次保存以完成封面上传：':'')+error.message;
+        feedback.textContent = error.message;
       } finally {
-        saving = closeButton.disabled = cancel.disabled = coverInput.disabled = false;
+        saving = closeButton.disabled = cancel.disabled = false;
+        form.inert = false;
         save.disabled = !name.value.trim();
       }
     });
