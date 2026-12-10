@@ -3,6 +3,7 @@
   const $ = id => document.getElementById(id);
   const sections = [
     ['profile','个人资料','个人中心'],
+    ['statistics','统计大屏','统计'],
     ['users','用户查询','用户管理','用户查询&资料审核'],['profiles','用户资料审核','用户管理','用户查询&资料审核'],['report-users','举报用户处理','用户管理','举报用户处理'],
     ['categories','视频分区','视频管理','视频分区'],['videos','视频审核','视频管理','视频查询&审核'],['report-videos','举报视频处理','视频管理','举报视频处理'],
     ['report-danmaku','举报弹幕管理','互动管理','举报弹幕管理'],['report-comments','举报评论管理','互动管理','举报评论管理'],['report-replies','举报回复管理','互动管理','举报回复管理'],
@@ -32,6 +33,7 @@
     '视频管理':'M4 4h16v16H4zM10 8l6 4-6 4V8Z',
     '互动管理':'M21 4H3v13h5l4 4v-4h9V4ZM7 9h10M7 13h6',
     '举报管理':'M5 21V3m0 1h14l-3 5 3 5H5',
+    '统计':'M4 4v16h16M8 16v-4m5 4V8m5 8V5',
     logs:'M7 3h10l3 3v15H4V3h3Zm1 5h8M8 12h8M8 16h5',
     empty:'M4 5h16v15H4zM8 9h8M8 13h5'
   };
@@ -84,7 +86,8 @@
     const select=$('admin-state'),tabs=$('admin-tabs'),options=variants();select.hidden=true;tabs.hidden=!options.length;
     if(select.dataset.section!==section){select.dataset.section=section;select.replaceChildren();tabs.replaceChildren();
       for(const [v,t] of options.length?options:[['','全部']]){const o=node('option',t);o.value=v;select.append(o);if(options.length){const b=button(t,()=>{if(loading)return;select.value=v;page=1;load();});b.dataset.value=v;tabs.append(b);}}
-      select.value='';
+      const initial = new URLSearchParams(location.search).get('state');
+      select.value = options.some(([value]) => value === initial) ? initial : '';
     }syncTabs();
   }
   function busy(value){loading=value;$('admin-content').setAttribute('aria-busy',String(value));$('admin-prev').disabled=value||page<=1;$('admin-next').disabled=value||page*20>=total;for(const b of $('admin-tabs').children)b.disabled=value;}
@@ -94,6 +97,16 @@
     $('admin-title').textContent=config[1];$('admin-group').textContent=config[2]||config[1];$('admin-description').textContent=section==='logs'?(Number(account.IsSuperAdmin)===1?'\u67e5\u770b\u6240\u6709\u7ba1\u7406\u5458\u7684\u64cd\u4f5c\u65e5\u5fd7':'\u4ec5\u67e5\u770b\u672c\u4eba\u7684\u64cd\u4f5c\u65e5\u5fd7'):descriptions[section];
     $('admin-list-title').textContent=listTitles[section]||'举报记录';$('admin-list-note').textContent=section==='profile'?'账号由系统分配':'每页展示 20 条记录';
     document.querySelectorAll('#admin-nav a').forEach(a=>{if(a.dataset.section===section){a.setAttribute('aria-current','page');const group=a.closest('details');if(group)group.open=true;}else a.removeAttribute('aria-current');});
+    const statistics = section === 'statistics';
+    const dashboard = $('admin-statistics');
+    $('admin-records').hidden = statistics;
+    dashboard.hidden = !statistics;
+    if (statistics) {
+      $('admin-description').textContent = '查看当前待办与平台运营趋势。';
+      window.AdminStatistics(dashboard, api);
+      return;
+    }
+    dashboard.replaceChildren();
     $('admin-create').hidden=!createNames[section]||!can('create');$('admin-create').textContent='+ '+(createNames[section]||'新增');$('admin-search').hidden=section==='profile';document.querySelector('.admin-pagination').hidden=section==='profile';
     $('admin-search').elements.q.placeholder=section==='videos'?'搜索审核编号、视频标题或投稿人编号':section==='profiles'?'搜索审核编号、用户编号或昵称':'搜索编号、名称或内容';
     setupFilters();
@@ -201,7 +214,7 @@
     const remove=section==='report-users'?[3,'禁用用户']:section==='report-videos'?[2,'下架视频']:[1,'删除内容'];
     field('result','',audit?[['','请选择审核结果'],[1,'通过申请'],[2,'退回申请']]:[['','请选择处理结果'],[0,'保留内容或账号'],remove]);field('reason','');
   }
-  function navigate(next){if($('admin-save').disabled)return;$('admin-dialog').close();section=next;page=1;$('admin-search').reset();history.pushState({},'','/admin/'+next);load();}
+  function navigate(next, pendingOnly=false){if($('admin-save').disabled)return;$('admin-dialog').close();section=next;page=1;$('admin-search').reset();if(pendingOnly)$('admin-state').dataset.section='';history.pushState({},'','/admin/'+next+(pendingOnly?'?state=0':''));load();}
   function buildNav(){
     const nav=$('admin-nav');nav.replaceChildren();const caption=node('div','管理工作台','admin-nav-caption');caption.prepend(icon('系统管理'));nav.append(caption);const menus=node('div',null,'admin-nav-scroll');nav.append(menus);let groupName='',container=menus;
     for(const s of sections){if(s[3]&&!account.permissions.includes(s[0]))continue;
@@ -223,6 +236,6 @@
   $('admin-search').onsubmit=e=>{e.preventDefault();page=1;load();};$('admin-reset').onclick=()=>{$('admin-search').reset();page=1;load();};
   $('admin-prev').onclick=()=>{if(!loading&&page>1){page--;load();}};$('admin-next').onclick=()=>{if(!loading&&page*20<total){page++;load();}};
   $('admin-logout').onclick=async()=>{const b=$('admin-logout');b.disabled=true;try{await api('logout',{});location.replace('/');}catch(e){notice(e.message);b.disabled=false;}};
-  window.onpopstate=()=>{$('admin-dialog').close();section=location.pathname.split('/')[2]||'profile';page=1;$('admin-search').reset();load();};
+  window.onpopstate=()=>{$('admin-dialog').close();section=location.pathname.split('/')[2]||'profile';page=1;$('admin-search').reset();$('admin-state').dataset.section='';load();};
   api('me').then(a=>{account=a;$('admin-name').textContent=a.Name;$('admin-avatar').textContent=a.Name.slice(0,1);$('admin-role').textContent=Number(a.IsSuperAdmin)===1?'超级管理员':'普通管理员';if(a.roles?.length)$('admin-role').textContent=a.roles.map(r=>r.RoleName).join(' / ');$('admin-logout').hidden=false;buildNav();load();}).catch(e=>{notice(e.message);$('admin-content').replaceChildren(empty('暂时无法加载管理中心',e.message));});
 })();
