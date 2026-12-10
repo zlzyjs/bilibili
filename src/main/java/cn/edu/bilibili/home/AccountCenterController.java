@@ -10,10 +10,10 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -96,20 +96,34 @@ class AccountCenterController {
         if (renamed && balance(uid).compareTo(RENAME_COST) < 0) {
             throw new ResponseStatusException(CONFLICT, "修改昵称需要 6 个硬币，当前余额不足");
         }
-        try {
-            jdbc.sql("""
-                    UPDATE usertable SET Name=:name,Signature=:signature,Gender=:gender,Birthday=:birthday,UpdateTime=NOW()
-                    WHERE UID=CAST(:uid AS UNSIGNED)
-                    """).param("name", name).param("signature", signature).param("gender", input.gender())
-                    .param("birthday", input.birthday(), java.sql.Types.DATE).param("uid", uid).update();
-        } catch (DuplicateKeyException ex) {
-            throw new ResponseStatusException(CONFLICT, "这个昵称已被使用");
-        }
         if (renamed) {
+            if (jdbc.sql("SELECT COUNT(*) FROM usertable WHERE Name=:name AND UID<>CAST(:uid AS UNSIGNED)")
+                    .param("name", name).param("uid", uid).query(Integer.class).single() > 0) {
+                throw new ResponseStatusException(CONFLICT, "该昵称已存在");
+            }
+            var keys = new GeneratedKeyHolder();
+            jdbc.sql("""
+                    INSERT INTO userprofileaudittable(UID,Name,HeadUrl,Signature,SubmitTime)
+                    VALUES(CAST(:uid AS UNSIGNED),:name,:head,:signature,NOW())
+                    """).param("uid", uid).param("name", name).param("head", prior.headUrl())
+                    .param("signature", signature).update(keys);
+            jdbc.sql("INSERT INTO audittable(TargetID,TargetType,AuditStatus) VALUES(:target,0,0)")
+                    .param("target", keys.getKey().longValue()).update();
+            jdbc.sql("""
+                    UPDATE usertable SET Gender=:gender,Birthday=:birthday,UpdateTime=NOW()
+                    WHERE UID=CAST(:uid AS UNSIGNED)
+                    """).param("gender", input.gender())
+                    .param("birthday", input.birthday(), java.sql.Types.DATE).param("uid", uid).update();
             jdbc.sql("""
                     INSERT INTO coinrecordtable(UID,CoinChange,ChangeReason)
                     VALUES (CAST(:uid AS UNSIGNED),:cost,'修改昵称')
                     """).param("uid", uid).param("cost", RENAME_COST.negate()).update();
+        } else {
+            jdbc.sql("""
+                    UPDATE usertable SET Signature=:signature,Gender=:gender,Birthday=:birthday,UpdateTime=NOW()
+                    WHERE UID=CAST(:uid AS UNSIGNED)
+                    """).param("signature", signature).param("gender", input.gender())
+                    .param("birthday", input.birthday(), java.sql.Types.DATE).param("uid", uid).update();
         }
         return readProfile(uid, false);
     }

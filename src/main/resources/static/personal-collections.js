@@ -45,6 +45,7 @@ function personalCollectionActions(refresh) {
   const titleLimit = 100;
 
   function open(title, build) {
+    const uid = currentAccount?.uid;
     interactionPanel(title, (body, status, close) => {
       const dialog = body.closest('dialog');
       dialog.classList.add('personal-collection-dialog');
@@ -54,14 +55,16 @@ function personalCollectionActions(refresh) {
       closeButton.setAttribute('aria-label', '关闭');
       let saving = false;
       dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
-      const show = (label, elements, wide = false) => {
+      const show = (label, elements, variant) => {
         heading.textContent = label;
-        dialog.classList.toggle('personal-collection-picker', wide);
+        dialog.classList.toggle('personal-collection-picker', variant === 'picker');
+        dialog.classList.toggle('personal-collection-details', variant === 'details');
         status.textContent = '';
         body.replaceChildren(...elements);
       };
       const save = async (controls, request, message, deletedId) => {
         if (saving) return;
+        if (currentAccount?.uid !== uid) return close();
         saving = closeButton.disabled = controls.inert = true;
         status.textContent = '';
         try {
@@ -75,7 +78,7 @@ function personalCollectionActions(refresh) {
         close();
         await refresh(message, deletedId);
       };
-      build({ show, save, close, status });
+      build({ show, save, close, status, dialog });
     });
   }
 
@@ -86,38 +89,42 @@ function personalCollectionActions(refresh) {
     return { actions, confirm };
   }
 
-  function nameStep(panel, draft, collection, next) {
-    const form = node('form', 'personal-collection-name');
-    const label = node('label', '', '名称');
-    const field = node('span', 'personal-collection-name-field');
+  function detailsStep(panel, draft, collection, next) {
+    const form = node('form', 'personal-folder-form');
     const input = node('input');
     input.type = 'text';
     input.required = true;
-    input.maxLength = titleLimit;
     input.value = draft.title;
     input.placeholder = '请输入合集名称';
-    const length = node('span', 'personal-collection-text');
-    length.setAttribute('aria-hidden', 'true');
-    const { actions, confirm } = footer('取消', panel.close);
+    const description = node('textarea');
+    description.value = draft.description;
+    description.placeholder = '可以简单描述下你的合集';
+    description.rows = 4;
+    const cover = spaceCoverField(panel.dialog, draft, collection?.coverUrl, panel.status);
+    const actions = node('div', 'personal-folder-actions');
+    const confirm = personalCollectionButton(collection ? '保存' : '下一步', null, 'personal-primary');
+    actions.append(personalCollectionButton('取消', panel.close), confirm);
     confirm.type = 'submit';
     function update() {
-      length.textContent = `${input.value.length} / ${titleLimit}`;
       confirm.disabled = !input.value.trim();
     }
-    input.oninput = update;
-    field.append(input, length);
-    label.append(field);
-    form.append(label, actions);
+    form.append(cover.field, spaceDetailsTextField('名称', input, titleLimit, update),
+      spaceDetailsTextField('简介', description, 200), actions);
     form.onsubmit = event => {
       event.preventDefault();
       draft.title = input.value.trim();
+      draft.description = description.value.trim();
       if (!draft.title) return;
       if (collection) {
-        panel.save(form, () => interaction(path(collection), 'PUT', { title: draft.title }), '合集名称已更新');
-      } else next();
+        const data = { title: draft.title, description: draft.description };
+        panel.save(form, () => interaction(path(collection), 'PUT', spaceDetailsPayload(data, draft.cover)), '合集信息已更新');
+      } else {
+        cover.dispose();
+        next();
+      }
     };
     update();
-    panel.show(collection ? '编辑合集' : '新建合集', [form]);
+    panel.show(collection ? '编辑合集' : '新建合集', [form], 'details');
     input.focus();
   }
 
@@ -255,7 +262,7 @@ function personalCollectionActions(refresh) {
     };
     confirm.onclick = () => confirmVideos(picker, [...selected]);
     picker.append(search, toolbar, results, paging, actions);
-    panel.show(collection ? '添加视频' : '选择视频', [picker], true);
+    panel.show(collection ? '添加视频' : '选择视频', [picker], 'picker');
     load();
     input.focus();
   }
@@ -263,12 +270,13 @@ function personalCollectionActions(refresh) {
   return {
     create() {
       open('新建合集', panel => {
-        const draft = { title: '' };
+        const draft = { title: '', description: '' };
         const selected = new Set();
-        const name = () => nameStep(panel, draft, null, videos);
+        const details = () => detailsStep(panel, draft, null, videos);
         const videos = () => videoStep(panel, selected, null, (controls, videoIds) => panel.save(controls,
-          () => interaction(endpoint, 'POST', { title: draft.title, videoIds }), '合集已创建'), name);
-        name();
+          () => interaction(endpoint, 'POST', spaceDetailsPayload({ title: draft.title, description: draft.description, videoIds }, draft.cover)),
+          '合集已创建'), details);
+        details();
       });
     },
     add(collection) {
@@ -276,7 +284,7 @@ function personalCollectionActions(refresh) {
         () => interaction(path(collection) + '/videos', 'POST', { videoIds }), '视频已添加')));
     },
     edit(collection) {
-      open('编辑合集', panel => nameStep(panel, { title: collection.title }, collection));
+      open('编辑合集', panel => detailsStep(panel, { title: collection.title, description: collection.description || '' }, collection));
     },
     remove(collection) {
       open('提示', panel => {

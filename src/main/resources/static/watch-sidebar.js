@@ -5,15 +5,14 @@
   let tab = 'text', view = 'list';
   function persist() { save('bili-shield-settings', settings); save('bili-shield-rules', rules); onChange(); }
   function isBlocked(userId) { return settings.enabled && getUsers().has(userId) && !settings.disabledUsers.includes(userId); }
-  function allowed(d) {
-    if (!settings.enabled) return true;
-    if (isBlocked(d.userId)) return false;
-    return !rules.some(rule => {
+  function matchesContentRule(content) {
+    return settings.enabled && rules.some(rule => {
       if (!rule.enabled) return false;
-      if (rule.kind === 'text') return d.content.includes(rule.text);
-      try { return new RegExp(rule.text.slice(1,-1), 'u').test(d.content); } catch { return false; }
+      if (rule.kind === 'text') return content.includes(rule.text);
+      try { return new RegExp(rule.text.slice(1,-1), 'u').test(content); } catch { return false; }
     });
   }
+  function allowed(d) { return !isBlocked(d.userId) && !matchesContentRule(d.content); }
   function render() {
     el('shield-enabled').checked = settings.enabled; el('shield-body').hidden = !settings.enabled;
     for (const value of ['text','regex','user']) { el('shield-tab-' + value).setAttribute('aria-selected',String(tab===value)); }
@@ -21,8 +20,9 @@
     el('shield-count').textContent = '内容（' + (entries.length || '-') + '）';
     el('shield-rows').replaceChildren(...entries.map(entry => {
       const row = node('div','shield-row');
-      const state = node('button','shield-state',entry.enabled ? '启用' : '停用');
-      state.setAttribute('aria-label',(entry.enabled?'停用':'启用')+'屏蔽规则 '+entry.text);
+      const action = entry.enabled ? '停用' : '启用';
+      const state = node('button','shield-state',action);
+      state.setAttribute('aria-label',action+'屏蔽规则 '+entry.text);
       state.onclick = () => {
         if (tab === 'user') { settings.disabledUsers = settings.disabledUsers.filter(id => id !== entry.text); if (entry.enabled) settings.disabledUsers.push(entry.text); }
         else entry.enabled = !entry.enabled;
@@ -80,7 +80,7 @@
     setUserBlocked(danmaku.userId, true);
   }
   return {
-    allowed, isBlocked, setUserBlocked, shieldDanmaku,
+    allowed, isBlocked, matchesContentRule, setUserBlocked, shieldDanmaku,
     isOwnView: () => view === 'mine',
     leaveOwnView() { if (view === 'mine') show('list', false); }
   };

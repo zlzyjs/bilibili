@@ -132,13 +132,19 @@ class InteractionController {
     }
 
     private String insertFavoriteFolder(String uid, String rawName, boolean publiclyVisible, String rawDescription) {
-        FolderDraft folder = validateFolderDraft(rawName, publiclyVisible, rawDescription, false);
+        return insertFavoriteFolder(uid, validateFolderDraft(rawName, publiclyVisible, rawDescription, false), null);
+    }
+
+    private String insertFavoriteFolder(String uid, FolderDraft folder, String cover) {
         var keys = new org.springframework.jdbc.support.GeneratedKeyHolder();
-        jdbc.sql("""
-                INSERT INTO favourittable (UID, FavoriteName, VisibleState, FavoriteDescription)
-                VALUES (:uid, :name, :visible, :description)
-                """).param("uid", uid).param("name", folder.name()).param("visible", publiclyVisible ? 1 : 0)
-                .param("description", folder.description()).update(keys);
+        var insert = jdbc.sql("""
+                INSERT INTO favourittable (UID, FavoriteName, VisibleState, FavoriteDescription, CoverUrl)
+                VALUES (:uid, :name, :visible, :description, %s)
+                """.formatted(cover == null ? "DEFAULT" : ":cover"))
+                .param("uid", uid).param("name", folder.name()).param("visible", folder.publiclyVisible() ? 1 : 0)
+                .param("description", folder.description());
+        if (cover != null) insert.param("cover", cover);
+        insert.update(keys);
         return keys.getKey().toString();
     }
 
@@ -728,7 +734,7 @@ class InteractionController {
                 """).param("uid", uid).param("includePrivate", includePrivate).query((rs, row) -> new SpaceFolder(rs.getString(1), rs.getString(2),
                         rs.getLong(3), rs.getString("CoverVideo"), rs.getBoolean("IsPrivate"),
                         rs.getString("FavoriteDescription"), rs.getLong("Plays"),
-                        rs.getString("FolderCover")==null || rs.getString("FolderCover").isBlank() ? null : "/api/folders/"+rs.getString(1)+"/cover")).list();
+                        coverUrl(rs.getString(1), rs.getString("FolderCover")))).list();
         return new SpaceSummary(stats, folders);
     }
 
@@ -740,11 +746,19 @@ class InteractionController {
                 catalog.recentlyLikedVideos(uid).stream().map(VideoController::card).toList());
     }
 
-    @PostMapping("/me/folders")
+    @PostMapping(path = "/me/folders", consumes = MediaType.APPLICATION_JSON_VALUE)
     Map<String, String> createSpaceFolder(@RequestBody FolderDraft input, HttpServletRequest request) {
         var member = write(request, "收藏", "Lv1");
         return Map.of("id", insertFavoriteFolder(member.uid(), input.name(),
                 !Boolean.FALSE.equals(input.publiclyVisible()), input.description()));
+    }
+
+    @PostMapping(path = "/me/folders", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    Map<String, String> createSpaceFolderWithCover(@RequestPart("draft") FolderDraft input,
+            @RequestPart("image") MultipartFile image, HttpServletRequest request) {
+        var member = write(request, "收藏", "Lv1");
+        var folder = validateFolderDraft(input.name(), !Boolean.FALSE.equals(input.publiclyVisible()), input.description(), false);
+        return Map.of("id", insertFavoriteFolder(member.uid(), folder, storeCover("favourite_covers", member.uid(), image)));
     }
 
     @GetMapping("/me/collections")
@@ -752,19 +766,36 @@ class InteractionController {
         return catalog.compilations(read(request).uid(), true);
     }
 
-    @PostMapping("/me/collections")
+    @PostMapping(path = "/me/collections", consumes = MediaType.APPLICATION_JSON_VALUE)
     @Transactional(isolation = Isolation.READ_COMMITTED)
     MysqlVideoCatalog.Compilation createCollection(@RequestBody CollectionDraft input, HttpServletRequest request) {
         var member = write(request, "视频合集", "Lv2");
+        return createCollection(input, member.uid(), null);
+    }
+
+    @PostMapping(path = "/me/collections", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    MysqlVideoCatalog.Compilation createCollectionWithCover(@RequestPart("draft") CollectionDraft input,
+            @RequestPart("image") MultipartFile image, HttpServletRequest request) {
+        return createCollection(input, write(request, "视频合集", "Lv2").uid(), image);
+    }
+
+    private MysqlVideoCatalog.Compilation createCollection(CollectionDraft input, String uid, MultipartFile image) {
         String title = content(input.title(), 100);
+        String description = collectionDescription(input.description());
+        String cover = storeCover("compilation_covers", uid, image);
         var keys = new org.springframework.jdbc.support.GeneratedKeyHolder();
-        jdbc.sql("INSERT INTO compilationtable (UID, CompilationTitle, CompilationDescription) VALUES (:uid, :title, :description)")
-                .param("uid", member.uid()).param("title", title)
-                .param("description", collectionDescription(input.description()), Types.VARCHAR).update(keys);
+        var insert = jdbc.sql("""
+                INSERT INTO compilationtable (UID, CompilationTitle, CompilationDescription, CoverUrl)
+                VALUES (:uid, :title, :description, %s)
+                """.formatted(cover == null ? "DEFAULT" : ":cover"))
+                .param("uid", uid).param("title", title).param("description", description, Types.VARCHAR);
+        if (cover != null) insert.param("cover", cover);
+        insert.update(keys);
         String id = keys.getKey().toString();
         int added = input.videoIds() == null || input.videoIds().isEmpty()
-                ? 0 : addCollectionVideos(id, member.uid(), input.videoIds());
-        return new MysqlVideoCatalog.Compilation(id, title, added);
+                ? 0 : addCollectionVideos(id, uid, input.videoIds());
+        return new MysqlVideoCatalog.Compilation(id, title, added, description, "/api/collections/" + id + "/cover", cover != null);
     }
 
     @GetMapping("/me/collections/available-videos")
@@ -783,16 +814,33 @@ class InteractionController {
                 videos.size() > size, null);
     }
 
-    @PutMapping("/me/collections/{id}")
+    @PutMapping(path = "/me/collections/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
     @Transactional(isolation = Isolation.READ_COMMITTED)
     ResponseEntity<Void> renameCollection(@PathVariable String id, @RequestBody CollectionDraft input,
             HttpServletRequest request) {
-        var member = write(request, "视频合集", "Lv2");
+        return editCollection(id, input, write(request, "视频合集", "Lv2").uid(), null);
+    }
+
+    @PutMapping(path = "/me/collections/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    ResponseEntity<Void> editCollectionWithCover(@PathVariable String id, @RequestPart("draft") CollectionDraft input,
+            @RequestPart("image") MultipartFile image, HttpServletRequest request) {
+        return editCollection(id, input, write(request, "视频合集", "Lv2").uid(), image);
+    }
+
+    private ResponseEntity<Void> editCollection(String id, CollectionDraft input, String uid, MultipartFile image) {
         String title = content(input.title(), 100);
-        lockCollection(id, member.uid());
-        jdbc.sql("UPDATE compilationtable SET CompilationTitle=:title, CompilationDescription=CASE WHEN :provided THEN :description ELSE CompilationDescription END WHERE CompilationID=CAST(:id AS UNSIGNED)")
+        String description = collectionDescription(input.description());
+        lockCollection(id, uid);
+        jdbc.sql("""
+                UPDATE compilationtable SET CompilationTitle=:title,
+                    CompilationDescription=CASE WHEN :provided THEN :description ELSE CompilationDescription END,
+                    CoverUrl=COALESCE(:cover, CoverUrl)
+                WHERE CompilationID=CAST(:id AS UNSIGNED)
+                """)
                 .param("id", id).param("title", title).param("provided", input.description() != null)
-                .param("description", collectionDescription(input.description()), Types.VARCHAR).update();
+                .param("description", description, Types.VARCHAR)
+                .param("cover", storeCover("compilation_covers", uid, image), Types.VARCHAR).update();
         return ResponseEntity.noContent().build();
     }
 
@@ -870,18 +918,30 @@ class InteractionController {
         return selected.size();
     }
 
-    @PutMapping("/me/folders/{id}")
+    @PutMapping(path = "/me/folders/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
     @Transactional(isolation = Isolation.READ_COMMITTED)
     FolderDraft editSpaceFolder(@PathVariable String id, @RequestBody FolderDraft input, HttpServletRequest request) {
-        var member = write(request, "收藏", "Lv1");
-        boolean defaultFolder = "默认收藏夹".equals(lockFavoriteFolder(id, member.uid()));
+        return editSpaceFolder(id, input, write(request, "收藏", "Lv1").uid(), null);
+    }
+
+    @PutMapping(path = "/me/folders/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    FolderDraft editSpaceFolderWithCover(@PathVariable String id, @RequestPart("draft") FolderDraft input,
+            @RequestPart("image") MultipartFile image, HttpServletRequest request) {
+        return editSpaceFolder(id, input, write(request, "收藏", "Lv1").uid(), image);
+    }
+
+    private FolderDraft editSpaceFolder(String id, FolderDraft input, String uid, MultipartFile image) {
+        boolean defaultFolder = "默认收藏夹".equals(lockFavoriteFolder(id, uid));
         FolderDraft folder = validateFolderDraft(input.name(), !Boolean.FALSE.equals(input.publiclyVisible()),
                 input.description(), defaultFolder);
         jdbc.sql("""
-                UPDATE favourittable SET FavoriteName=:name, VisibleState=:visible, FavoriteDescription=:description
+                UPDATE favourittable SET FavoriteName=:name, VisibleState=:visible, FavoriteDescription=:description,
+                    CoverUrl=COALESCE(:cover, CoverUrl)
                 WHERE FavouritID=CAST(:id AS UNSIGNED) AND UID=CAST(:uid AS UNSIGNED)
                 """).param("name", folder.name()).param("visible", folder.publiclyVisible() ? 1 : 0)
-                .param("description", folder.description()).param("id", id).param("uid", member.uid()).update();
+                .param("description", folder.description()).param("id", id).param("uid", uid)
+                .param("cover", storeCover("favourite_covers", uid, image), Types.VARCHAR).update();
         return folder;
     }
 
@@ -1297,15 +1357,25 @@ class InteractionController {
         return content(description, 200);
     }
 
+    private String storeCover(String directory, String uid, MultipartFile file) {
+        if (file == null) return null;
+        var image = inbox.imageUpload(file);
+        return oss.putImage("media/" + directory + "/" + uid + "/", image.mime(), image.bytes());
+    }
+
+    private static String coverUrl(String folderId, String path) {
+        return path == null || path.isBlank() ? null : "/api/folders/" + folderId + "/cover";
+    }
+
     @PostMapping(path = "/me/folders/{id}/cover", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Transactional
-    ResponseEntity<Void> uploadFolderCover(@PathVariable String id,@RequestParam("image") MultipartFile file,HttpServletRequest request) {
-        var member=write(request,"收藏","Lv1");
-        lockFavoriteFolder(id,member.uid());
-        var image=inbox.imageUpload(file);
-        String path=oss.putImage("media/favourite_covers/"+member.uid()+"/",image.mime(),image.bytes());
+    ResponseEntity<Void> uploadFolderCover(@PathVariable String id, @RequestParam("image") MultipartFile file,
+                                           HttpServletRequest request) {
+        var member = write(request, "收藏", "Lv1");
+        lockFavoriteFolder(id, member.uid());
+        String path = storeCover("favourite_covers", member.uid(), file);
         jdbc.sql("UPDATE favourittable SET CoverUrl=:cover WHERE FavouritID=CAST(:id AS UNSIGNED) AND UID=CAST(:uid AS UNSIGNED)")
-                .param("cover",path).param("id",id).param("uid",member.uid()).update();
+                .param("cover", path).param("id", id).param("uid", member.uid()).update();
         return ResponseEntity.noContent().build();
     }
 
@@ -1315,8 +1385,7 @@ class InteractionController {
                                               HttpServletRequest request) {
         var member = write(request, "视频合集", "Lv2");
         lockCollection(id, member.uid());
-        var image = inbox.imageUpload(file);
-        String path = oss.putImage("media/compilation_covers/" + member.uid() + "/", image.mime(), image.bytes());
+        String path = storeCover("compilation_covers", member.uid(), file);
         jdbc.sql("UPDATE compilationtable SET CoverUrl=:cover WHERE CompilationID=CAST(:id AS UNSIGNED)")
                 .param("cover", path).param("id", id).update();
         return ResponseEntity.noContent().build();

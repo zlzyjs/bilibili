@@ -36,6 +36,11 @@ function spacePlayAllLink(href) {
   return playAll;
 }
 
+function spaceUploadsPlaybackUrl(video, authorId, sort) {
+  const playlist = 'uploads-' + authorId + '-' + sort;
+  return '/video/' + encodeURIComponent(video.id) + '?playlist=' + encodeURIComponent(playlist);
+}
+
 function isSpaceLinkClick(event) {
   return !event.defaultPrevented && event.button === 0
     && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
@@ -90,12 +95,16 @@ function spaceFavoriteCover(coverId, coverUrl) {
   const stack = node('div', 'personal-favorite-stack');
   const cover = node('div', 'personal-favorite-cover');
   cover.append(icon('tv'));
-  if (coverUrl || coverId) {
+  const fallback = coverId ? '/api/videos/' + encodeURIComponent(coverId) + '/cover' : '';
+  if (coverUrl || fallback) {
     const image = node('img');
     image.alt = '';
     image.loading = 'lazy';
-    image.addEventListener('error', () => image.remove(), { once: true });
-    image.src = coverUrl || '/api/videos/' + encodeURIComponent(coverId) + '/cover';
+    image.onerror = () => {
+      if (coverUrl && fallback && image.getAttribute('src') === coverUrl) image.src = fallback;
+      else image.remove();
+    };
+    image.src = coverUrl || fallback;
     cover.append(image);
   }
   stack.append(cover);
@@ -240,7 +249,6 @@ async function spaceCollectionContent({ view, params, page, url, videos, collect
     const result = await videos({ compilationId: collection.id, sort: collectionSort, page, size: spaceVideosPerPage, includeTotal: true });
     const block = section('合集·' + collection.title, result.items);
     block.classList.add('space-collection-detail');
-    if (collection.description) block.firstChild.after(node('p', 'collection-summary', collection.description));
     const back = link(url({ tab: 'lists' }), null, 'collection-back');
     back.setAttribute('aria-label', '返回合集列表');
     back.append(icon('left'));
@@ -279,7 +287,12 @@ async function spaceCollectionContent({ view, params, page, url, videos, collect
       tools.append(personalCollectionMenu(collection, manageCollections));
       addVideoTile(block, collection, result.items);
     }
-    block.firstChild.after(node('p', 'collection-summary', '合集 · ' + collection.videos + ' 个视频'), tools);
+    const info = node('div', 'collection-detail-info');
+    if (collection.description?.trim()) {
+      info.append(node('p', 'collection-description', collection.description));
+    }
+    info.append(node('p', 'collection-summary', '合集 · ' + collection.videos + ' 个视频'));
+    block.firstChild.after(info, tools);
     return [block, pagination(result)];
   }
   const previews = await Promise.all(collections.map(async (collection) => {
@@ -312,7 +325,9 @@ async function spaceCollectionContent({ view, params, page, url, videos, collect
     return block;
   }
 
-  if (view === 'home') return previews.map(preview => draw(preview, false));
+  if (view === 'home') {
+    return previews.filter(({ items }) => items.length > 0).map(preview => draw(preview, false));
+  }
   const heading = node('div', 'space-heading space-collection-heading');
   const tools = node('div', 'space-collection-heading-tools');
   const layout = link('', null, 'space-layout-toggle');
@@ -399,11 +414,13 @@ async function loadSpace() {
     document.title = author.name + '的个人空间 - dilidili';
     profile.querySelector('.charge-card').hidden = !author.videos;
     const tabLinks = spaceTabLinks(url, author.videos, collections.length, summary.folders.length > 0);
+    const tabHrefs = new Map([...tabLinks].map(([key, entry]) => [key, entry.getAttribute('href')]));
     if (tabLinks.has('favorites')) tabLinks.get('favorites').lastElementChild.textContent = '收藏 ' + summary.folders.length;
     const { indicator, align } = spaceTabIndicator(tabs);
     tabs.replaceChildren(...tabLinks.values(), indicator);
 
     function navigate(href) {
+      if (blocked) return;
       const target = new URL(href, location.href);
       if (target.href === location.href) return;
       history.pushState(null, '', target.href);
@@ -441,11 +458,21 @@ async function loadSpace() {
 
     async function render() {
       const request = ++revision;
+      if (blocked && location.search) history.replaceState(history.state, '', base);
+      for (const [key, entry] of tabLinks) {
+        if (blocked && key !== 'home') {
+          entry.removeAttribute('href');
+          entry.setAttribute('aria-disabled', 'true');
+        } else {
+          entry.setAttribute('href', tabHrefs.get(key));
+          entry.removeAttribute('aria-disabled');
+        }
+      }
       const params = new URLSearchParams(location.search);
       const keyword = (params.get('keyword') || '').trim();
       const page = Math.min(10000, Math.max(0, Number.parseInt(params.get('page'), 10) || 0));
       const tab = params.get('tab');
-      const view = ['uploads', 'lists', 'collection', 'favorites'].includes(tab) ? tab : keyword ? 'uploads' : 'home';
+      const view = blocked ? 'home' : ['uploads', 'lists', 'collection', 'favorites'].includes(tab) ? tab : keyword ? 'uploads' : 'home';
       const currentSort = ['popular', 'favorites'].includes(params.get('sort')) ? params.get('sort') : 'latest';
       profile.classList.toggle('space-blocked', blocked);
       unblock.hidden = !blocked;
@@ -565,7 +592,11 @@ async function loadSpace() {
         }
         heading.append(filters);
         const actions = node('div', 'space-video-actions');
-        let play = playAll(firstVideo);
+        const allUploads = view === 'uploads' && !keyword && !params.get('collection');
+        const playLink = (video, sort) => allUploads
+          ? spacePlayAllLink(spaceUploadsPlaybackUrl(video, authorId, sort))
+          : playAll(video);
+        let play = firstVideo ? playLink(firstVideo, currentSort) : null;
         if (play) actions.append(play);
         const more = view === 'home' ? spaceMoreLink(url({ tab: 'uploads', sort: currentSort })) : null;
         if (more) actions.append(more);
@@ -609,9 +640,9 @@ async function loadSpace() {
             }
             if (play) {
               play.hidden = !first;
-              if (first) play.href = '/video/' + encodeURIComponent(first.id);
+              if (first) play.href = allUploads ? spaceUploadsPlaybackUrl(first, authorId, sort) : '/video/' + encodeURIComponent(first.id);
             } else if (first) {
-              play = playAll(first);
+              play = playLink(first, sort);
               actions.prepend(play);
             }
             if (more) more.href = url({ tab: 'uploads', sort });

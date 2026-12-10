@@ -42,7 +42,7 @@ function setupAccountCenter() {
     return payload;
   }
 
-  function savedDialog() {
+  function tipDialog({ message = '已经成功更新你的资料', failed = false, reason = '' } = {}) {
     let mask = el('ac-saved-dialog');
     if (!mask) {
       mask = node('div', 'ac-dialog');
@@ -59,7 +59,8 @@ function setupAccountCenter() {
       const body = node('div', 'ac-dialog-body');
       const ok = node('button', 'ac-dialog-ok', '确定');
       ok.type = 'button';
-      body.append(node('div', 'ac-dialog-img'), node('p', 'ac-dialog-explain', '已经成功更新你的资料'), ok);
+      body.append(node('div', 'ac-dialog-img'), node('p', 'ac-dialog-explain', '已经成功更新你的资料'),
+        node('p', 'ac-dialog-reason'), ok);
       box.append(head, body);
       mask.append(box);
       document.body.append(mask);
@@ -70,6 +71,12 @@ function setupAccountCenter() {
       close.onclick = hide;
       ok.onclick = hide;
     }
+    mask.querySelector('.ac-dialog-box').classList.toggle('is-failed', failed);
+    mask.querySelector('.ac-dialog-explain').textContent = failed ? '更新失败！' : message;
+    const detail = mask.querySelector('.ac-dialog-reason');
+    detail.textContent = failed ? '原因:' + reason : '';
+    detail.hidden = !failed;
+    mask.querySelector('.ac-dialog-ok').textContent = failed ? '知道啦' : '确定';
     mask.classList.add('is-open');
     document.body.style.overflow = 'hidden';
   }
@@ -209,6 +216,7 @@ function setupAccountCenter() {
           name: name.value, signature: signature.value, gender: Number(gender.dataset.value), birthday: birthday.value || null
         });
         if (!active()) return;
+        const pendingName = name.value.trim() !== data.name;
         name.value = data.name;
         signature.value = data.signature || '';
         if (user.name !== data.name) {
@@ -217,8 +225,9 @@ function setupAccountCenter() {
           el('nav-account-space').title = data.name + '的个人空间';
           loadAccountCard(user.uid);
         }
-        savedDialog();
-      } catch (error) { status.textContent = error.message; }
+        if (pendingName) tipDialog({ message: '已提交审核' });
+        else tipDialog();
+      } catch (error) { tipDialog({ failed: true, reason: error.message }); }
       finally { save.disabled = false; }
     };
     section.append(form);

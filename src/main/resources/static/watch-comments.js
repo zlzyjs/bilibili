@@ -652,8 +652,46 @@ async function setupWatchComments(videoId, getUploaderId) {
 
 function setupRelatedExpansion(videos) {
   const first=videos.slice(0,20),extra=videos.slice(20);
+  let stopPreview;
+  const stop = () => stopPreview?.();
   function relatedCard(video) {
     const entry = card(video);
+    if (video.streamUrl) {
+      const target = entry.querySelector('.card-video');
+      const cover = entry.querySelector('.card-cover');
+      let cancel;
+      target.addEventListener('pointerenter', event => {
+        if (event.pointerType !== 'mouse') return;
+        stop();
+        let player;
+        const cleanup = () => {
+          clearTimeout(timer);
+          if (stopPreview === cleanup) stopPreview = null;
+          if (cancel === cleanup) cancel = null;
+          if (!player) return;
+          player.pause();
+          player.removeAttribute('src');
+          player.load();
+          player.remove();
+          player = null;
+        };
+        const timer = setTimeout(() => {
+          player = node('video', 'related-hover-preview');
+          player.muted = true;
+          player.playsInline = true;
+          player.loop = true;
+          player.hidden = true;
+          player.setAttribute('aria-hidden', 'true');
+          player.onplaying = () => { if (player) player.hidden = false; };
+          player.onerror = cleanup;
+          player.src = video.streamUrl;
+          cover.append(player);
+          player.play().catch(cleanup);
+        }, 220);
+        stopPreview = cancel = cleanup;
+      });
+      target.addEventListener('pointerleave', () => cancel?.());
+    }
     const stats = node('div', 'related-stats');
     for (const [symbol, label, count] of [['play', '播放', video.plays], ['list', '弹幕', video.danmaku]]) {
       const total = shortCount(count);
@@ -670,10 +708,12 @@ function setupRelatedExpansion(videos) {
   el('related-expand').hidden=extra.length===0;
   el('related-expand').onclick=()=>{el('related-extra').hidden=false;el('related-expand').hidden=true;el('related-collapse').hidden=false;};
   el('related-collapse').onclick=()=>{
+    stop();
     const anchor=el('related-videos').getBoundingClientRect().bottom;
     el('related-extra').hidden=true;el('related-expand').hidden=false;el('related-collapse').hidden=true;
     if(anchor<80)el('related-expand').scrollIntoView({block:'end',behavior:'smooth'});
   };
+  return stop;
 }
 
 function setupWatchCommentDock(masthead) {

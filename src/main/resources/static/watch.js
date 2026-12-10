@@ -1,3 +1,19 @@
+function parseUploadsPlaylist(playlist) {
+  const match = /^uploads-(\d+)-(latest|popular|favorites)$/.exec(playlist || '');
+  return match ? { authorId: match[1], sort: match[2] } : null;
+}
+
+async function loadUploadsPlaylist({ authorId, sort }) {
+  const items = [];
+  const query = new URLSearchParams({ authorId, sort, size: 40 });
+  for (let page = 0; ; page++) {
+    query.set('page', page);
+    const result = await api('/videos?' + query);
+    items.push(...result.items);
+    if (!result.hasMore) return items;
+  }
+}
+
 async function loadWatchPage() {
   const player = el('player'), shell = el('player-shell');
   let id = path.split('/')[2];
@@ -12,6 +28,7 @@ async function loadWatchPage() {
     return published ? { owner: published[1], folder: published[2] } : null;
   };
   let folderPlaylist = parseFolderPlaylist(playlist);
+  let uploadsPlaylist = parseUploadsPlaylist(playlist);
   let activePlaylist = '';
   const playbackUrl = video => '/video/' + encodeURIComponent(video.id)
     + (activePlaylist ? '?playlist=' + encodeURIComponent(activePlaylist) : '');
@@ -281,7 +298,7 @@ async function loadWatchPage() {
     else danmakuReportInteraction(container, target, complete, Boolean(button));
   }
   function syncSubscriptionButton() {
-    el('video-subscribe').hidden = el('video-collection').dataset.queue === 'folder' || (viewerId != null
+    el('video-subscribe').hidden = ['folder', 'uploads'].includes(el('video-collection').dataset.queue) || (viewerId != null
       && [videoAuthor, collectionOwner].some(owner => owner != null && String(owner) === String(viewerId)));
   }
   async function loadReportedDanmaku() {
@@ -557,7 +574,8 @@ async function loadWatchPage() {
       .filter(row => row.sentAt && row.sentAt.slice(0, 10) <= historyDate)
       .sort((a, b) => b.sentAt.localeCompare(a.sentAt)) : null;
     const ownView = watchSidebar.isOwnView();
-    const rows = ownView ? danmaku.filter(ownsDanmaku) : (historicalRows ?? danmaku);
+    const rows = ownView ? danmaku.filter(ownsDanmaku)
+      : (historicalRows ?? danmaku).filter(row => !watchSidebar.matchesContentRule(row.content));
     el('danmaku-content-heading').textContent = historyDate && !ownView
       ? '弹幕内容（' + Number(historyDate.slice(5, 7)) + '月' + Number(historyDate.slice(8, 10)) + '日）'
       : '弹幕内容';
@@ -670,7 +688,8 @@ async function loadWatchPage() {
     if (video.streamUrl) player.src = video.streamUrl;
     else { el('player-status').hidden = false; el('player-status').textContent = '暂无视频文件'; }
     if (trialExpired()) gate(false);
-    else if (video.streamUrl && (switching || preferences.autoStart || playlist === 'collection' || folderPlaylist)) {
+    else if (video.streamUrl && (switching || preferences.autoStart || playlist === 'collection' || folderPlaylist
+      || uploadsPlaylist?.authorId === String(videoAuthor))) {
       player.muted = preferences.muted;
       player.play().catch(() => {});
     }
@@ -700,22 +719,36 @@ async function loadWatchPage() {
   }
   await loadVideo();
   let collection = await api('/videos/' + id + '/collection').catch(() => null);
+  let collectionVideoId = id;
   const queuePanel = el('video-collection'), queueList = el('collection-list');
   const queueMeta = el('collection-meta');
+  const descriptionHint = node('span', 'collection-description-hint');
+  const descriptionTrigger = node('button', 'collection-description-trigger');
+  descriptionTrigger.type = 'button';
+  descriptionTrigger.append(icon('eye'), '简介');
+  const descriptionTooltip = node('span', 'collection-description-tooltip');
+  descriptionTooltip.id = 'collection-description-tooltip';
+  descriptionTooltip.setAttribute('role', 'tooltip');
+  descriptionTrigger.setAttribute('aria-describedby', descriptionTooltip.id);
+  descriptionTrigger.addEventListener('keydown', event => { if (event.key === 'Escape') descriptionTrigger.blur(); });
+  descriptionHint.append(descriptionTrigger, descriptionTooltip);
+  queueMeta.append(descriptionHint);
   const expand = el('collection-expand'), danmakuPanel = el('danmaku-panel');
   let queue = [], queueIndex = -1, queueRequest = 0;
   let reverseFolder = read('bili-folder-reverse', false) === true;
   let shuffleFolder = read('bili-folder-shuffle', false) === true;
-  function renderFolderControls() {
+  let reverseUploads = false, uploadsExpanded = true, uploadsCache;
+  function renderPlaybackControls(isUploads = false) {
     const order = el('folder-playback-sequence');
     const cycle = el('folder-playback-loop');
-    order.dataset.tooltip = reverseFolder ? '倒序播放' : '顺序播放';
+    const reversed = isUploads ? reverseUploads : reverseFolder;
+    order.dataset.tooltip = reversed ? '倒序播放' : '顺序播放';
     cycle.dataset.tooltip = shuffleFolder ? '随机播放' : '列表循环';
     order.setAttribute('aria-label', order.dataset.tooltip);
     cycle.setAttribute('aria-label', cycle.dataset.tooltip);
-    order.setAttribute('aria-pressed', String(reverseFolder));
+    order.setAttribute('aria-pressed', String(reversed));
     cycle.setAttribute('aria-pressed', String(shuffleFolder));
-    el('folder-playback-order-icon').setAttribute('d', reverseFolder
+    el('folder-playback-order-icon').setAttribute('d', reversed
       ? 'M10 6h11M10 12h11M10 18h11M5 18V6m-3 3 3-3 3 3'
       : 'M10 6h11M10 12h11M10 18h11M5 6v12m-3-3 3 3 3-3');
     el('folder-playback-cycle-icon').setAttribute('d', shuffleFolder
@@ -723,9 +756,16 @@ async function loadWatchPage() {
       : 'M3 11a5 5 0 0 1 5-5h12m-3-3 3 3-3 3m4 4a5 5 0 0 1-5 5H4m3-3-3 3 3 3');
   }
   el('folder-playback-sequence').onclick = () => {
+    if (queuePanel.dataset.queue === 'uploads') {
+      reverseUploads = !reverseUploads;
+      renderQueue(queue.slice().reverse(), { uploads: true });
+      queueList.scrollTop = 0;
+      if (!trialExpired()) playQueueVideo(queue[0]);
+      return;
+    }
     reverseFolder = !reverseFolder;
     save('bili-folder-reverse', reverseFolder);
-    renderFolderControls();
+    renderPlaybackControls();
     if (!trialExpired() && queuePanel.dataset.queue === 'folder') {
       playQueueVideo(reverseFolder ? queue.at(-1) : queue[0]);
     }
@@ -733,53 +773,57 @@ async function loadWatchPage() {
   el('folder-playback-loop').onclick = () => {
     shuffleFolder = !shuffleFolder;
     save('bili-folder-shuffle', shuffleFolder);
-    renderFolderControls();
+    renderPlaybackControls();
     if (shuffleFolder && !trialExpired() && queuePanel.dataset.queue === 'folder') playAdjacentVideo(1);
   };
 
-  function setFolderExpanded(expanded) {
+  function setQueueExpanded(expanded, label) {
     expand.setAttribute('aria-expanded', String(expanded));
-    expand.setAttribute('aria-label', expanded ? '收起收藏夹' : '展开收藏夹');
+    expand.setAttribute('aria-label', (expanded ? '收起' : '展开') + label);
     queueMeta.hidden = !expanded;
     queueList.hidden = !expanded;
   }
 
-  function renderQueue(folder, items) {
+  function renderQueue(items, { folder, uploads = false } = {}) {
     queue = items;
     queueIndex = queue.findIndex(v => String(v.id) === id);
     const available = queueIndex >= 0;
     const isFolder = Boolean(folder);
-    activePlaylist = isFolder ? playlist : available && playlist === 'collection' ? playlist : '';
-    queuePanel.dataset.queue = isFolder ? 'folder' : 'collection';
+    const usesCards = isFolder || uploads;
+    activePlaylist = available && (usesCards || playlist === 'collection') ? playlist : '';
+    queuePanel.dataset.queue = uploads ? 'uploads' : isFolder ? 'folder' : 'collection';
     queuePanel.hidden = !available;
+    descriptionHint.hidden = !available || usesCards;
+    descriptionTooltip.textContent = descriptionHint.hidden ? '' : collection.description?.trim() || '暂无简介';
     el('related-heading').hidden = available;
-    collectionOwner = isFolder ? null : collection?.ownerId;
+    collectionOwner = usesCards ? null : collection?.ownerId;
     syncSubscriptionButton();
-    el('folder-playback-modes').hidden = !isFolder;
+    el('folder-playback-modes').hidden = !usesCards;
+    el('folder-playback-modes').setAttribute('aria-label', uploads ? '投稿视频播放顺序' : '收藏夹播放方式');
+    el('folder-playback-loop').hidden = uploads;
     el('folder-more').hidden = !isFolder;
     expand.setAttribute('aria-expanded', 'false');
-    expand.setAttribute('aria-controls', isFolder ? 'collection-meta collection-list' : 'collection-list');
+    expand.setAttribute('aria-controls', usesCards ? 'collection-meta collection-list' : 'collection-list');
     queueMeta.hidden = false;
     queueList.hidden = false;
-    queueList.dataset.expanded = 'false';
+    queueList.dataset.expanded = String(uploads);
     danmakuPanel.inert = false;
     if (!available) {
       queueList.replaceChildren();
       el('fullscreen-collection-list').replaceChildren();
       return;
     }
-    const label = isFolder ? '收藏夹' : '合集列表';
+    const label = uploads ? 'UP主的全部视频' : isFolder ? '收藏夹' : '合集列表';
     expand.setAttribute('aria-label', '展开' + label);
-    el('collection-title').textContent = isFolder ? folder.name : collection.title;
+    el('collection-title').textContent = uploads ? el('watch-author-name').textContent : isFolder ? folder.name : collection.title;
     const position = (queueIndex + 1) + '/' + queue.length;
-    el('collection-position').textContent = isFolder ? position : '(' + position + ')';
+    el('collection-position').textContent = usesCards ? position : '(' + position + ')';
     const folderOwner = isFolder && (folder.ownerName || (!folderPlaylist.owner ? viewerName : ''));
-    el('collection-plays').textContent = isFolder ? (folderOwner ? '创建者：' + folderOwner : '') : shortCount(collection.plays) + '播放';
+    el('collection-plays').textContent = uploads ? label
+      : isFolder ? (folderOwner ? '创建者：' + folderOwner : '') : shortCount(collection.plays) + '播放';
     if (isFolder) {
       const folderSpace = folderPlaylist.owner ? '/space/' + encodeURIComponent(folderPlaylist.owner) : '/me';
       el('folder-more').href = folderSpace + '?tab=favorites&folder=' + encodeURIComponent(folderPlaylist.folder);
-      renderFolderControls();
-      setFolderExpanded(true);
     }
     queueList.replaceChildren(...queue.map(v => {
       const current = String(v.id) === id;
@@ -794,7 +838,7 @@ async function loadWatchPage() {
       attachCover(image, v.coverUrl || '/api/videos/' + encodeURIComponent(v.id) + '/cover', v.category);
       const details = node('div', 'collection-item-details');
       const stats = node('div', 'collection-item-stats');
-      if (isFolder) {
+      if (usesCards) {
         stats.append(node('span', '', shortCount(v.plays) + '播放'));
       } else {
         for (const [symbol, label, count] of [['play', '播放', v.plays], ['list', '弹幕', v.danmaku]]) {
@@ -813,9 +857,17 @@ async function loadWatchPage() {
       link(playbackUrl(v), v.title, 'fullscreen-episode' + (String(v.id) === id ? ' current' : ''))
     ));
     const activeEpisode = queueList.children[queueIndex];
-    queueList.scrollTop = isFolder ? activeEpisode?.offsetTop ?? 0 : 0;
-    if (isFolder) {
-      expand.onclick = () => setFolderExpanded(expand.getAttribute('aria-expanded') !== 'true');
+    queueList.scrollTop = 0;
+    if (usesCards) {
+      renderPlaybackControls(uploads);
+      setQueueExpanded(!uploads || uploadsExpanded, label);
+      queueList.scrollTop = activeEpisode?.offsetTop ?? 0;
+      expand.onclick = () => {
+        const expanded = expand.getAttribute('aria-expanded') !== 'true';
+        if (uploads) uploadsExpanded = expanded;
+        setQueueExpanded(expanded, label);
+        if (expanded && uploads) queueList.scrollTop = activeEpisode?.offsetTop ?? 0;
+      };
       return;
     }
     let compactScrollTop = 0;
@@ -830,11 +882,43 @@ async function loadWatchPage() {
     };
   }
 
-  let collectionItems = collection?.title ? (collection.items ?? []) : [];
+  function selectFolderVideo(index) {
+    const fullscreenList = el('fullscreen-collection-list');
+    for (const list of [queueList, fullscreenList]) {
+      const previous = list.children[queueIndex];
+      const current = list.children[index];
+      previous?.classList.remove('current');
+      previous?.removeAttribute('aria-current');
+      current?.classList.add('current');
+      current?.setAttribute('aria-current', 'true');
+    }
+    queueIndex = index;
+    el('collection-position').textContent = (index + 1) + '/' + queue.length;
+  }
+
   async function refreshQueue() {
     const request = ++queueRequest;
     const requestedId = id;
-    renderQueue(null, collectionItems);
+    if (uploadsPlaylist?.authorId === String(videoAuthor)) {
+      if (uploadsCache?.playlist !== playlist) {
+        const entry = { playlist, items: loadUploadsPlaylist(uploadsPlaylist) };
+        uploadsCache = entry;
+        entry.items.catch(() => { if (uploadsCache === entry) uploadsCache = null; });
+      }
+      const items = await uploadsCache.items.catch(() => []);
+      if (request !== queueRequest || requestedId !== id) return;
+      if (items.some(video => String(video.id) === id)) {
+        renderQueue(reverseUploads ? items.slice().reverse() : items, { uploads: true });
+        return;
+      }
+    }
+    if (collectionVideoId !== requestedId) {
+      const latest = await api('/videos/' + encodeURIComponent(requestedId) + '/collection').catch(() => null);
+      if (request !== queueRequest || requestedId !== id) return;
+      collection = latest;
+      collectionVideoId = requestedId;
+    }
+    renderQueue(collection?.title ? (collection.items ?? []) : []);
     if (!folderPlaylist || (!folderPlaylist.owner && !signedIn)) return;
     const { owner, folder: folderId } = folderPlaylist;
     const source = owner ? '/authors/' + encodeURIComponent(owner) : '/me';
@@ -845,13 +929,14 @@ async function loadWatchPage() {
       ]);
       if (request !== queueRequest || requestedId !== id) return;
       const folder = space.folders.find(item => String(item.id) === folderId);
-      if (folder && videos.some(video => String(video.id) === id)) renderQueue({ ...folder, ownerName: ownerProfile?.name }, videos);
+      if (folder && videos.some(video => String(video.id) === id)) renderQueue(videos, { folder: { ...folder, ownerName: ownerProfile?.name } });
     } catch { /* Keep the video's regular sidebar if the folder is unavailable. */ }
   }
   window.addEventListener('accountchange', refreshQueue);
   await refreshQueue();
   setupWatchComments(id, () => videoAuthor);
   restoreFloatingPlayer = setupWatchScroll(player, shell);
+  let stopRelatedPreview;
   async function loadRelated() {
     const revision = videoRevision;
     try {
@@ -859,12 +944,14 @@ async function loadWatchPage() {
     if (revision !== videoRevision) return;
     const related = result.items.filter(v => String(v.id) !== id);
     nextVideo = related[0];
-    setupRelatedExpansion(related);
+    stopRelatedPreview?.();
+    stopRelatedPreview = setupRelatedExpansion(related);
   } catch { if (revision === videoRevision) el('related-videos').textContent = '暂无推荐视频'; }
   }
   await loadRelated();
   function adjacentVideo(step) {
     if (queueIndex < 0) return step > 0 ? nextVideo : null;
+    if (queuePanel.dataset.queue === 'uploads') return queue[(queueIndex + step + queue.length) % queue.length];
     if (queuePanel.dataset.queue !== 'folder') return queue[queueIndex + step];
     if (shuffleFolder && queue.length > 1) {
       const index = Math.floor(Math.random() * (queue.length - 1));
@@ -885,24 +972,36 @@ async function loadWatchPage() {
     return true;
   }
   async function switchVideo(nextId, href, push = true) {
-    if (String(nextId) === id) return;
+    const query = new URL(href, location.href).searchParams;
+    const nextPlaylist = query.get('playlist') || (query.get('fav') ? 'folder-' + query.get('fav') : null);
+    if (String(nextId) === id && nextPlaylist === playlist) return;
+    const folderIndex = folderPlaylist && nextPlaylist === activePlaylist && queuePanel.dataset.queue === 'folder'
+      ? queue.findIndex(video => String(video.id) === String(nextId)) : -1;
     switching = true;
     player.pause();
     disposeInteractions?.(); disposeInteractions = null;
     stopPresence?.(); stopPresence = null;
     id = String(nextId);
+    if (folderIndex >= 0) selectFolderVideo(folderIndex);
+    stopRelatedPreview?.();
     if (push) history.pushState(null, '', href);
-    const query = new URLSearchParams(location.search);
-    playlist = query.get('playlist') || (query.get('fav') ? 'folder-' + query.get('fav') : '');
+    if (nextPlaylist !== playlist) {
+      reverseUploads = false;
+      uploadsExpanded = true;
+    }
+    playlist = nextPlaylist;
     folderPlaylist = parseFolderPlaylist(playlist);
-    activePlaylist = playlist === 'collection' || folderPlaylist ? playlist : '';
+    uploadsPlaylist = parseUploadsPlaylist(playlist);
+    activePlaylist = playlist === 'collection' || folderPlaylist || uploadsPlaylist ? playlist : '';
+    videoAuthor = null;
     const revision = videoRevision + 1;
     ++queueRequest;
     clearOnscreenDanmaku(); hideDanmakuActions();
     danmaku = []; withdrawn.clear(); shown.clear(); pendingWithdrawals.clear();
     reportedDanmaku = new Set(); historyDate = ''; historicalRows = null;
     resetDanmakuHistory();
-    lastVideoTime = 0; nextVideo = null;
+    lastVideoTime = 0;
+    if (folderIndex < 0) nextVideo = null;
     player.removeAttribute('src'); player.load();
     el('player-status').hidden = true;
     el('player-author-avatar').hidden = false;
@@ -914,10 +1013,14 @@ async function loadWatchPage() {
     setupWatchComments(id, () => videoAuthor);
     const loaded = await loadVideo();
     if (revision !== videoRevision) return;
+    if (folderIndex >= 0) {
+      switching = false;
+      return;
+    }
     const nextCollection = loaded ? await api('/videos/' + encodeURIComponent(id) + '/collection').catch(() => null) : null;
     if (revision !== videoRevision) return;
     collection = nextCollection;
-    collectionItems = collection?.title ? (collection.items ?? []) : [];
+    collectionVideoId = id;
     await refreshQueue();
     await loadRelated();
     if (revision === videoRevision) switching = false;
