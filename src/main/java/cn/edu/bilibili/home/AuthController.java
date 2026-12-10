@@ -208,6 +208,7 @@ class AuthController {
         request.changeSessionId();
         session.setAttribute(USER_ID, uid);
         session.removeAttribute("admin.id");
+        session.removeAttribute("admin.uid");
         session.removeAttribute(CSRF);
     }
 

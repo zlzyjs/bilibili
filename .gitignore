@@ -8,6 +8,3 @@
 build-diagnostic.log
 __pycache__/
 *.sql
-
-# Local administrator verification; not required to run the website.
-/scripts/verify-admin.py

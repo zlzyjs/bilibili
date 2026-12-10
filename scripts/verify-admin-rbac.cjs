@@ -1,0 +1,42 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+class Element {
+ constructor(tag){this.tag=tag;this.children=[];this.value='';this.checked=false;this.disabled=false;}
+ append(...items){this.children.push(...items);}
+ replaceChildren(...items){this.children=[...items];}
+ contains(target){return this===target||this.children.some(c=>c.contains?.(target));}
+ setAttribute(){}
+ addEventListener(){} removeEventListener(){}
+ showModal(){this.open=true;} close(){this.open=false;} remove(){}
+ prepend(...items){this.children.unshift(...items);}
+ querySelectorAll(selector){return descendants(this).filter(e=>selector==='input'?e.tag==='input':selector==='button'?e.tag==='button':false);}
+ querySelector(){return descendants(this).find(e=>e.className==='grant-feedback');}
+}
+const root=new Element('root'),window={},saved=[];
+const catalog=[{id:200,type:'module',name:'Video'},{id:210,parent:200,type:'page',name:'Review'},{id:211,parent:210,type:'action',name:'Approve'},{id:212,parent:210,type:'action',name:'Reject'}];
+async function api(path,data){if(data){saved.push(data);return {};}if(path==='access/catalog')return catalog;if(path==='access/roles')return [{RoleID:'3',RoleName:'Video reviewer',RoleStatus:'active'}];if(path==='access/roles/3/permissions')return [210];throw Error(path);}
+vm.runInNewContext(fs.readFileSync('src/main/resources/static/admin-rbac.js','utf8'),{window,document:{createElement:tag=>new Element(tag)},confirm:()=>true,console});
+function descendants(node){return [node,...node.children.flatMap(descendants)];}
+(async()=>{
+ await window.AdminRoles(root,'roles',api,()=>{});
+ let checkboxes=descendants(root).filter(e=>e.type==='checkbox');
+ const [module,page,approve,reject]=checkboxes;
+ assert.equal(page.checked,true);assert.equal(approve.checked,false);assert.equal(reject.checked,false);
+ page.checked=false;page.onchange();approve.checked=true;approve.onchange();assert.equal(page.checked,true,'action must select its page');assert.equal(module.indeterminate,true);
+ page.checked=false;page.onchange();assert.equal(approve.checked,false,'removing page must clear its actions');
+ approve.checked=true;approve.onchange();
+ const form=descendants(root).find(e=>e.tag==='form');form.onsubmit({preventDefault(){}});await new Promise(resolve=>setTimeout(resolve,0));
+ assert.deepEqual(Array.from(saved[0].permissions),[210,211]);assert.equal(saved[0].id,3);assert.equal(saved[0].status,'active');
+ console.log('PASS: role editor loads server state, action selects page, page removal clears actions, save sends exact selected permissions');
+ vm.runInNewContext(fs.readFileSync('src/main/resources/static/admin-grants.js','utf8'),{window,document:{createElement:tag=>new Element(tag)},confirm:()=>true,console});
+ const calls=[];
+ async function grantApi(path){calls.push(path);if(path==='access/members')return Array.from({length:18},(_,i)=>({UID:String(i+1),Name:'Admin '+i,AccountStatus:'active',RoleNames:'Video reviewer'}));if(path==='access/users/1')return {roles:[{RoleID:'3'}],permissions:[{RoleID:'3',PermissionID:210}]};return api(path);}
+ await window.AdminRoles(root,'grants',grantApi,()=>{});
+ assert.equal(descendants(root).filter(e=>e.className==='grant-configure').length,8,'roster must be paged');
+ assert.equal(calls.some(p=>p.startsWith('access/users?q=')),false,'must not load all ordinary users by default');
+ const configure=descendants(root).find(e=>e.className==='grant-configure');await configure.onclick();
+ const drawer=descendants(root).find(e=>e.className==='grant-drawer');assert.equal(drawer.open,true);
+ const matrix=descendants(drawer).find(e=>e.className==='rbac-permission-table');assert.ok(matrix);
+ assert.equal(descendants(matrix).filter(e=>e.tag==='th').length,3,'module/page/action must be horizontal columns');
+ const selector=descendants(drawer).find(e=>e.tag==='select');assert.equal(selector.value,'3','default to assigned role');
+ console.log('PASS: 8-row administrator roster, no ordinary-user preload, authorization drawer, horizontal hierarchy, existing-role selection');
+})().catch(e=>{console.error(e);process.exitCode=1;});
