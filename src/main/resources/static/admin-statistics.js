@@ -94,7 +94,8 @@
     const height = bars ? 180 : 250;
     const left = peak >= 1000 || ratio ? 50 : 32, right = width - 21, top = 14, bottom = height - 32;
     const step = (right - left) / periods.length;
-    const magnitude = 10 ** Math.floor(Math.log10(Math.max(1, peak / 4)));
+    const scale = peak > 0 && peak < 1 ? peak / 4 : Math.max(1, peak / 4);
+    const magnitude = 10 ** Math.floor(Math.log10(scale));
     const interval = ratio ? 0.25 : [1, 2, 5, 10].map(value => value * magnitude).find(value => value >= peak / 4);
     const ticks = ratio ? 4 : Math.max(1, Math.ceil(peak / interval));
     const maximum = interval * ticks;
@@ -461,7 +462,7 @@
     rankingPanel.card.classList.add('statistics-panel-wide');
     const genderPanel = panel('观看用户性别分布', '来自用户自填资料');
     const agePanel = panel('观看用户年龄分布', '按统计结束日计算年龄');
-    const hoursPanel = panel('观看用户活跃时段', '按北京时间每小时去重，同一用户可计入不同时段');
+    const hoursPanel = panel('每小时日均观看人数', '按北京时间逐日逐小时去重，再按所选日期取平均，无观看记录按 0 计');
     const activityPanel = panel('平台用户活跃情况', '活跃用户按所选时段内有有效播放的注册账号去重');
     const tagsPanel = panel('视频标签分布', '按所选时段内发布且当前公开的视频数排行');
     tagsPanel.card.classList.add('statistics-panel-wide');
@@ -490,14 +491,14 @@
       trend(processingPanel.body, data.periods, processing[processingSelect.value][1], activeGroup, true);
     }
     function renderHours() {
-      const counts = new Map(data.audience.hours.map(({ hour, viewers }) => [hour, viewers]));
+      const counts = new Map(data.audience.hours.map(({ hour, averageViewers }) => [hour, averageViewers]));
       if (!counts.size) {
         hoursPanel.body.replaceChildren(element('p', '所选时段内暂无有效播放记录。', 'statistics-empty'));
         return;
       }
       const periods = Array.from({ length: 24 }, (_, hour) => ({ label: `${String(hour).padStart(2, '0')}:00`,
         metrics: { viewers: counts.get(hour) || 0 } }));
-      trend(hoursPanel.body, periods, { viewers: '观看用户数' }, 'day');
+      trend(hoursPanel.body, periods, { viewers: '日均观看人数' }, 'day');
     }
     function renderAudience() {
       const { viewers, gender } = data.audience;

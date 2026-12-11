@@ -102,11 +102,12 @@ class AdminStatisticsController {
                 """.formatted(PUBLIC_VIDEO), params,
                 (rs, row) -> new PopularVideo(rs.getString("videoId"), rs.getString("VideoTitle"),
                         rs.getString("Name"), rs.getString("CategoryName"), rs.getLong("amount")));
+        long days = ChronoUnit.DAYS.between(start, end) + 1;
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(new Dashboard(pending, reports, totals, List.copyOf(periods.values()), popular, audience(params), videoTags(params)));
+                .body(new Dashboard(pending, reports, totals, List.copyOf(periods.values()), popular, audience(params, days), videoTags(params)));
     }
 
-    private Audience audience(Map<String, Object> params) {
+    private Audience audience(Map<String, Object> params, long days) {
         var viewers = db.query("""
                 SELECT u.Gender,
                     CASE WHEN u.Birthday IS NULL OR u.Birthday >= :end THEN 'unknown'
@@ -120,11 +121,15 @@ class AdminStatisticsController {
                 GROUP BY u.Gender, ageBand
                 """, params, (rs, row) -> new ViewerGroup(rs.getInt("Gender"), rs.getString("ageBand"), rs.getLong("amount")));
         var hours = db.query("""
-                SELECT HOUR(p.CountTime) hourOfDay, COUNT(DISTINCT p.UID) amount
-                FROM videoplaysessiontable p JOIN usertable u USING (UID)
-                WHERE p.CountTime >= :start AND p.CountTime < :end
+                SELECT hourOfDay, SUM(viewerCount) viewerDays
+                FROM (
+                    SELECT HOUR(p.CountTime) hourOfDay, COUNT(DISTINCT p.UID) viewerCount
+                    FROM videoplaysessiontable p JOIN usertable u USING (UID)
+                    WHERE p.CountTime >= :start AND p.CountTime < :end
+                    GROUP BY DATE(p.CountTime), HOUR(p.CountTime)
+                ) dailyHours
                 GROUP BY hourOfDay ORDER BY hourOfDay
-                """, params, (rs, row) -> new ViewingHour(rs.getInt("hourOfDay"), rs.getLong("amount")));
+                """, params, (rs, row) -> new ViewingHour(rs.getInt("hourOfDay"), rs.getLong("viewerDays") / (double) days));
         Map<Integer, Long> gender = new LinkedHashMap<>();
         Map<String, Long> age = new LinkedHashMap<>();
         long total = 0;
@@ -180,7 +185,7 @@ class AdminStatisticsController {
     record Period(LocalDate date, Map<String, Long> metrics) {}
     record PopularVideo(String id, String title, String author, String category, long plays) {}
     record Audience(long platformUsers, long viewers, Map<Integer, Long> gender, Map<String, Long> age, List<ViewingHour> hours) {}
-    record ViewingHour(int hour, long viewers) {}
+    record ViewingHour(int hour, double averageViewers) {}
     record ViewerGroup(int gender, String age, long count) {}
     record VideoTag(String name, long publications) {}
 }
