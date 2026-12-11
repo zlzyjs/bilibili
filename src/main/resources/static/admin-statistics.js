@@ -64,7 +64,8 @@
     control.classList.add('statistics-metric');
     control.append(element('span', label, 'statistics-metric-label'), element('span', value, 'statistics-metric-value'),
       element('span', note, 'statistics-metric-note'));
-    if (control.tagName === 'DIV') control.tabIndex = 0;
+    cell.append(control);
+    if (control.tagName !== 'BUTTON') return cell;
     const tip = element('div', null, 'statistics-tooltip statistics-metric-tip');
     tip.id = `statistics-tip-${label}`;
     tip.setAttribute('role', 'tooltip');
@@ -77,7 +78,7 @@
     cell.addEventListener('keydown', event => {
       if (event.key === 'Escape') cell.dataset.tipDismissed = 'true';
     });
-    cell.append(control, tip);
+    cell.append(tip);
     return cell;
   }
 
@@ -328,7 +329,7 @@
       const fill = element('span');
       fill.style.width = `${video.plays / maximum * 100}%`;
       track.append(fill);
-      plays.append(track, element('span', format.format(video.plays)));
+      plays.append(element('span', format.format(video.plays), 'statistics-rank-value'), track);
     });
     return table;
   }
@@ -455,9 +456,6 @@
     growthPanel.card.classList.add('statistics-panel-wide');
     const processingPanel = panel('审核与举报处理趋势', '按审核完成、举报提交或处理日期汇总', processingSelect);
     const reportPanel = panel('待处理举报分布', '当前积压 · 按举报对象分类');
-    const reportHeading = reportPanel.card.querySelector('h2');
-    reportHeading.id = 'statistics-reports';
-    reportHeading.tabIndex = -1;
     const rankingPanel = panel('热门视频 Top 10', '按所选时段的有效播放排序，仅展示当前公开视频');
     rankingPanel.card.classList.add('statistics-panel-wide');
     const genderPanel = panel('观看用户性别分布', '来自用户自填资料');
@@ -550,9 +548,6 @@
         if (!grid.isConnected) return;
         activeGroup = granularity;
         const pendingReports = data.reports.reduce((sum, report) => sum + report.count, 0);
-        const reportButton = element('button');
-        reportButton.type = 'button';
-        reportButton.onclick = () => reportHeading.focus();
         function growthMetric(key, note) {
           const button = element('button');
           button.type = 'button';
@@ -563,7 +558,7 @@
         cards.replaceChildren(
           metric('待审视频', data.pending.videos, '当前待审核'),
           metric('待审资料', data.pending.profiles, '当前待审核'),
-          metric('待处理举报', pendingReports, '查看当前待处理分布', reportButton),
+          metric('待处理举报', pendingReports, '当前待处理'),
           growthMetric('registrations', '所选时段内注册'),
           growthMetric('publications', '所选时段内发布且当前公开'),
           growthMetric('plays', '按有效播放计入时间'));

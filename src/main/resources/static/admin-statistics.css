@@ -73,8 +73,8 @@
 .statistics-metric-note { font-size: 12px; }
 .statistics-metric-value { color: #009ec8; font-size: clamp(21px, 2vw, 27px); font-weight: 400; line-height: 1.15; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 #admin-statistics .statistics-metric[aria-pressed="true"],
-#admin-statistics .statistics-metric-cell:hover .statistics-metric,
-#admin-statistics .statistics-metric-cell:focus-within .statistics-metric { background: #eaf7fb; border-color: #87d6ee; }
+#admin-statistics .statistics-metric-cell:hover button.statistics-metric,
+#admin-statistics .statistics-metric-cell:focus-within button.statistics-metric { background: #eaf7fb; border-color: #87d6ee; }
 
 .statistics-panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
 .statistics-panel { display: flex; flex-direction: column; }
@@ -155,7 +155,6 @@
 .statistics-report-list .is-highlighted::before { background: var(--active-series); }
 .statistics-report-count, .statistics-report-percent { text-align: right; font-variant-numeric: tabular-nums; }
 .statistics-report-percent { color: var(--stats-muted); }
-#statistics-reports { scroll-margin-top: 80px; }
 
 .statistics-ranking { width: 100%; border-collapse: collapse; font-size: 13px; }
 .statistics-ranking th, .statistics-ranking td {
@@ -166,11 +165,12 @@
 }
 .statistics-ranking th { background: #f7f8fa; color: var(--stats-muted); font-weight: 400; }
 .statistics-ranking :is(th, td):first-child { width: 46px; text-align: center; white-space: nowrap; }
-.statistics-ranking :is(th, td):last-child { width: 30%; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.statistics-ranking :is(th, td):last-child { width: 30%; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .statistics-ranking tbody tr:last-child td { border-bottom: 0; }
 .statistics-ranking tbody tr:hover, .statistics-ranking tbody tr:focus-within { background: #fff7fa; }
 .statistics-ranking small { display: block; margin-top: 2px; color: var(--stats-muted); font-size: 11px; }
-.statistics-rank-track { display: inline-block; width: min(55%, 150px); height: 5px; margin-right: 8px; border-radius: 8px; background: #f0f2f5; vertical-align: middle; }
+.statistics-rank-value { display: inline-block; min-width: 6ch; }
+.statistics-rank-track { display: inline-block; width: min(55%, 150px); height: 5px; margin-left: 8px; border-radius: 8px; background: #f0f2f5; vertical-align: middle; }
 .statistics-rank-track > span { display: block; height: 100%; border-radius: inherit; background: #9eddf2; }
 .statistics-rank-first .statistics-rank-track > span, .statistics-ranking tbody tr:hover .statistics-rank-track > span { background: var(--stats-pink); }
 .statistics-carousel { min-width: 0; }
