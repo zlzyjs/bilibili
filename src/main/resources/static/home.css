@@ -313,8 +313,9 @@ body:not(.inner-page) .home-logo{display:none}
 #login-popover-title{margin:0 0 15px;font-size:14px;font-weight:500;color:#18191c}
 .login-benefits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 0;margin:0 0 14px;font-size:13px}
 .login-benefits span{display:flex;align-items:center;gap:8px;height:26px;white-space:nowrap}
-.login-benefits svg,.login-benefits b{width:24px;height:24px;color:#00aeec;flex:none}
-.login-benefits b{display:grid;place-items:center;border:2px solid;border-radius:5px;font:700 11px/1 Arial}
+.login-benefit-icon{display:grid;place-items:center;width:24px;height:26px;flex:none;color:#00aeec;font-style:normal;line-height:1}
+.login-benefits svg{display:block;width:24px;height:24px}
+.login-benefits b{display:grid;place-items:center;width:22px;height:22px;border:1.7px solid;border-radius:4px;font:700 10px/1 Arial}
 .login-primary{display:flex;align-items:center;justify-content:center;width:100%;height:40px;border-radius:8px;background:#00aeec;color:#fff;font-size:14px;font-weight:400}
 .login-primary:hover{background:#33c1f0}
 .login-popover .login-primary{height:40px;font-size:14px}

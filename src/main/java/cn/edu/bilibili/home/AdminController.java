@@ -93,12 +93,12 @@ class AdminController {
         }
         return media.image(path,kind.equals("avatar")?"avatars/":"covers/");
     }
-    @GetMapping("/{section}") Map<String,Object> list(@PathVariable String section,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="") String q,@RequestParam(defaultValue="") String state,HttpServletRequest r){
+    @GetMapping("/{section}") Map<String,Object> list(@PathVariable String section,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="") String q,@RequestParam(defaultValue="") String state,@RequestParam(defaultValue="") String operator,@RequestParam(defaultValue="") String type,HttpServletRequest r){
         var a=current(r);allowed(a,section);String sql;
         switch(section){
             case "profile": sql="SELECT "+FIELDS+","+a.get("IsSuperAdmin")+" IsSuperAdmin,Phone FROM usertable WHERE UID="+a.get("UID");break;
             case "logs":sql="SELECT CAST(l.OperationLogID AS CHAR) OperationLogID,CAST(l.OperatorUID AS CHAR) OperatorUID,u.Name OperatorName,l.OperationType,l.TargetType,l.OperationResult,l.OperationDescription,l.OperationTime FROM operationlogtable l JOIN usertable u ON u.UID=l.OperatorUID WHERE "+(Integer.valueOf(1).equals(a.get("IsSuperAdmin"))?"1=1":"l.OperatorUID="+a.get("UID"));break;
-            case "users":sql="SELECT CAST(UID AS CHAR) UID,Name,Phone,AccountStatus,LevelID,RegistrationTime FROM usertable";break;
+            case "users":sql="SELECT CAST(u.UID AS CHAR) UID,u.Name,u.Phone,u.AccountStatus,u.LevelID,u.RegistrationTime,EXISTS(SELECT 1 FROM userroletable ur WHERE ur.UID=u.UID) IsAdmin FROM usertable u";break;
             case "profiles":sql="SELECT CAST(a.AuditID AS CHAR) AuditID,a.AuditStatus,a.AuditReason,a.AuditTime,p.* FROM audittable a JOIN userprofileaudittable p ON p.UserProfileAuditID=a.TargetID WHERE a.TargetType=0";break;
             case "videos":sql="SELECT CAST(a.AuditID AS CHAR) AuditID,a.AuditStatus,a.AuditReason,a.AuditTime,p.* FROM audittable a JOIN videopendingaudittable p ON p.PendingAuditID=a.TargetID WHERE a.TargetType=1";break;
             case "categories":sql="SELECT * FROM videocategorytable";break;
@@ -114,13 +114,20 @@ class AdminController {
             for(int i=1;i<=metadata.getColumnCount();i++)result.add("`"+metadata.getColumnLabel(i).replace("`","``")+"`");return result;
         });
         String stateKey=Set.of("profiles","videos").contains(section)?"AuditStatus":TARGETS.containsKey(section)?"Status":section.equals("report-types")?"ReportTypeStatus":section.equals("admins")?"AccountStatus":section.equals("users")?"AccountStatus":"";
-        String filtered=" FROM ("+sql+") records WHERE LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',"+String.join(",",names)+")))>0";
+        String filtered=" FROM ("+sql+") records WHERE LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',"+(section.equals("logs")?"`OperatorName`,`OperationType`":String.join(",",names))+")))>0";
         List<Object> args=new ArrayList<>();args.add(q.strip());
         if(!state.isEmpty()&&!stateKey.isEmpty()){filtered+=" AND `"+stateKey+"`=?";args.add(state);}
+        Map<String,Object> filters=new HashMap<>();
+        if(section.equals("logs")){
+            if(!operator.isBlank()){filtered+=" AND OperatorUID=?";args.add(operator.strip());}
+            if(!type.isBlank()){filtered+=" AND OperationType=?";args.add(type.strip());}
+            filters.put("operator",db.queryForList("SELECT DISTINCT OperatorUID value,OperatorName label FROM ("+sql+") records ORDER BY OperatorName,OperatorUID"));
+            filters.put("type",db.queryForList("SELECT DISTINCT OperationType value,OperationType label FROM ("+sql+") records ORDER BY OperationType"));
+        }
         long count=db.queryForObject("SELECT COUNT(*)"+filtered,Long.class,args.toArray());
         long offset=Math.max(0L,(long)page-1)*20;
         var result=db.queryForList("SELECT *"+filtered+(section.equals("logs")?" ORDER BY OperationTime DESC,OperationLogID DESC":"")+" LIMIT 20 OFFSET "+offset,args.toArray());
-        return Map.of("rows",result,"total",count,"page",page);
+        return Map.of("rows",result,"total",count,"page",page,"filters",filters);
     }
     private String text(Map<String,String>b,String key,int max){String v=b.getOrDefault(key,"").strip();if(v.isEmpty()||v.codePointCount(0,v.length())>max)throw fail(HttpStatus.BAD_REQUEST,"请正确填写"+key);return v;}
     @PostMapping("/{section}") Map<String,String> change(@PathVariable String section,@RequestBody Map<String,String>b,HttpServletRequest r){

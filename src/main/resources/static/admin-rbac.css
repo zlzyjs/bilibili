@@ -8,3 +8,9 @@
 .admin-body .rbac-tree input[type="checkbox"]:indeterminate{border-color:var(--accent);background-color:var(--accent);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8h8' stroke='%23fff' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E")}
 .admin-body .rbac-tree input[type="checkbox"]:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .admin-body .rbac-tree input[type="checkbox"]:disabled{cursor:not-allowed}
+.grant-toolbar{flex-wrap:wrap}
+.grant-add-form{padding:24px 30px;gap:16px;overflow:auto}
+.grant-add-form>.rbac-field{margin:0;flex:none}
+.grant-add-form>button{align-self:flex-start;flex:none}
+.grant-add-form>.grant-hint{margin:0;flex:none}
+.grant-add-form>.grant-results{flex:none}
