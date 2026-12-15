@@ -273,7 +273,8 @@ class InteractionController {
     @PostMapping("/charges/{uid}")
     @Transactional(isolation = Isolation.READ_COMMITTED)
     ChargeResult charge(@PathVariable String uid, @RequestBody ChargeInput input, HttpServletRequest request) {
-        var member = write(request, "充电", "Lv2");
+        var member = write(request);
+        if (!hasPermission(member.uid(), "充电")) throw error(FORBIDDEN, "只有 Lv2 用户可以充电");
         requireId(uid);
         String upName = jdbc.sql("SELECT Name FROM usertable WHERE UID=CAST(:uid AS UNSIGNED) AND AccountStatus='active'")
                 .param("uid", uid).query(String.class).optional()
