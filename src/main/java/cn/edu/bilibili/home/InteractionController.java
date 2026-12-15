@@ -317,45 +317,29 @@ class InteractionController {
     }
 
     /**
-     * 充电奖励经验：1 元 = 1 经验（四舍五入），更新 usertable.Experience 与 LevelID，
-     * 并写入 experiencerecordtable（RewardType=3）。升级逻辑与 sp_grant_experience 保持一致。
+     * 充电奖励经验：1 元 = 1 经验（四舍五入），更新 Experience、自动升至对应等级并写入经验记录（RewardType=3）。
      */
     private void grantChargeExperience(String uid, BigDecimal amount, String orderNo) {
         int gain = amount.setScale(0, RoundingMode.HALF_UP).intValue();
         if (gain <= 0) return;
-        var current = jdbc.sql("""
-                SELECT Experience, LevelID FROM usertable
+        Long exp = jdbc.sql("""
+                SELECT Experience FROM usertable
                 WHERE UID=CAST(:uid AS UNSIGNED) AND AccountStatus='active' FOR UPDATE
-                """).param("uid", uid)
-                .query((rs, row) -> new long[]{rs.getLong("Experience"), rs.getLong("LevelID")})
-                .optional().orElse(null);
-        if (current == null) return;
-        long exp = current[0];
-        long levelId = current[1];
+                """).param("uid", uid).query(Long.class).optional().orElse(null);
+        if (exp == null) return;
         jdbc.sql("UPDATE usertable SET Experience = Experience + :gain WHERE UID=CAST(:uid AS UNSIGNED)")
                 .param("gain", gain).param("uid", uid).update();
-        Long threshold = jdbc.sql("SELECT RequiredExperience FROM userleveltable WHERE LevelID = :level")
-                .param("level", levelId).query(Long.class).optional().orElse(null);
-        if (threshold != null) {
-            Long next = jdbc.sql("""
+        jdbc.sql("""
+                UPDATE usertable SET LevelID = COALESCE((
                     SELECT LevelID FROM userleveltable
-                    WHERE RequiredExperience > :threshold AND RequiredExperience <= :newExp
-                    ORDER BY RequiredExperience DESC, LevelID ASC LIMIT 1
-                    """).param("threshold", threshold).param("newExp", exp + gain)
-                    .query(Long.class).optional().orElse(null);
-            if (next != null) {
-                jdbc.sql("UPDATE usertable SET LevelID = :next WHERE UID=CAST(:uid AS UNSIGNED)")
-                        .param("next", next).param("uid", uid).update();
-            }
-        }
-        try {
-            jdbc.sql("""
-                    INSERT INTO experiencerecordtable (UID, RewardType, RewardKey, RewardDate, VideoID, ExperienceChange)
-                    VALUES (CAST(:uid AS UNSIGNED), 3, :key, CURDATE(), NULL, :gain)
-                    """).param("uid", uid).param("key", "charge:" + orderNo).param("gain", gain).update();
-        } catch (DataAccessException ignored) {
-            // 约束未放宽时，经验值已增加，仅经验记录缺失，不影响充电结果
-        }
+                    WHERE RequiredExperience <= :newExp
+                    ORDER BY RequiredExperience DESC, LevelID DESC LIMIT 1), LevelID)
+                WHERE UID = CAST(:uid AS UNSIGNED)
+                """).param("newExp", exp + gain).param("uid", uid).update();
+        jdbc.sql("""
+                INSERT INTO experiencerecordtable (UID, RewardType, RewardKey, RewardDate, VideoID, ExperienceChange)
+                VALUES (CAST(:uid AS UNSIGNED), 3, :key, CURDATE(), NULL, :gain)
+                """).param("uid", uid).param("key", "charge:" + orderNo).param("gain", gain).update();
     }
 
     private static String orderNo(String prefix) {

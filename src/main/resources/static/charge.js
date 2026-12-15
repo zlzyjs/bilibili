@@ -34,7 +34,7 @@
         String(custom.value === '' && Number(button.dataset.amount) === amount));
     }
     amountText.textContent = money(amount);
-    document.getElementById('charge-exp').textContent = String(Math.round(amount));
+    document.getElementById('charge-exp').textContent = Math.round(amount);
     payText.textContent = Number(amount).toFixed(2).replace(/\.00$/, '');
   }
 
