@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
@@ -8,12 +8,12 @@
   <link rel="stylesheet" href="/nav-brand.css?v=1">
   <link rel="stylesheet" href="/home.css?v=99">
   <link rel="stylesheet" href="/level.css?v=15">
-  <link rel="stylesheet" href="/watch.css?v=20261129-10">
+  <link rel="stylesheet" href="/watch.css?v=20261216-1">
   <link rel="stylesheet" href="/watch-fullscreen.css?v=4">
   <link rel="stylesheet" href="/banner-leaves.css?v=1">
   <script src="/banner-leaves.js?v=3" defer></script>
   <link rel="stylesheet" href="/watch-comments.css?v=32">
-  <link rel="stylesheet" href="/interactions.css?v=19">
+  <link rel="stylesheet" href="/interactions.css?v=20">
   <link rel="stylesheet" href="/space.css?v=28">
   <link rel="stylesheet" href="/charge.css?v=1">
   <script src="/space.js?v=35" defer></script>
@@ -30,12 +30,12 @@
   <script src="/message-emoji.js?v=1" defer></script>
   <script src="/comment-mentions.js?v=20261129" defer></script>
   <script src="/watch-comments.js?v=20261129-15" defer></script>
-  <script src="/watch.js?v=20261130-6" defer></script>
-  <script src="/home.js?v=51" defer></script>
+  <script src="/watch.js?v=20261216-1" defer></script>
+  <script src="/home.js?v=52" defer></script>
   <script src="/login.js?v=24" defer></script>
-  <script src="/interactions.js?v=20261130-history-recording" defer></script>
+  <script src="/interactions.js?v=20261216-1" defer></script>
   <link rel="stylesheet" href="/messages.css?v=20261128">
-  <script src="/messages.js?v=20261128" defer></script>
+  <script src="/messages.js?v=20261216-1" defer></script>
   <link rel="stylesheet" href="/account-center.css?v=39">
   <script src="/account-center.js?v=21" defer></script>
   <link rel="stylesheet" href="/history.css?v=13">
@@ -257,6 +257,21 @@
         <div class="watch-player-block"><div id="player-shell-home"></div><div id="player-shell" class="player-shell" tabindex="0" aria-label="视频播放器"><div id="fullscreen-title" class="fullscreen-title"></div>
           <div id="mini-drag-handle" class="mini-drag-handle" aria-label="拖动小窗"></div><button id="mini-close" class="mini-close" aria-label="关闭小窗">×</button><button id="mini-play-toggle" class="mini-play-toggle" aria-label="播放或暂停小窗视频"><svg class="watch-icon mini-when-paused" aria-hidden="true"><use href="/assets/watch-icons.svg#big-play"/></svg><svg class="watch-icon mini-when-playing" aria-hidden="true"><use href="/assets/watch-icons.svg#big-pause"/></svg></button><video id="player" playsinline preload="metadata"></video>
           <div id="danmaku-overlay" class="danmaku-overlay" aria-hidden="true"></div>
+          <div id="resume-tip" class="resume-tip" hidden>
+            <button id="resume-close" aria-label="关闭续播提示"><svg class="watch-icon" aria-hidden="true"><use href="/assets/watch-icons.svg#close"/></svg></button>
+            <span id="resume-position" role="status"></span>
+            <button id="resume-restart">从头播放</button>
+          </div>
+          <section id="report-receipt" class="report-receipt" aria-label="举报成功" hidden>
+            <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="14" cy="14" r="12.5"/><path d="M7 14l4.5 4.5L21 9" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <div role="status">感谢你的举报<br>24小时内请在消息中心查收举报处理结果</div>
+            <div class="report-receipt-actions">
+              <button id="report-show-video">显示稿件</button>
+              <button id="report-next-video">播放下一个</button>
+            </div>
+          </section>
           <button class="player-follow" data-interaction="follow"><img id="player-author-avatar" alt=""><svg class="watch-icon " aria-hidden="true"><use href="/assets/watch-icons.svg#plus"/></svg><span data-follow-label>关注</span></button>
           <div id="trial-tip" class="trial-tip"><button id="close-trial" aria-label="关闭试看提示"><svg class="watch-icon " aria-hidden="true"><use href="/assets/watch-icons.svg#close"/></svg></button><button data-login="登录" data-login-only><em>登录</em> 免费享完整视频</button><button id="trial-start">试看30秒</button></div>
           <button id="big-play" class="big-play" aria-label="播放" data-tooltip="播放"><svg class="watch-icon " aria-hidden="true"><use href="/assets/watch-icons.svg#big-play"/></svg></button>

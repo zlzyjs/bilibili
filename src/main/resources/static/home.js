@@ -97,7 +97,7 @@ async function apiRequest(prefix, path, options = {}) {
   const response = await fetch(prefix + path, opt);
   if (response.status === 204) return;
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.message || fallback);
+  if (!response.ok) throw Object.assign(new Error(result.message || fallback), { status: response.status });
   return result;
 }
 
