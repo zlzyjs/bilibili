@@ -204,6 +204,7 @@ class AccountCenterController {
                 case 0 -> "登录奖励";
                 case 1 -> "观看视频奖励";
                 case 2 -> "发布视频奖励";
+                case 3 -> "充电奖励";
                 default -> "经验奖励";
             };
             return new Entry(rs.getBigDecimal(1), reason, rs.getString(3), dateTime(rs));

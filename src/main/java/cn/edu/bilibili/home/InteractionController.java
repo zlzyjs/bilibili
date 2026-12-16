@@ -2,13 +2,17 @@ package cn.edu.bilibili.home;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -244,6 +248,104 @@ class InteractionController {
             throw error(CONFLICT, message);
         }
         return new CoinResult(catalog.engagement(id).coin(), coinsGiven);
+    }
+
+    @GetMapping("/charges/{uid}")
+    ChargeSummary chargeSummary(@PathVariable String uid, HttpServletRequest request) {
+        requireId(uid);
+        var viewer = auth.currentMember(request);
+        return jdbc.sql("""
+                SELECT u.Name, (SELECT COUNT(DISTINCT c.UID) FROM chargetable c WHERE c.UPUID=u.UID) AS Supporters
+                FROM usertable u WHERE u.UID=CAST(:uid AS UNSIGNED) AND u.AccountStatus='active'
+                """).param("uid", uid)
+                .query((rs, row) -> new ChargeSummary(rs.getString("Name"), rs.getInt("Supporters"),
+                        viewer == null ? BigDecimal.ZERO : bcoinBalance(viewer.uid()), chargeFaces(uid))).optional()
+                .orElseThrow(() -> error(NOT_FOUND, "该用户不存在"));
+    }
+
+    private List<String> chargeFaces(String uid) {
+        return jdbc.sql("""
+                SELECT CAST(UID AS CHAR) FROM chargetable WHERE UPUID=CAST(:uid AS UNSIGNED)
+                GROUP BY UID ORDER BY RAND() LIMIT 3
+                """).param("uid", uid).query(String.class).list();
+    }
+
+    @PostMapping("/charges/{uid}")
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    ChargeResult charge(@PathVariable String uid, @RequestBody ChargeInput input, HttpServletRequest request) {
+        var member = write(request);
+        if (!hasPermission(member.uid(), "充电")) throw error(FORBIDDEN, "Lv2 账号才可使用充电功能");
+        requireId(uid);
+        String upName = jdbc.sql("SELECT Name FROM usertable WHERE UID=CAST(:uid AS UNSIGNED) AND AccountStatus='active'")
+                .param("uid", uid).query(String.class).optional()
+                .orElseThrow(() -> error(NOT_FOUND, "该用户不存在"));
+        if (member.uid().equals(uid)) throw error(BAD_REQUEST, "不能给自己充电");
+        BigDecimal amount = input.amount() == null ? null : input.amount().setScale(2, RoundingMode.HALF_UP);
+        if (amount == null || amount.compareTo(new BigDecimal("2")) < 0 || amount.compareTo(new BigDecimal("999.99")) > 0) {
+            throw error(BAD_REQUEST, "请选择 2 元及以上、999.99 元以内的充电金额");
+        }
+        BigDecimal balance = bcoinBalance(member.uid());
+        if (balance.compareTo(amount) < 0) {
+            if (!Boolean.TRUE.equals(input.simulate())) throw error(CONFLICT, "B币余额不足，请先充值");
+            BigDecimal gap = amount.subtract(balance);
+            jdbc.sql("""
+                    INSERT INTO bcoinpurchasetable (OrderNo, UID, PaymentAmount, BCoinAmount, PaymentChannel, OrderStatus)
+                    VALUES (:no, :uid, :amount, :amount, '模拟支付', 0)
+                    """).param("no", orderNo("BP")).param("uid", member.uid()).param("amount", gap).update();
+        }
+        String orderNo = orderNo("BC");
+        jdbc.sql("""
+                INSERT INTO bcoinconsumptiontable (OrderNo, UID, ProductName, PaymentAmount, BCoinAmount, OrderStatus)
+                VALUES (:no, :uid, :product, :amount, :amount, 0)
+                """).param("no", orderNo).param("uid", member.uid())
+                .param("product", "心意充电 · " + upName).param("amount", amount).update();
+        jdbc.sql("""
+                INSERT INTO chargetable (UID, UPUID, ChargeAmount, ChargeType, ChargeMessage, OrderNo)
+                VALUES (:uid, :up, :amount, 1, NULL, :no)
+                """).param("uid", member.uid()).param("up", uid).param("amount", amount)
+                .param("no", orderNo).update();
+        grantChargeExperience(member.uid(), amount, orderNo);
+        int supporters = jdbc.sql("SELECT COUNT(DISTINCT UID) FROM chargetable WHERE UPUID=CAST(:uid AS UNSIGNED)")
+                .param("uid", uid).query(Integer.class).single();
+        return new ChargeResult(supporters, bcoinBalance(member.uid()));
+    }
+
+    private BigDecimal bcoinBalance(String uid) {
+        return jdbc.sql("""
+                SELECT (SELECT COALESCE(SUM(p.BCoinAmount),0) FROM bcoinpurchasetable p WHERE p.UID=CAST(:uid AS UNSIGNED) AND p.OrderStatus=0)
+                     - (SELECT COALESCE(SUM(c.BCoinAmount),0) FROM bcoinconsumptiontable c WHERE c.UID=CAST(:uid AS UNSIGNED) AND c.OrderStatus=0)
+                """).param("uid", uid).query(BigDecimal.class).single();
+    }
+
+    /**
+     * 充电奖励经验：1 元 = 1 经验（四舍五入），更新 Experience、自动升至对应等级并写入经验记录（RewardType=3）。
+     */
+    private void grantChargeExperience(String uid, BigDecimal amount, String orderNo) {
+        int gain = amount.setScale(0, RoundingMode.HALF_UP).intValue();
+        if (gain <= 0) return;
+        Long exp = jdbc.sql("""
+                SELECT Experience FROM usertable
+                WHERE UID=CAST(:uid AS UNSIGNED) AND AccountStatus='active' FOR UPDATE
+                """).param("uid", uid).query(Long.class).optional().orElse(null);
+        if (exp == null) return;
+        jdbc.sql("UPDATE usertable SET Experience = Experience + :gain WHERE UID=CAST(:uid AS UNSIGNED)")
+                .param("gain", gain).param("uid", uid).update();
+        jdbc.sql("""
+                UPDATE usertable SET LevelID = COALESCE((
+                    SELECT LevelID FROM userleveltable
+                    WHERE RequiredExperience <= :newExp
+                    ORDER BY RequiredExperience DESC, LevelID DESC LIMIT 1), LevelID)
+                WHERE UID = CAST(:uid AS UNSIGNED)
+                """).param("newExp", exp + gain).param("uid", uid).update();
+        jdbc.sql("""
+                INSERT INTO experiencerecordtable (UID, RewardType, RewardKey, RewardDate, VideoID, ExperienceChange)
+                VALUES (CAST(:uid AS UNSIGNED), 3, :key, CURDATE(), NULL, :gain)
+                """).param("uid", uid).param("key", "charge:" + orderNo).param("gain", gain).update();
+    }
+
+    private static String orderNo(String prefix) {
+        return prefix + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
+                + String.format("%06d", ThreadLocalRandom.current().nextInt(1_000_000));
     }
 
     @PutMapping("/videos/{id}/subscription")
@@ -1348,6 +1450,9 @@ class InteractionController {
     private record CollectionSubscription(String id, String owner, String uploader) {}
     record VideoState(boolean liked, boolean favorited, boolean subscribed, int position, double coinsGiven) {}
     record CoinResult(long count, double coinsGiven) {}
+    record ChargeSummary(String name, int supporters, BigDecimal balance, List<String> faces) {}
+    record ChargeResult(int supporters, BigDecimal balance) {}
+    record ChargeInput(BigDecimal amount, Boolean simulate) {}
     record Folder(String id, String name, boolean selected, boolean privateFolder, long count, Integer capacity) {}
     record FolderName(String name) {}
     record CollectionDraft(String title, List<String> videoIds, String description) {}
