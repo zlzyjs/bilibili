@@ -5,6 +5,7 @@ class Element {
   style = { setProperty(key,value) { this[key] = value; } };
   constructor() { this.hidden = false; this.value = 0; this.children = []; this.dataset = {}; this.listeners = {}; this.attributes = {}; this.classes=new Set(); this.classList = { add:v=>this.classes.add(v), remove:v=>this.classes.delete(v), contains:v=>this.classes.has(v), toggle:(v,force)=>{const next=force===undefined?!this.classes.has(v):force;next?this.classes.add(v):this.classes.delete(v);return next;} }; }
   show() { this.open = true; }
+  focus() {}
   close() { this.open = false; this.emit('close'); }
   after() {}
   contains() { return false; }
@@ -56,7 +57,10 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
       if (endpoint.endsWith('/danmaku/reports')) return ['3'];
       if (endpoint.endsWith('/reasons')) return [{id:'10015',name:'色情低俗'}, {id:'10016',name:'引战不友善言论'}];
     },
-    setupVideoInteractions:(_id,_author,_player,_duration,callback)=>{ postDanmaku=callback; },
+    setupVideoInteractions:(_id,_author,_player,_duration,callback,_name,onReported,onResume)=>{
+      postDanmaku=callback;
+      if (playlist.hooks) Object.assign(playlist.hooks,{onReported,onResume});
+    },
     node:(tag,cls,text)=>Object.assign(new Element(),{className:cls,textContent:text}),
     link:(href,label,className)=>Object.assign(new Element(),{href,className,textContent:label}),
     icon:name=>Object.assign(new Element(),{name}),card:()=>new Element(),attachCover:(img,url)=>{img.src=url;},
@@ -79,6 +83,28 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   return {el,p,location,presence,disposed,comments,fullReloads,storage,postDanmaku,resizeDanmaku,resizeDescription,interactionCalls,navigations,keydown:event=>(documentEvents.keydown||[]).forEach(fn=>fn(event)),pageEvent:(name,event={})=>(windowEvents[name]||[]).forEach(fn=>fn(event)),copied:()=>copied,fullscreen:flag=>{context.document.fullscreenElement=flag?el('player-shell'):null;(documentEvents.fullscreenchange||[]).forEach(fn=>fn());}, advance(ms,move=true){now+=ms;if(move&&!p.paused)p.currentTime+=ms/1000;tick();},prompts:()=>prompts};
 }
 (async()=>{
+  const hooks = {};
+  const feedback = await setup(new Map(), undefined, {}, { hooks, account:{uid:'7'}, related:[{id:'10002'}] });
+  feedback.p.currentTime = 34;
+  hooks.onResume(34);
+  assert.equal(feedback.el('resume-position').textContent, '已为您定位至00:34');
+  feedback.el('resume-close').onclick();
+  assert.equal(feedback.p.currentTime, 34);
+  hooks.onResume(34);
+  feedback.el('resume-restart').onclick();
+  assert.equal(feedback.p.currentTime, 0);
+  assert.equal(feedback.p.paused, false);
+  hooks.onReported();
+  assert.equal(feedback.el('report-receipt').hidden, false);
+  assert.equal(feedback.p.paused, true);
+  feedback.el('report-show-video').onclick();
+  assert.equal(feedback.p.paused, false);
+  hooks.onReported();
+  feedback.el('report-next-video').onclick();
+  await new Promise(setImmediate);
+  assert.equal(feedback.location.pathname, '/video/10002');
+  assert.equal(feedback.el('report-receipt').hidden, true);
+  console.log('PASS: resume, restart, report receipt and next video');
   const mine = await setup();
   const menuClick = {preventDefault(){}, stopPropagation(){}};
   const mineOption = mine.el('sidebar-view-mine');

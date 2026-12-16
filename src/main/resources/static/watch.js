@@ -350,12 +350,57 @@ async function loadWatchPage() {
   }
   el('play-toggle').onclick = play; el('big-play').onclick = play; el('mini-play-toggle').onclick = play; player.onclick = play;
   const hideTrialTip = () => { el('trial-tip').hidden = true; };
+  const resumeTip = el('resume-tip'), receipt = el('report-receipt');
+  resumeTip.hidden = receipt.hidden = true;
+  let resumeTimer, resumeAfterReport = false;
+  function hideResume() {
+    clearTimeout(resumeTimer);
+    resumeTip.hidden = true;
+  }
+  function showResume(position) {
+    hideResume();
+    if (!receipt.hidden) return;
+    el('resume-position').textContent = '已为您定位至' + clock(position);
+    resumeTip.hidden = false;
+    resumeTimer = setTimeout(hideResume, 6000);
+  }
+  el('resume-close').onclick = hideResume;
+  el('resume-restart').onclick = () => {
+    hideResume();
+    player.currentTime = 0;
+    player.play().catch(() => {});
+  };
+  function showReportReceipt() {
+    if (!receipt.hidden) return;
+    resumeAfterReport = !player.paused;
+    player.pause();
+    hideResume();
+    hideDanmakuActions();
+    receipt.hidden = false;
+    el('report-show-video').focus({ preventScroll: true });
+  }
+  el('report-show-video').onclick = () => {
+    receipt.hidden = true;
+    if (resumeAfterReport) player.play().catch(() => {});
+  };
+  el('report-next-video').onclick = () => {
+    const adjacent = adjacentVideo(1);
+    const target = adjacent && String(adjacent.id) !== id ? adjacent : nextVideo;
+    if (!target || String(target.id) === id) {
+      el('report-next-video').textContent = '暂无下一条视频';
+      return;
+    }
+    receipt.hidden = true;
+    playQueueVideo(target);
+  };
+  window.addEventListener('accountchange', hideResume);
+  player.addEventListener('ended', hideResume);
   el('close-trial').onclick = hideTrialTip;
   el('trial-start').onclick = () => {
     hideTrialTip();
     if (player.paused || trialExpired()) return play();
   };
-  player.addEventListener('play', () => { if (trialExpired()) return gate(); lastTick = performance.now(); shell.dataset.playing = 'true'; el('play-toggle').dataset.playing = 'true'; el('big-play').hidden = true; shell.classList.remove('paused-danmaku'); });
+  player.addEventListener('play', () => { if (!receipt.hidden) return player.pause(); if (trialExpired()) return gate(); lastTick = performance.now(); shell.dataset.playing = 'true'; el('play-toggle').dataset.playing = 'true'; el('big-play').hidden = true; shell.classList.remove('paused-danmaku'); });
   player.addEventListener('pause', () => { shell.dataset.playing = 'false'; el('play-toggle').dataset.playing = 'false'; el('big-play').hidden = false; shell.classList.add('paused-danmaku'); });
   // Count elapsed playing time, never the timeline position or the seek distance.
   const countTrial = () => {
@@ -512,6 +557,7 @@ async function loadWatchPage() {
     } catch { notice('当前浏览器无法开启全屏'); }
   };
   document.addEventListener('keydown', event => {
+    if (!receipt.hidden) return;
     if (event.key === 'Escape' && !shieldMenu.hidden) {
       event.preventDefault();
       hideDanmakuActions();
@@ -712,7 +758,7 @@ async function loadWatchPage() {
         if ((!historicalRows || historicalRows.includes(row)) && enabled && !player.seeking && time >= row.timestamp && time < end
             && watchSidebar.allowed(row) && watchPreferences.allows(mode, row.color)
             && displayDanmaku(row, mode)) shown.add(row.id);
-      }, video.author);
+      }, video.author, showReportReceipt, showResume);
     }
     return true;
   } catch (error) { if (!current()) return false; el('video-title').textContent = error.message === '404' ? '视频不存在或已下架' : '视频加载失败'; el('player-status').hidden = false; el('player-status').textContent = '请返回首页选择其他视频'; }
@@ -978,6 +1024,9 @@ async function loadWatchPage() {
     const folderIndex = folderPlaylist && nextPlaylist === activePlaylist && queuePanel.dataset.queue === 'folder'
       ? queue.findIndex(video => String(video.id) === String(nextId)) : -1;
     switching = true;
+    hideResume();
+    receipt.hidden = true;
+    el('report-next-video').textContent = '播放下一个';
     player.pause();
     disposeInteractions?.(); disposeInteractions = null;
     stopPresence?.(); stopPresence = null;

@@ -5,7 +5,7 @@
   const compact = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 });
   const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' });
   const growth = {
-    registrations: '新增注册用户', publications: '新发布公开视频', plays: '有效播放次数'
+    registrations: '新增注册用户', publications: '新公开视频', plays: '有效播放次数'
   };
   const processing = {
     video: ['视频审核', { videoApproved: '通过', videoReturned: '退回' }],
@@ -17,8 +17,8 @@
     [2, '评论', '#b39afa', '#9371eb'], [3, '回复', '#ffc674', '#efa746'],
     [5, '用户', '#76dac2', '#32b699']
   ];
-  const colors = ['#ff5b96', '#48c6ee'];
-  const highlights = ['#ef387a', '#08a7d9'];
+  const colors = ['#ff5b96', '#35b9e7', '#9279df'];
+  const highlights = ['#ef387a', '#08a7d9', '#7859cd'];
   const percent = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 1 });
 
   function element(tag, content, className) {
@@ -58,50 +58,46 @@
     return { card, body };
   }
 
-  function metric(label, count, note, control = element('div')) {
+  function metric(label, count) {
+    const control = element('div');
     const cell = element('div', null, 'statistics-metric-cell');
     const value = format.format(count);
     control.classList.add('statistics-metric');
-    control.append(element('span', label, 'statistics-metric-label'), element('span', value, 'statistics-metric-value'),
-      element('span', note, 'statistics-metric-note'));
+    control.append(element('span', label, 'statistics-metric-label'), element('span', value, 'statistics-metric-value'));
     cell.append(control);
-    if (control.tagName !== 'BUTTON') return cell;
-    const tip = element('div', null, 'statistics-tooltip statistics-metric-tip');
-    tip.id = `statistics-tip-${label}`;
-    tip.setAttribute('role', 'tooltip');
-    tip.append(element('span', `${label} ${value}`, 'statistics-tip-title'), element('span', note));
-    control.setAttribute('aria-describedby', tip.id);
-    const resetTip = () => { delete cell.dataset.tipDismissed; };
-    cell.addEventListener('pointerenter', resetTip);
-    control.addEventListener('focus', resetTip);
-    cell.addEventListener('click', () => { cell.dataset.tipDismissed = 'true'; });
-    cell.addEventListener('keydown', event => {
-      if (event.key === 'Escape') cell.dataset.tipDismissed = 'true';
-    });
-    cell.append(tip);
     return cell;
+  }
+
+  function axisInterval(peak) {
+    const scale = peak > 0 && peak < 1 ? peak / 4 : Math.max(1, peak / 4);
+    const magnitude = 10 ** Math.floor(Math.log10(scale));
+    return [1, 2, 5, 10].map(value => value * magnitude).find(value => value >= peak / 4);
   }
 
   function trend(root, periods, series, group, bars = false, ratio = false) {
     const legend = element('div', null, 'statistics-legend');
     const entries = Object.entries(series);
-    entries.forEach(([, label], index) => {
+    const dual = Object.hasOwn(series, 'plays');
+    const units = { plays: '次', publications: '个', registrations: '人' };
+    const rightAxis = key => dual && (key === 'registrations' || key === 'publications');
+    entries.forEach(([key, label], index) => {
       const item = element('span', label);
+      if (dual) item.append(element('small', rightAxis(key) ? '右轴' : '左轴'));
       item.style.setProperty('--series', colors[index]);
       legend.append(item);
     });
-    const peak = Math.max(...periods.flatMap(period => entries.map(([key]) => period.metrics[key])));
+    const peakFor = keys => Math.max(0, ...periods.flatMap(period => keys.map(key => period.metrics[key])));
+    const peak = peakFor(dual ? ['plays'] : Object.keys(series));
     const width = Math.max(240, Math.round(root.clientWidth));
-    const height = bars ? 180 : 250;
-    const left = peak >= 1000 || ratio ? 50 : 32, right = width - 21, top = 14, bottom = height - 32;
+    const height = dual ? root.clientHeight : bars ? 180 : 250;
+    const left = dual ? 56 : peak >= 1000 || ratio ? 50 : 32;
+    const right = width - (dual ? 56 : 21), top = dual ? 32 : 14, bottom = height - 32;
     const step = (right - left) / periods.length;
-    const scale = peak > 0 && peak < 1 ? peak / 4 : Math.max(1, peak / 4);
-    const magnitude = 10 ** Math.floor(Math.log10(scale));
-    const interval = ratio ? 0.25 : [1, 2, 5, 10].map(value => value * magnitude).find(value => value >= peak / 4);
-    const ticks = ratio ? 4 : Math.max(1, Math.ceil(peak / interval));
-    const maximum = interval * ticks;
+    const interval = ratio ? 0.25 : axisInterval(peak);
+    const rightInterval = dual ? axisInterval(peakFor(['publications', 'registrations'])) : interval;
+    const ticks = ratio || dual ? 4 : Math.max(1, Math.ceil(peak / interval));
     const x = index => left + (index + 0.5) * step;
-    const y = value => bottom - value / maximum * (bottom - top);
+    const y = (value, key) => bottom - value / ((rightAxis(key) ? rightInterval : interval) * ticks) * (bottom - top);
     const dateLabel = period => period.label || (group === 'month' ? period.date.slice(0, 7) : period.date.slice(5));
     const viewport = element('div', null, 'statistics-plot');
     const plot = svgElement('svg', { viewBox: `0 0 ${width} ${height}`, width, height, tabindex: 0, role: 'group',
@@ -109,10 +105,24 @@
     const guide = svgElement('rect', { y: top, width: step, height: bottom - top, class: 'statistics-chart-shade', visibility: 'hidden' });
     plot.append(guide);
 
+    if (dual) {
+      plot.append(svgElement('text', { x: left - 10, y: 12, 'text-anchor': 'end' }, '次'),
+        svgElement('text', { x: right + 10, y: 12 }, '个 / 人'));
+      for (const x of [left, right]) {
+        plot.append(svgElement('line', { x1: x, x2: x, y1: top, y2: bottom, class: 'statistics-axis' }));
+      }
+    }
     for (let i = 0; i <= ticks; i++) {
+      const row = bottom - i / ticks * (bottom - top);
+      if (dual) {
+        const count = rightInterval * i;
+        plot.append(svgElement('path', { d: `M${left},${row}h-5 M${right},${row}h5`, class: 'statistics-axis' }),
+          svgElement('text', { x: right + 10, y: row + 4 },
+          count >= 10000 ? compact.format(count) : format.format(count)));
+      }
       const value = interval * i;
-      plot.append(svgElement('line', { x1: left, x2: right, y1: y(value), y2: y(value), class: i ? 'statistics-grid-line' : 'statistics-grid-line statistics-baseline' }),
-        svgElement('text', { x: left - 8, y: y(value) + 4, 'text-anchor': 'end' },
+      plot.append(svgElement('line', { x1: left, x2: right, y1: row, y2: row, class: i ? 'statistics-grid-line' : 'statistics-grid-line statistics-baseline' }),
+        svgElement('text', { x: left - 10, y: row + 4, 'text-anchor': 'end' },
           ratio ? percent.format(value) : value >= 10000 ? compact.format(value) : format.format(value)));
     }
     const labelCount = ratio ? periods.length : Math.min(periods.length, Math.max(2, Math.floor((right - left) / 75)));
@@ -122,7 +132,7 @@
     }
     const barNodes = [];
     entries.forEach(([key], index) => {
-      const points = periods.map((period, i) => [x(i), y(period.metrics[key])]);
+      const points = periods.map((period, i) => [x(i), y(period.metrics[key], key)]);
       if (bars) {
         const barWidth = Math.min(ratio ? 32 : 20, step / 2.6);
         barNodes[index] = points.map(([cx, cy]) => {
@@ -134,10 +144,19 @@
           return bar;
         });
       } else if (points.length === 1) {
-        plot.append(svgElement('circle', { cx: points[0][0], cy: points[0][1], r: 4, fill: colors[index] }));
+        plot.append(svgElement('circle', { cx: points[0][0], cy: points[0][1], r: dual ? 7 - index * 2 : 4, fill: colors[index] }));
       } else {
-        plot.append(svgElement('polyline', { points: points.map(point => point.join(',')).join(' '),
-          fill: 'none', stroke: colors[index], 'stroke-width': 2.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+        const coordinates = points.map(point => point.join(',')).join(' ');
+        if (key === 'plays') {
+          const gradient = svgElement('linearGradient', { id: 'statistics-play-fill', x1: 0, x2: 0, y1: 0, y2: 1 });
+          gradient.append(svgElement('stop', { offset: 0, 'stop-color': colors[index], 'stop-opacity': .14 }),
+            svgElement('stop', { offset: 1, 'stop-color': colors[index], 'stop-opacity': .01 }));
+          plot.append(gradient, svgElement('polygon', {
+            points: `${points[0][0]},${bottom} ${coordinates} ${points.at(-1)[0]},${bottom}`, fill: 'url(#statistics-play-fill)'
+          }));
+        }
+        plot.append(svgElement('polyline', { points: coordinates, fill: 'none', stroke: colors[index],
+          'stroke-width': index ? 2 : 2.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
       }
     });
 
@@ -161,7 +180,7 @@
     }
     function highlight(index, keyboard = false) {
       const period = periods[index];
-      const suffix = { day: '', week: ' 当周', month: ' 当月' }[group];
+      const suffix = { day: '', week: ' 当周', month: ' 当月', hour: '' }[group];
       const label = period.label || (group === 'month' ? period.date.slice(0, 7) : period.date);
       if (active !== index) {
         clear();
@@ -173,14 +192,14 @@
         guide.setAttribute('visibility', bars ? 'visible' : 'hidden');
         dots.forEach((dot, i) => {
           dot.setAttribute('cx', x(index));
-          dot.setAttribute('cy', y(period.metrics[entries[i][0]]));
+          dot.setAttribute('cy', y(period.metrics[entries[i][0]], entries[i][0]));
           dot.setAttribute('visibility', 'visible');
         });
         barNodes.forEach((nodes, i) => nodes[index].setAttribute('fill', highlights[i]));
         tip.replaceChildren(element('span', label + suffix, 'statistics-tip-title'));
         entries.forEach(([key, title], i) => {
           const value = ratio ? `${percent.format(period.metrics[key])} · ${format.format(period.count)} 人`
-            : format.format(period.metrics[key]);
+            : format.format(period.metrics[key]) + (dual ? ' ' + units[key] : '');
           const row = element('span', `${title}  ${value}`, 'statistics-tip-series');
           row.style.setProperty('--series', colors[i]);
           tip.append(row);
@@ -209,7 +228,12 @@
       highlight(Math.max(0, Math.min(periods.length - 1, next)), true);
     });
     viewport.append(plot, tip);
-    root.replaceChildren(legend, viewport, readout);
+    if (dual) {
+      const heading = root.parentElement.querySelector('header');
+      heading.querySelector('.statistics-legend')?.remove();
+      heading.append(legend);
+      root.replaceChildren(viewport, readout);
+    } else root.replaceChildren(legend, viewport, readout);
   }
 
   function reportDistribution(root, reports) {
@@ -379,21 +403,24 @@
     root.replaceChildren(funnel);
   }
 
-  function tagList(tags, offset, maximum) {
-    const list = element('ol', null, 'statistics-tag-list');
-    list.start = offset + 1;
+  function tagRanking(tags) {
+    const table = element('table', null, 'statistics-tag-ranking');
+    table.setAttribute('aria-label', '视频标签排行');
+    const header = table.createTHead().insertRow();
+    for (const label of ['排名', '标签名称', '公开视频数']) {
+      const cell = element('th', label);
+      cell.scope = 'col';
+      header.append(cell);
+    }
+    const body = table.createTBody();
     tags.forEach((tag, index) => {
-      const row = element('li');
-      const label = element('div', null, 'statistics-tag-label');
-      label.append(element('span', tag.name), element('span', format.format(tag.publications), 'statistics-tag-count'));
-      const bar = element('span', null, 'statistics-tag-bar');
-      bar.setAttribute('aria-hidden', 'true');
-      bar.style.width = `${tag.publications / maximum * 100}%`;
-      if (offset + index === 0) bar.classList.add('statistics-tag-leading');
-      row.append(label, bar);
-      list.append(row);
+      const row = body.insertRow();
+      row.insertCell().textContent = index + 1;
+      const name = row.insertCell();
+      name.textContent = name.title = tag.name;
+      row.insertCell().textContent = format.format(tag.publications);
     });
-    return list;
+    return table;
   }
 
   function videoTags(root, tags) {
@@ -410,15 +437,11 @@
       word.title = tag.name;
       cloud.append(word);
     });
-    const maximum = tags[0].publications;
-    const first = tagList(tags.slice(0, 5), 0, maximum);
-    const list = tags.length <= 5 ? first : pages([first, tagList(tags.slice(5), 5, maximum)],
-      '视频标签排行', ['查看前 5 个标签', `查看第 6 至 ${tags.length} 个标签`]);
-    profile.append(cloud, list);
+    profile.append(cloud, tagRanking(tags));
     root.replaceChildren(profile);
   }
 
-  window.AdminStatistics = function (root, api) {
+  window.AdminStatistics = function (root, api, pendingSection) {
     const form = element('form', null, 'statistics-filters');
     const now = new Date();
     const today = date.format(now);
@@ -437,6 +460,7 @@
     const start = dateControl('开始日期', date.format(new Date(now.getTime() - 29 * 86400000)));
     const end = dateControl('结束日期', today);
     const group = select({ day: '按日', week: '按周', month: '按月' }, '统计粒度');
+    group.value = 'day';
     const groupLabel = element('label', '统计粒度');
     groupLabel.append(group);
     const refresh = element('button', '查询', 'primary');
@@ -449,12 +473,37 @@
     results.hidden = true;
     const cards = element('div', null, 'statistics-metrics');
     const grid = element('div', null, 'statistics-panels');
-    const growthSelect = select(growth, '增长指标');
-    growthSelect.value = 'plays';
-    const processingSelect = select(Object.fromEntries(Object.entries(processing).map(([key, [label]]) => [key, label])), '处理业务');
-    const growthPanel = panel('平台增长趋势', '', growthSelect);
-    growthPanel.card.classList.add('statistics-panel-wide');
-    const processingPanel = panel('审核与举报处理趋势', '按审核完成、举报提交或处理日期汇总', processingSelect);
+    const processingTabs = element('div', null, 'statistics-processing-tabs');
+    processingTabs.setAttribute('role', 'tablist');
+    processingTabs.setAttribute('aria-label', '审核与举报处理趋势');
+    const growthPanel = panel('平台增长趋势', '按所选日期范围汇总，首尾时段仅计算范围内的数据');
+    growthPanel.card.classList.add('statistics-panel-wide', 'statistics-growth');
+    const processingPanel = panel('审核与举报处理趋势', '按审核完成、举报提交或处理日期汇总', processingTabs);
+    processingPanel.body.id = 'statistics-processing-chart';
+    processingPanel.body.setAttribute('role', 'tabpanel');
+    let processingKey = 'video';
+    const tabs = Object.entries(processing).map(([key, [label]], index) => {
+      const tab = element('button', label);
+      tab.type = 'button';
+      tab.id = 'statistics-tab-' + key;
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-controls', processingPanel.body.id);
+      tab.onclick = () => {
+        if (processingKey === key) return;
+        processingKey = key;
+        renderProcessing();
+      };
+      tab.onkeydown = event => {
+        const target = { ArrowLeft: (index + tabs.length - 1) % tabs.length,
+          ArrowRight: (index + 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
+        if (!Number.isInteger(target)) return;
+        event.preventDefault();
+        tabs[target].focus();
+        tabs[target].click();
+      };
+      processingTabs.append(tab);
+      return tab;
+    });
     const reportPanel = panel('待处理举报分布', '当前积压 · 按举报对象分类');
     const rankingPanel = panel('热门视频 Top 10', '按所选时段的有效播放排序，仅展示当前公开视频');
     rankingPanel.card.classList.add('statistics-panel-wide');
@@ -462,7 +511,7 @@
     const agePanel = panel('观看用户年龄分布', '按统计结束日计算年龄');
     const hoursPanel = panel('每小时日均观看人数', '按北京时间逐日逐小时去重，再按所选日期取平均，无观看记录按 0 计');
     const activityPanel = panel('平台用户活跃情况', '活跃用户按所选时段内有有效播放的注册账号去重');
-    const tagsPanel = panel('视频标签分布', '按所选时段内发布且当前公开的视频数排行');
+    const tagsPanel = panel('视频标签分布', '按时段内上传且当前公开的视频数排行');
     tagsPanel.card.classList.add('statistics-panel-wide');
     const audienceHeading = element('header', null, 'statistics-section-heading statistics-panel-wide');
     audienceHeading.append(element('h2', '平台用户画像'));
@@ -479,14 +528,24 @@
 
     let data, activeGroup;
     function renderGrowth() {
-      const key = growthSelect.value;
-      trend(growthPanel.body, data.periods, { [key]: growth[key] }, activeGroup);
-      cards.querySelectorAll('[data-metric]').forEach(button => {
-        button.setAttribute('aria-pressed', String(button.dataset.metric === key));
-      });
+      const top = growthPanel.card.getBoundingClientRect().top + window.scrollY;
+      growthPanel.card.style.setProperty('--growth-top', Math.round(top) + 'px');
+      const hourly = data.growthHours?.length > 0;
+      const periods = hourly ? data.growthHours.map(({hour, metrics}) => ({
+        label: String(hour).padStart(2, '0') + ':00', metrics
+      })) : data.periods;
+      growthPanel.card.querySelector('h2').textContent = hourly ? '平台增长趋势（按小时）' : '平台增长趋势';
+      trend(growthPanel.body, periods, { plays: growth.plays, publications: growth.publications,
+        registrations: growth.registrations }, hourly ? 'hour' : activeGroup);
     }
     function renderProcessing() {
-      trend(processingPanel.body, data.periods, processing[processingSelect.value][1], activeGroup, true);
+      const activeId = 'statistics-tab-' + processingKey;
+      for (const tab of tabs) {
+        tab.setAttribute('aria-selected', String(tab.id === activeId));
+        tab.tabIndex = tab.id === activeId ? 0 : -1;
+      }
+      processingPanel.body.setAttribute('aria-labelledby', activeId);
+      trend(processingPanel.body, data.periods, processing[processingKey][1], activeGroup, true);
     }
     function renderHours() {
       const counts = new Map(data.audience.hours.map(({ hour, averageViewers }) => [hour, averageViewers]));
@@ -516,13 +575,15 @@
       const periods = buckets.map(([label, count = 0]) => ({ label, count, metrics: { share: count / viewers } }));
       trend(agePanel.body, periods, { share: '年龄占比' }, 'day', true, true);
     }
-    growthSelect.onchange = renderGrowth;
-    processingSelect.onchange = renderProcessing;
     let lastWidth = 0;
-    const resize = new ResizeObserver(([entry]) => {
+    const resize = new ResizeObserver(entries => {
       if (!grid.isConnected) { resize.disconnect(); return; }
-      const width = Math.round(entry.contentRect.width);
-      if (!data || results.hidden || !width || width === lastWidth) return;
+      const width = grid.clientWidth;
+      if (!data || results.hidden || !width) return;
+      if (width === lastWidth) {
+        if (entries.some(entry => entry.target !== grid)) renderGrowth();
+        return;
+      }
       lastWidth = width;
       renderGrowth();
       renderProcessing();
@@ -530,6 +591,8 @@
       renderHours();
     });
     resize.observe(grid);
+    resize.observe(overview);
+    resize.observe(growthPanel.body);
 
     async function load() {
       const from = start.value, to = end.value, granularity = group.value;
@@ -548,20 +611,24 @@
         if (!grid.isConnected) return;
         activeGroup = granularity;
         const pendingReports = data.reports.reduce((sum, report) => sum + report.count, 0);
-        function growthMetric(key, note) {
-          const button = element('button');
-          button.type = 'button';
-          button.dataset.metric = key;
-          button.onclick = () => { growthSelect.value = key; renderGrowth(); };
-          return metric(growth[key], data.totals[key], note, button);
+        function pendingMetric(key, label, count) {
+          const cell = metric(label, count);
+          const section = pendingSection(key, data.reports);
+          if (section) {
+            const link = element('a', '前往', 'statistics-go');
+            link.href = '/admin/' + section + '?state=0';
+            link.setAttribute('aria-label', '前往' + label);
+            cell.querySelector('.statistics-metric-label').append(link);
+          }
+          return cell;
         }
         cards.replaceChildren(
-          metric('待审视频', data.pending.videos, '当前待审核'),
-          metric('待审资料', data.pending.profiles, '当前待审核'),
-          metric('待处理举报', pendingReports, '当前待处理'),
-          growthMetric('registrations', '所选时段内注册'),
-          growthMetric('publications', '所选时段内发布且当前公开'),
-          growthMetric('plays', '按有效播放计入时间'));
+          pendingMetric('videos', '待审视频', data.pending.videos),
+          pendingMetric('profiles', '待审资料', data.pending.profiles),
+          pendingMetric('reports', '待处理举报', pendingReports),
+          metric(growth.registrations, data.totals.registrations),
+          metric(growth.publications, data.totals.publications),
+          metric(growth.plays, data.totals.plays));
         results.hidden = false;
         lastWidth = grid.clientWidth;
         renderGrowth();
@@ -570,7 +637,7 @@
         ranking(rankingPanel.body, data.popular);
         renderAudience();
         videoTags(tagsPanel.body, data.tags);
-        status.textContent = `${from} 至 ${to}（北京时间）`;
+        status.textContent = (from === to ? (from === today ? '今日 · ' : '') + from : from + ' 至 ' + to) + '（北京时间）';
       } catch (error) {
         results.hidden = true;
         cards.replaceChildren();

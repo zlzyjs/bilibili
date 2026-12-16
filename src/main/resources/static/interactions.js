@@ -98,6 +98,20 @@ function reportInteraction(kind, id, done) {
   }, document.fullscreenElement || document.body);
 }
 
+function reportFailure(status, error, target) {
+  if (error.status !== 429) {
+    status.textContent = error.message;
+    return;
+  }
+  const dialog = status.closest('dialog');
+  dialog.querySelector('.report-repeat-toast')?.remove();
+  const toast = node('div', 'report-repeat-toast');
+  toast.setAttribute('role', 'alert');
+  toast.append(node('span', '', '短时间内请勿重复投诉相同' + target));
+  dialog.append(toast);
+  setTimeout(() => toast.remove(), 2200);
+}
+
 function accountReportInteraction(id) {
   if (document.querySelector('.account-report-dialog[open]')) return;
   interactionPanel('账号举报', async (body, status, close) => {
@@ -163,7 +177,7 @@ function accountReportInteraction(id) {
         close();
         accountNotice('举报已受理', 'space');
       } catch (error) {
-        status.textContent = error.message;
+        reportFailure(status, error, '用户');
       } finally {
         send.disabled = false;
       }
@@ -287,7 +301,7 @@ async function danmakuReportInteraction(container, danmaku, onComplete, sidebar 
   }
 }
 
-function videoReportInteraction(id, authorId, authorName) {
+function videoReportInteraction(id, authorId, authorName, onSuccess) {
   interactionPanel('举报', async (body, status, close) => {
     const dialog = body.closest('dialog');
     dialog.classList.add('video-report-dialog');
@@ -401,9 +415,9 @@ function videoReportInteraction(id, authorId, authorName) {
           blockAuthor: !blockLabel.hidden && block.checked
         });
         close();
-        accountNotice('举报已提交');
+        onSuccess();
       } catch (error) {
-        status.textContent = error.message;
+        reportFailure(status, error, '稿件');
       } finally {
         submitting = false;
         updateSend();
@@ -798,7 +812,7 @@ function videoFavoriteInteraction(resource, uid, applyFavorite) {
   });
 }
 
-function setupVideoInteractions(id, author, player, duration, onDanmaku, authorName) {
+function setupVideoInteractions(id, author, player, duration, onDanmaku, authorName, onReported, onResume) {
   const lifecycle = new AbortController();
   const signal = lifecycle.signal;
   const listen = (target, name, fn, options = {}) => target.addEventListener(name, fn, { ...options, signal });
@@ -854,7 +868,9 @@ function setupVideoInteractions(id, author, player, duration, onDanmaku, authorN
       api(resource + '/engagement').then(stats => { el('share-count').textContent = shortCount(stats.share); }).catch(() => {});
     }
   });
-  memberAction(el('video-report'), () => videoReportInteraction(id, author, authorName));
+  memberAction(el('video-report'), () => videoReportInteraction(id, author, authorName, () => {
+    if (!signal.aborted) onReported();
+  }));
   const renderSubscription = (on) => {
     if (signal.aborted) return;
     pressInteraction(subscribe, on);
@@ -919,6 +935,10 @@ function setupVideoInteractions(id, author, player, duration, onDanmaku, authorN
   };
 
   let viewer, progressToken, lastSaved, saving = false, progressReady = false, played = false;
+  let soughtBeforeResume = false;
+  listen(player, 'seeking', () => {
+    if (!progressReady) soughtBeforeResume = true;
+  });
   const currentPosition = () => Math.max(0, Math.min(duration, Math.floor(player.currentTime)));
   async function saveProgress(final = false) {
     if (!viewer || !progressReady || saving || !played || (final && !progressToken)) return;
@@ -938,6 +958,7 @@ function setupVideoInteractions(id, author, player, duration, onDanmaku, authorN
     if (lastSaved === undefined || Math.abs(currentPosition() - lastSaved) >= 10) saveProgress();
   });
   listen(player, 'pause', () => saveProgress());
+  listen(player, 'seeked', () => { if (player.paused) saveProgress(); });
   listen(window, 'pagehide', () => saveProgress(true));
 
   async function refresh() {
@@ -961,15 +982,20 @@ function setupVideoInteractions(id, author, player, duration, onDanmaku, authorN
     if (revision === favoriteRevision) pressInteraction(favorite, state.favorited);
     renderSubscription(state.subscribed);
     if (!uid || progressReady) return;
-    progressToken = csrf.token;
-    progressReady = true;
-    if (state.position > 0 && state.position < duration && player.currentTime < 1) {
-      const resume = () => { if (!signal.aborted && viewer === uid && player.currentTime < 1) player.currentTime = state.position; };
-      if (player.readyState >= 1) resume();
-      else listen(player, 'loadedmetadata', resume, { once: true });
-      lastSaved = state.position;
-    }
-    saveProgress();
+    const restore = () => {
+      if (signal.aborted || viewer !== uid || progressReady) return;
+      progressToken = csrf.token;
+      const position = state.position;
+      if (!soughtBeforeResume && position > 0 && position < duration && position < player.duration) {
+        player.currentTime = position;
+        lastSaved = position;
+        onResume(position);
+      }
+      progressReady = true;
+      saveProgress();
+    };
+    if (player.readyState >= 1) restore();
+    else listen(player, 'loadedmetadata', restore, { once: true });
   }
   const refreshQuietly = () => refresh().catch(() => {});
   listen(window, 'accountchange', refreshQuietly);

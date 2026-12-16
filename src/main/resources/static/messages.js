@@ -121,7 +121,7 @@
           await interaction('/reports/account/' + encodeURIComponent(peer), 'POST', { reason: chosen, description: description.value.trim() });
           close();
           accountNotice('举报已提交');
-        } catch (error) { status.textContent = error.message; ok.disabled = cancel.disabled = false; }
+        } catch (error) { reportFailure(status, error, '用户'); ok.disabled = cancel.disabled = false; }
       }, 'mc-dialog-ok');
       actions.append(cancel, ok);
     });

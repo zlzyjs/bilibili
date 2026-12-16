@@ -82,7 +82,25 @@
     if(['admins','users'].includes(section))return [['','全部账号'],['active','已启用'],['banned','已禁用']];
     if(section==='report-types')return [['','全部类型'],['1','已启用'],['0','已禁用']];return [];
   }
-  function syncTabs(){for(const tab of $('admin-tabs').children)tab.setAttribute('aria-pressed',String(tab.dataset.value===$('admin-state').value));}
+  const reportQueues = new Map([[0,'report-videos'],[1,'report-danmaku'],[2,'report-comments'],[3,'report-replies'],[5,'report-users']]);
+  function pendingReportQueues(){
+    return [...reportQueues.values()].filter(key=>account.permissions.includes(key));
+  }
+  function syncTabs(){
+    for(const tab of $('admin-tabs').children)tab.setAttribute('aria-pressed',String(tab.dataset.value===$('admin-state').value));
+    const queues=pendingReportQueues();
+    if($('admin-state').value==='0' && queues.includes(section) && queues.length>1){
+      const links=node('nav',null,'admin-report-queues');
+      links.setAttribute('aria-label','切换待处理举报分类');
+      for(const key of queues){
+        const link=node('a',sections.find(item=>item[0]===key)[1]);
+        link.href='/admin/'+key+'?state=0';
+        if(key===section)link.setAttribute('aria-current','page');
+        links.append(link);
+      }
+      $('admin-list-note').replaceChildren(links);
+    }
+  }
   function setupFilters(){
     const select=$('admin-state'),tabs=$('admin-tabs'),options=variants();select.hidden=true;tabs.hidden=!options.length;
     if(select.dataset.section!==section){select.dataset.section=section;select.replaceChildren();tabs.replaceChildren();
@@ -125,7 +143,12 @@
     dashboard.hidden = !statistics;
     if (statistics) {
       $('admin-description').textContent = '查看当前待办与平台运营趋势。';
-      window.AdminStatistics(dashboard, api);
+      window.AdminStatistics(dashboard, api, (key, reports) => {
+        if(key!=='reports')return account.permissions.includes(key) ? key : null;
+        const queues=pendingReportQueues();
+        return reports.filter(item=>item.count>0).map(item=>reportQueues.get(item.type))
+          .find(queue=>queues.includes(queue)) || queues[0];
+      });
       return;
     }
     dashboard.replaceChildren();

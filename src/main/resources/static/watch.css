@@ -20,6 +20,34 @@
 .watch-layout h1 { font-size: 20px; font-weight: 500; line-height: 1.5; letter-spacing: 0; }
 .video-meta { font-size: 13px; line-height: 20px; font-weight: 400; margin: 12px 0 20px; }
 .player-shell { container-type: inline-size; }
+.player-shell .resume-tip:not([hidden]) {
+  position: absolute; z-index: 12; left: 1.3cqw; bottom: max(56px, 7.5cqw);
+  display: flex; align-items: center; justify-content: space-between; gap: 1.2cqw; padding: 0 1.9cqw;
+  min-width: 30.6cqw; box-sizing: border-box;
+  min-height: clamp(36px, 5.15cqw, 80px); border-radius: 5px;
+  color: #fff; background: rgb(24 25 28 / 86%); white-space: nowrap;
+  font-size: clamp(12px, 1.65cqw, 26px); font-weight: 500;
+}
+.player-shell .resume-tip button { padding: 0; font: inherit; color: inherit; background: transparent; }
+.player-shell .resume-tip .watch-icon { width: 1.35em; height: 1.35em; }
+.player-shell #resume-restart { color: #ff6699; margin-left: .25em; }
+.player-shell .report-receipt:not([hidden]) {
+  position: absolute; inset: 0; z-index: 100; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; text-align: center;
+  background: linear-gradient(0deg, #484848b8, transparent 24%), rgb(0 0 0 / 68%);
+  backdrop-filter: blur(3cqw); color: #c9ccd0;
+  font-size: clamp(12px, 1.95cqw, 28px); line-height: 1.8; font-weight: 500;
+}
+.report-receipt > svg { width: max(22px, 3.45cqw); height: max(22px, 3.45cqw); margin-bottom: 1.5cqw; }
+.report-receipt-actions { display: flex; gap: 3.9cqw; margin-top: 3.2cqw; }
+.player-shell .report-receipt-actions button {
+  width: clamp(104px, 19.6cqw, 290px); height: clamp(30px, 3.95cqw, 58px);
+  border: 1px solid #ff6699; border-radius: 6px; background: transparent;
+  color: #ff6699; font-size: clamp(12px, 1.7cqw, 24px); font-weight: 500;
+}
+.player-shell #report-next-video { color: #fff; background: #ff6699; }
+.player-shell .report-receipt-actions button:hover { filter: brightness(1.15); }
+.player-shell:has(.report-receipt:not([hidden])) { cursor: auto; }
 .player-shell .watch-icon { width: clamp(20px, 2.25cqw, 36px); height: clamp(20px, 2.25cqw, 36px); }
 .player-shell button { display: inline-flex; align-items: center; justify-content: center; }
 .player-follow {

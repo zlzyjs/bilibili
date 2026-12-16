@@ -2,6 +2,7 @@ package cn.edu.bilibili.home;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.LocalDate;
+import java.time.ZonedDateTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
@@ -61,9 +62,22 @@ class AdminStatisticsController {
         Map<String, Long> totals = new LinkedHashMap<>();
         METRICS.forEach(metric -> totals.put(metric, 0L));
 
-        String activity = daily("'registrations'", "RegistrationTime", "usertable", "1 = 1")
-                + " UNION ALL " + daily("'publications'", "v.UploadTime", "videotable v", PUBLIC_VIDEO)
-                + " UNION ALL " + daily("'plays'", "CountTime", "videoplaysessiontable", "1 = 1")
+        boolean singleDay = start.equals(end);
+        List<GrowthHour> growthHours = new java.util.ArrayList<>();
+        if (singleDay) {
+            var now = ZonedDateTime.now(ZoneId.of("Asia/Shanghai"));
+            int lastHour = start.equals(now.toLocalDate()) ? now.getHour() : 23;
+            for (int hour = 0; hour <= lastHour; hour++) {
+                var counts = new LinkedHashMap<String, Long>();
+                counts.put("registrations", 0L);
+                counts.put("publications", 0L);
+                counts.put("plays", 0L);
+                growthHours.add(new GrowthHour(hour, counts));
+            }
+        }
+        String activity = aggregate("'registrations'", "RegistrationTime", "usertable", "1 = 1", singleDay)
+                + " UNION ALL " + aggregate("'publications'", "v.UploadTime", "videotable v", PUBLIC_VIDEO, singleDay)
+                + " UNION ALL " + aggregate("'plays'", "CountTime", "videoplaysessiontable", "1 = 1", singleDay)
                 + " UNION ALL " + daily("CASE WHEN TargetType=1 THEN IF(AuditStatus=1,'videoApproved','videoReturned') "
                         + "ELSE IF(AuditStatus=1,'profileApproved','profileReturned') END", "AuditTime", "audittable",
                         "TargetType IN (0,1) AND AuditStatus IN (1,2)")
@@ -75,6 +89,10 @@ class AdminStatisticsController {
             LocalDate key = periodStart(day, group);
             String metric = rs.getString("metric");
             long count = rs.getLong("amount");
+            int hour = rs.getInt("activityHour");
+            if (hour >= 0 && hour < growthHours.size()) {
+                growthHours.get(hour).metrics().put(metric, count);
+            }
             periods.get(key).metrics().merge(metric, count, Long::sum);
             totals.merge(metric, count, Long::sum);
         });
@@ -104,7 +122,7 @@ class AdminStatisticsController {
                         rs.getString("Name"), rs.getString("CategoryName"), rs.getLong("amount")));
         long days = ChronoUnit.DAYS.between(start, end) + 1;
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(new Dashboard(pending, reports, totals, List.copyOf(periods.values()), popular, audience(params, days), videoTags(params)));
+                .body(new Dashboard(pending, reports, totals, List.copyOf(periods.values()), growthHours, popular, audience(params, days), videoTags(params)));
     }
 
     private Audience audience(Map<String, Object> params, long days) {
@@ -165,9 +183,15 @@ class AdminStatisticsController {
     }
 
     private static String daily(String metric, String time, String source, String conditions) {
-        return "SELECT " + metric + " AS metric, DATE(" + time + ") AS activityDate, COUNT(*) AS amount FROM "
+        return aggregate(metric, time, source, conditions, false);
+    }
+
+    private static String aggregate(String metric, String time, String source, String conditions, boolean hourly) {
+        String hour = hourly ? "HOUR(" + time + ")" : "-1";
+        return "SELECT " + metric + " AS metric, DATE(" + time + ") AS activityDate, "
+                + hour + " AS activityHour, COUNT(*) AS amount FROM "
                 + source + " WHERE " + time + " >= :start AND " + time + " < :end AND " + conditions
-                + " GROUP BY activityDate, metric";
+                + " GROUP BY activityDate, activityHour, metric";
     }
 
     private static LocalDate periodStart(LocalDate day, String group) {
@@ -179,7 +203,8 @@ class AdminStatisticsController {
     }
 
     record Dashboard(PendingAudits pending, List<PendingReport> reports, Map<String, Long> totals,
-                     List<Period> periods, List<PopularVideo> popular, Audience audience, List<VideoTag> tags) {}
+                     List<Period> periods, List<GrowthHour> growthHours, List<PopularVideo> popular, Audience audience, List<VideoTag> tags) {}
+    record GrowthHour(int hour, Map<String, Long> metrics) {}
     record PendingAudits(long videos, long profiles) {}
     record PendingReport(int type, long count) {}
     record Period(LocalDate date, Map<String, Long> metrics) {}
