@@ -42,7 +42,7 @@
       <section class="wallet-panel" data-panel="account">
         <div class="wallet-account-card">
           <div class="wallet-account-head">
-            <span class="wallet-b-badge">B</span>
+            <img class="wallet-b-badge" src="/assets/wallet-badge-gray.png?v=1" alt="">
             <h2>B币账户</h2>
           </div>
           <div class="wallet-account-body">
@@ -50,7 +50,7 @@
               <div class="wallet-balance-label">账户余额</div>
               <div class="wallet-balance-row">
                 <div class="wallet-balance-line"><strong id="wallet-balance-num" class="wallet-balance-num">0</strong><span class="wallet-balance-unit">B币</span></div>
-                <div class="wallet-coupon-line"><img class="wallet-coin-img wallet-coin-img-sm" src="/assets/wallet-coin-sm.png?v=1" alt=""><span>含 <b>0</b> B币券</span><i class="wallet-info-i" title="B币券为活动赠送，当前账户暂无B币券">i</i></div>
+                <div class="wallet-coupon-line"><img class="wallet-coin-img wallet-coin-img-sm" src="/assets/wallet-coin-sm.png?v=1" alt=""><span>含 <b>0</b> B币券</span><i class="wallet-info-i" aria-label="B币券使用说明">i<span class="wallet-info-tip" role="tooltip"><b>B币券使用说明</b><span>1.若商品允许使用B币券，则在消费时优先使用B币券金额，可使用多个B币券金额</span><span>2.B币券金额可分多次使用</span><span>3.如果有多个B币券，将优先使用将要过期的B币券金额</span></span></i></div>
               </div>
             </div>
             <button type="button" class="wallet-buy-cta" id="wallet-cta-buy">购买B币</button>
@@ -61,7 +61,7 @@
       <section class="wallet-panel" data-panel="buy" hidden>
         <div class="wallet-buy-card">
           <div class="wallet-panel-head">
-            <span class="wallet-b-badge">B</span>
+            <img class="wallet-b-badge" src="/assets/wallet-badge-gray.png?v=1" alt="">
             <h2>购买B币</h2>
           </div>
           <div class="wallet-level-tip" id="wallet-level-tip" hidden></div>
@@ -78,7 +78,7 @@
       <section class="wallet-panel" data-panel="records" hidden>
         <div class="wallet-records-card">
           <div class="wallet-panel-head">
-            <span class="wallet-b-badge">B</span>
+            <img class="wallet-b-badge" src="/assets/wallet-badge-gray.png?v=1" alt="">
             <h2>交易记录</h2>
           </div>
           <div class="wallet-tabs" id="wallet-record-tabs">
