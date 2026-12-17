@@ -27,7 +27,10 @@ class AdminAccess {
     }
     Set<Long> effective(Object uid){
         if(superUser(uid)){Set<Long> ids=new LinkedHashSet<>();AdminPermissions.CATALOG.forEach(e->ids.add(e.id()));return ids;}
-        return new LinkedHashSet<>(db.queryForList("SELECT DISTINCT up.PermissionID FROM userrolepermissiontable up JOIN userroletable ur ON ur.UID=up.UID AND ur.RoleID=up.RoleID JOIN roletable r ON r.RoleID=ur.RoleID JOIN rolepermissiontable rp ON rp.RoleID=up.RoleID AND rp.PermissionID=up.PermissionID WHERE up.UID=? AND r.RoleStatus='active'",Long.class,uid));
+        Set<Long> ids=new LinkedHashSet<>(db.queryForList("SELECT DISTINCT up.PermissionID FROM userrolepermissiontable up JOIN userroletable ur ON ur.UID=up.UID AND ur.RoleID=up.RoleID JOIN roletable r ON r.RoleID=ur.RoleID JOIN rolepermissiontable rp ON rp.RoleID=up.RoleID AND rp.PermissionID=up.PermissionID WHERE up.UID=? AND r.RoleStatus='active'",Long.class,uid));
+        // Older role configurations may still include pages protected by requireSuper.
+        for(var entry:AdminPermissions.CATALOG)if(entry.isSuperOnly())ids.remove(entry.id());
+        return ids;
     }
     void require(Object uid,String section,String action){
         if((section.equals("profile")||section.equals("logs"))&&action.isEmpty())return;

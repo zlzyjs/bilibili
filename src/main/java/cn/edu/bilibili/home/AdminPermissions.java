@@ -6,7 +6,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 /** Stable identifiers shared by API authorization and the permission editor. */
 final class AdminPermissions {
-    record Entry(long id, Long parent, String type, String section, String action, String name) {}
+    record Entry(long id, Long parent, String type, String section, String action, String name) {
+        public boolean isSuperOnly(){return section.equals("roles")||section.equals("grants");}
+    }
     static final List<Entry> CATALOG = new ArrayList<>();
     static {
         module(100,"用户管理");
@@ -22,7 +24,7 @@ final class AdminPermissions {
         page(320,300,"report-comments","举报评论","keep","保留评论","remove","移除评论");
         page(330,300,"report-replies","举报回复","keep","保留回复","remove","移除回复");
         module(400,"系统管理");
-        page(410,400,"roles","角色管理","create","新增角色","edit","编辑角色资料","permissions","配置角色权限","enable","启用角色","disable","停用角色","delete","删除角色");
+        page(410,400,"roles","角色管理","create","新增角色","edit","编辑角色资料","permissions","配置角色权限","enable","启用角色","disable","禁用角色","delete","删除角色");
         page(420,400,"grants","用户授权","assign","分配角色","revoke","撤销角色","permissions","配置个人权限");
         page(430,400,"report-types","举报类型","create","新增类型","edit","编辑类型","enable","启用类型","disable","禁用类型");
     }
@@ -33,10 +35,12 @@ final class AdminPermissions {
     }
     static long id(String section,String action){return CATALOG.stream().filter(e->e.section().equals(section)&&e.action().equals(action)).findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.BAD_REQUEST,"不支持的权限操作")).id();}
     static Set<Long> normalize(Collection<Long> ids){
-        Set<Long> result=new LinkedHashSet<>(ids);
-        for(long id:List.copyOf(result)){
-            Entry e=CATALOG.stream().filter(v->v.id()==id&&!v.type().equals("module")).findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.BAD_REQUEST,"权限目录无效"));
+        Set<Long> result=new LinkedHashSet<>();
+        for(Long id:ids){
+            Entry e=CATALOG.stream().filter(v->Objects.equals(v.id(),id)&&!v.type().equals("module")).findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.BAD_REQUEST,"权限目录无效"));
+            if(e.isSuperOnly())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"角色管理和用户授权仅限超级管理员");
             if(e.type().equals("action"))result.add(e.parent());
+            result.add(id);
         }
         return result;
     }

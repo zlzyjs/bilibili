@@ -9,6 +9,26 @@
 .admin-body .rbac-tree input[type="checkbox"]:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .admin-body .rbac-tree input[type="checkbox"]:disabled{cursor:not-allowed}
 .grant-toolbar{flex-wrap:wrap}
+.grant-role-filter{width:180px;max-width:100%}
+.admin-body .grant-toolbar input{flex:1 1 230px;min-width:0;max-width:400px}
+.admin-body .rbac-sidebar button.rbac-role{justify-content:space-between;padding:10px;overflow-wrap:anywhere}
+.rbac-role small{color:#787f89;flex:none}
+.rbac-role small.is-active{color:#278259}
+.admin-body .rbac-role[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.rbac-editor-heading,.rbac-status,.rbac-form-footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.rbac-editor-heading,.rbac-form-footer{justify-content:space-between}
+.rbac-editor-heading{margin-bottom:20px}
+.rbac-editor-heading h2,.rbac-form>.admin-context{margin:0}
+.rbac-status{font-size:13px;color:#61666d}
+.admin-body .rbac-status button.rbac-switch{width:42px;min-height:24px;padding:3px;border:0;border-radius:14px;background:#9499a0;justify-content:flex-start}
+.admin-body .rbac-status button.rbac-switch[aria-checked=true]{background:var(--accent)}
+.rbac-switch::before{content:"";width:18px;height:18px;border-radius:50%;background:white}
+.rbac-switch[aria-checked=true]::before{transform:translateX(18px)}
+.rbac-switch:disabled{opacity:.55}
+.rbac-count{display:block;color:#727985;margin-top:6px;font-size:12px}
+.rbac-form-footer{grid-column:1/-1}
+.rbac-form,.rbac-field,.rbac-tree{min-width:0}
+@media(max-width:700px){.grant-role-filter,.admin-body .grant-toolbar input{width:100%;max-width:none}.grant-pagination{flex-wrap:wrap}}
 .grant-add-form{padding:24px 30px;gap:16px;overflow:auto}
 .grant-add-form>.rbac-field{margin:0;flex:none}
 .grant-add-form>button{align-self:flex-start;flex:none}

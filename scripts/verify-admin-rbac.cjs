@@ -4,7 +4,7 @@ class Element {
  append(...items){this.children.push(...items);}
  replaceChildren(...items){this.children=[...items];}
  contains(target){return this===target||this.children.some(c=>c.contains?.(target));}
- setAttribute(){}
+ setAttribute(key,value){this[key]=value;}
  addEventListener(){} removeEventListener(){}
  showModal(){this.open=true;} close(){this.open=false;} remove(){}
  prepend(...items){this.children.unshift(...items);}
@@ -14,7 +14,7 @@ class Element {
 const root=new Element('root'),window={},saved=[];
 const catalog=[{id:200,type:'module',name:'Video'},{id:210,parent:200,type:'page',name:'Review'},{id:211,parent:210,type:'action',name:'Approve'},{id:212,parent:210,type:'action',name:'Reject'}];
 async function api(path,data){if(data){saved.push(data);return {};}if(path==='access/catalog')return catalog;if(path==='access/roles')return [{RoleID:'3',RoleName:'Video reviewer',RoleStatus:'active'}];if(path==='access/roles/3/permissions')return [210];throw Error(path);}
-vm.runInNewContext(fs.readFileSync('src/main/resources/static/admin-rbac.js','utf8'),{window,document:{createElement:tag=>new Element(tag)},confirm:()=>true,console});
+vm.runInNewContext(fs.readFileSync('src/main/resources/static/admin-rbac.js','utf8'),{window,URLSearchParams,location:{search:''},document:{createElement:tag=>new Element(tag)},confirm:()=>true,console});
 function descendants(node){return [node,...node.children.flatMap(descendants)];}
 (async()=>{
  await window.AdminRoles(root,'roles',api,()=>{});
@@ -25,14 +25,45 @@ function descendants(node){return [node,...node.children.flatMap(descendants)];}
  page.checked=false;page.onchange();assert.equal(approve.checked,false,'removing page must clear its actions');
  approve.checked=true;approve.onchange();
  const form=descendants(root).find(e=>e.tag==='form');form.onsubmit({preventDefault(){}});await new Promise(resolve=>setTimeout(resolve,0));
- assert.deepEqual(Array.from(saved[0].permissions),[210,211]);assert.equal(saved[0].id,3);assert.equal(saved[0].status,'active');
+ assert.deepEqual(Array.from(saved[0].permissions),[210,211]);assert.equal(saved[0].id,3);assert.ok(!('status' in saved[0]));
+ const toggle=descendants(root).find(e=>e.role==='switch');
+ module.checked=true;module.onchange();
+ assert.ok(approve.checked&&reject.checked&&page.checked);
+ module.checked=false;module.onchange();
+ assert.ok(!approve.checked&&!reject.checked&&!page.checked);
+ await toggle.onclick();
+ assert.equal(toggle['aria-checked'],'false');
+ assert.equal(JSON.stringify(saved[1]),'{"status":"disabled"}');
+ assert.equal(page.checked,false);
+ await toggle.onclick();
+ assert.equal(toggle['aria-checked'],'true');
+ assert.equal(saved[2].status,'active');
+ const faults=[];
+ await window.AdminRoles(root,'roles',async(path,data)=>{
+   if(data){
+     assert.equal(path,'access/roles/3/status');
+     throw Error('status rejected');
+   }
+   return api(path);
+ },message=>faults.push(message));
+ const failingSwitch=descendants(root).find(e=>e.role==='switch');
+ await failingSwitch.onclick();
+ assert.deepEqual(faults,['status rejected']);
+ assert.equal(failingSwitch['aria-checked'],'true');
+ assert.equal(failingSwitch.disabled,false);
+ console.log('PASS: module selection, immediate status switch, failed update keeps original state');
  console.log('PASS: role editor loads server state, action selects page, page removal clears actions, save sends exact selected permissions');
- vm.runInNewContext(fs.readFileSync('src/main/resources/static/admin-grants.js','utf8'),{window,document:{createElement:tag=>new Element(tag)},confirm:()=>true,console});
+ vm.runInNewContext(fs.readFileSync('src/main/resources/static/admin-grants.js','utf8'),{window,URLSearchParams,location:{search:''},document:{createElement:tag=>new Element(tag)},confirm:()=>true,console});
  const calls=[];
- async function grantApi(path){calls.push(path);if(path==='access/members')return Array.from({length:18},(_,i)=>({UID:String(i+1),Name:'Admin '+i,AccountStatus:'active',RoleNames:'Video reviewer'}));if(path==='access/users/1')return {roles:[{RoleID:'3'}],permissions:[{RoleID:'3',PermissionID:210}]};return api(path);}
+ async function grantApi(path){calls.push(path);if(path==='access/members?roleId=3')return [{UID:'1',Name:'Admin 1',AccountStatus:'active',RoleNames:'Other / Video reviewer'}];if(path==='access/members')return Array.from({length:18},(_,i)=>({UID:String(i+1),Name:'Admin '+i,AccountStatus:'active',RoleNames:'Video reviewer'}));if(path==='access/users/1')return {roles:[{RoleID:'2'},{RoleID:'3'}],permissions:[{RoleID:'3',PermissionID:210}]};return api(path);}
  await window.AdminRoles(root,'grants',grantApi,()=>{});
  assert.equal(descendants(root).filter(e=>e.className==='grant-configure').length,8,'roster must be paged');
  assert.equal(calls.some(p=>p.startsWith('access/users?q=')),false,'must not load all ordinary users by default');
+ const filter=descendants(root).find(e=>e.className==='grant-role-filter');
+ filter.value='3';
+ await filter.onchange();
+ assert.equal(calls.at(-1),'access/members?roleId=3');
+ assert.equal(descendants(root).filter(e=>e.className==='grant-configure').length,1);
  const configure=descendants(root).find(e=>e.className==='grant-configure');await configure.onclick();
  const drawer=descendants(root).find(e=>e.className==='grant-drawer');assert.equal(drawer.open,true);
  const matrix=descendants(drawer).find(e=>e.className==='rbac-permission-table');assert.ok(matrix);

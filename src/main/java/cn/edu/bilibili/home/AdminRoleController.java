@@ -14,6 +14,7 @@ class AdminRoleController {
     private final JdbcTemplate db; private final AdminAccess access; private final AuthController auth;
     AdminRoleController(JdbcTemplate db,AdminAccess access,AuthController auth){this.db=db;this.access=access;this.auth=auth;}
     record RoleInput(Long id,String name,String description,String status,List<Long> permissions){}
+    record StatusInput(String status){}
     record GrantInput(String uid,Long roleId,List<Long> permissions){}
     private ResponseStatusException bad(String message){return new ResponseStatusException(HttpStatus.BAD_REQUEST,message);}
     @ExceptionHandler(ResponseStatusException.class)
@@ -27,11 +28,29 @@ class AdminRoleController {
     @GetMapping("/catalog") Object catalog(HttpServletRequest r){guard(r,"roles","",false);return AdminPermissions.CATALOG;}
     @GetMapping("/roles") Object roles(HttpServletRequest r){guard(r,"roles","",false);return db.queryForList("SELECT CAST(RoleID AS CHAR) RoleID,RoleName,RoleDescription,RoleStatus,CreationTime FROM roletable ORDER BY RoleID");}
     @GetMapping("/roles/{id}/permissions") Object rolePermissions(@PathVariable long id,HttpServletRequest r){guard(r,"roles","",false);return db.queryForList("SELECT PermissionID FROM rolepermissiontable WHERE RoleID=?",Long.class,id);}
+    private void validateStatus(String status){
+        if(!"active".equals(status)&&!"disabled".equals(status))throw bad("角色状态无效");
+    }
+    private String lockRole(long id){
+        var rows=db.queryForList("SELECT RoleStatus FROM roletable WHERE RoleID=? FOR UPDATE",id);
+        if(rows.isEmpty())throw bad("角色不存在");
+        return (String)rows.get(0).get("RoleStatus");
+    }
+    @PostMapping("/roles/{id}/status") @Transactional
+    void status(@PathVariable long id,@RequestBody StatusInput b,HttpServletRequest r){
+        guard(r,"roles","active".equals(b.status())?"enable":"disable",true);
+        validateStatus(b.status());
+        if(id==AdminAccess.SUPER_ROLE)throw bad("内置超级管理员角色始终启用");
+        if(!lockRole(id).equals(b.status())){
+            db.update("UPDATE roletable SET RoleStatus=? WHERE RoleID=?",b.status(),id);
+        }
+        r.setAttribute("log.action","status="+b.status());
+    }
     @PostMapping("/roles") @Transactional
     Object save(@RequestBody RoleInput b,HttpServletRequest r){
-        guard(r,"roles",b.id()==null?"create":"edit",true);
+        String uid=guard(r,"roles",b.id()==null?"create":"edit",true);
         if(b.name()==null||b.name().isBlank()||b.name().strip().length()>50||b.description()!=null&&b.description().length()>255)throw bad("请检查角色名称和职责长度");
-        if(b.status()==null||!Set.of("active","disabled").contains(b.status()))throw bad("角色状态无效");
+        if(b.id()==null||b.status()!=null)validateStatus(b.status());
         // Serialize changes to built-in role and assignments to protect the final administrator.
         db.queryForList("SELECT RoleID FROM roletable WHERE RoleID=1 FOR UPDATE");
         if(db.queryForObject("SELECT COUNT(*) FROM roletable WHERE RoleName=? AND RoleID<>?",Integer.class,b.name().strip(),b.id()==null?0:b.id())>0)throw bad("角色名称已存在");
@@ -40,25 +59,43 @@ class AdminRoleController {
             db.update("INSERT INTO roletable(RoleName,RoleDescription,RoleStatus) VALUES(?,?,?)",b.name().strip(),b.description(),b.status());
             id=db.queryForObject("SELECT LAST_INSERT_ID()",Long.class);
         }else{
-            var rows=db.queryForList("SELECT RoleStatus FROM roletable WHERE RoleID=? FOR UPDATE",id);if(rows.isEmpty())throw bad("角色不存在");
-            if(id==1&& !b.status().equals("active"))throw bad("内置超级管理员角色不能停用");
-            if(!Objects.equals(rows.get(0).get("RoleStatus"),b.status()))access.require(access.current(r),"roles",b.status().equals("active")?"enable":"disable");
-            db.update("UPDATE roletable SET RoleName=?,RoleDescription=?,RoleStatus=? WHERE RoleID=?",b.name().strip(),b.description(),b.status(),id);
+            // An edit of the role or its permissions must preserve the latest independent switch change.
+            String previous=lockRole(id);
+            String next=Objects.requireNonNullElse(b.status(),previous);
+            if(id==AdminAccess.SUPER_ROLE&&!next.equals("active"))throw bad("内置超级管理员角色不能禁用");
+            if(!previous.equals(next))access.require(uid,"roles",next.equals("active")?"enable":"disable");
+            db.update("UPDATE roletable SET RoleName=?,RoleDescription=?,RoleStatus=? WHERE RoleID=?",b.name().strip(),b.description(),next,id);
         }
         if(b.permissions()!=null){
-            access.require(access.current(r),"roles","permissions");
+            access.require(uid,"roles","permissions");
             if(id==1)throw bad("超级管理员权限固定为全部权限");
             Set<Long> selected=AdminPermissions.normalize(b.permissions());
             // Delete only removed permissions; FK cascades revoke affected personal grants.
-            for(Long old:db.queryForList("SELECT PermissionID FROM rolepermissiontable WHERE RoleID=?",Long.class,id))if(!selected.contains(old))db.update("DELETE FROM rolepermissiontable WHERE RoleID=? AND PermissionID=?",id,old);
-            for(Long p:selected)db.update("INSERT IGNORE INTO rolepermissiontable(RoleID,PermissionID) VALUES(?,?)",id,p);
+            Set<Long> previous=new HashSet<>(db.queryForList("SELECT PermissionID FROM rolepermissiontable WHERE RoleID=?",Long.class,id));
+            for(Long old:previous)if(!selected.contains(old))db.update("DELETE FROM rolepermissiontable WHERE RoleID=? AND PermissionID=?",id,old);
+            for(Long p:selected)if(!previous.contains(p))db.update("INSERT INTO rolepermissiontable(RoleID,PermissionID) VALUES(?,?)",id,p);
         }
         return Map.of("id",id);
     }
     @DeleteMapping("/roles/{id}") @Transactional
     void delete(@PathVariable long id,HttpServletRequest r){guard(r,"roles","delete",true);db.queryForList("SELECT RoleID FROM roletable WHERE RoleID=1 FOR UPDATE");if(id==1)throw bad("不能删除超级管理员角色");if(db.queryForObject("SELECT COUNT(*) FROM userroletable WHERE RoleID=?",Integer.class,id)>0)throw bad("请先撤销该角色的用户分配");db.update("DELETE FROM rolepermissiontable WHERE RoleID=?",id);db.update("DELETE FROM roletable WHERE RoleID=?",id);}
     @GetMapping("/users") Object users(@RequestParam(defaultValue="") String q,HttpServletRequest r){guard(r,"grants","",false);String search=q.strip();return db.queryForList("SELECT CAST(UID AS CHAR) UID,Name,Phone,AccountStatus FROM usertable WHERE CAST(UID AS CHAR)=? OR Phone=? OR LOCATE(?,Name)>0 ORDER BY UID LIMIT 50",search,search,search);}
-    @GetMapping("/members") Object members(HttpServletRequest r){guard(r,"grants","",false);return db.queryForList("SELECT CAST(u.UID AS CHAR) UID,u.Name,u.AccountStatus,GROUP_CONCAT(r.RoleName ORDER BY r.RoleID SEPARATOR ' / ') RoleNames FROM usertable u JOIN userroletable ur USING(UID) JOIN roletable r USING(RoleID) GROUP BY u.UID,u.Name,u.AccountStatus ORDER BY u.UID");}
+    @GetMapping("/members")
+    Object members(@RequestParam(required=false) Long roleId,@RequestParam(defaultValue="") String q,HttpServletRequest r){
+        guard(r,"grants","",false);
+        String search=q.strip();
+        // Match the requested assignment separately so the list still shows every role of a member.
+        return db.queryForList("""
+                SELECT CAST(u.UID AS CHAR) UID,u.Name,u.AccountStatus,
+                       GROUP_CONCAT(r.RoleName ORDER BY r.RoleID SEPARATOR ' / ') RoleNames
+                FROM usertable u JOIN userroletable ur USING(UID) JOIN roletable r USING(RoleID)
+                WHERE (? IS NULL OR EXISTS (
+                    SELECT 1 FROM userroletable m WHERE m.UID=u.UID AND m.RoleID=?
+                ))
+                  AND (?='' OR CAST(u.UID AS CHAR)=? OR u.Phone=? OR LOCATE(?,u.Name)>0)
+                GROUP BY u.UID,u.Name,u.AccountStatus ORDER BY u.UID
+                """,roleId,roleId,search,search,search,search);
+    }
     @GetMapping("/users/{uid}") Object grants(@PathVariable String uid,HttpServletRequest r){guard(r,"grants","",false);return Map.of("roles",db.queryForList("SELECT CAST(ur.RoleID AS CHAR) RoleID,r.RoleName,r.RoleStatus FROM userroletable ur JOIN roletable r USING(RoleID) WHERE ur.UID=?",uid),"permissions",db.queryForList("SELECT CAST(RoleID AS CHAR) RoleID,PermissionID FROM userrolepermissiontable WHERE UID=?",uid));}
     @PostMapping("/grants") @Transactional
     void grant(@RequestBody GrantInput b,HttpServletRequest r){

@@ -138,11 +138,16 @@ class AdminController {
         if(section.equals("profile"))operation="";
         else if(Set.of("profiles","videos").contains(section)){operation=switch(b.getOrDefault("result","")){case "1"->"approve";case "2"->"reject";default->throw fail(HttpStatus.BAD_REQUEST,"Invalid review result");};}
         else if(TARGETS.containsKey(section)){String result=b.getOrDefault("result","");String removal=section.equals("report-users")?"3":section.equals("report-videos")?"2":"1";if(!result.equals("0")&&!result.equals(removal))throw fail(HttpStatus.BAD_REQUEST,"Invalid handling result");operation=result.equals("0")?"keep":"remove";}
-        else if(section.equals("report-types")){if(action.equals("delete"))operation="disable";else if(id.isEmpty())operation="create";else operation="edit";}
+        else if(section.equals("report-types")){
+            if(action.equals("enable")||action.equals("delete")){
+                if(id.isEmpty())throw fail(HttpStatus.BAD_REQUEST,"请选择举报类型");
+                operation=action.equals("enable")?"enable":"disable";
+            }else operation=id.isEmpty()?"create":"edit";
+        }
         else operation=action.equals("delete")?"delete":id.isEmpty()?"create":"edit";
         r.setAttribute("log.action",operation+" id="+id+" result="+b.getOrDefault("result",""));
         access.require(admin,section,operation);
-        if(section.equals("report-types")&&!id.isEmpty()&&!action.equals("delete")){
+        if(section.equals("report-types")&&operation.equals("edit")){
             Integer previous=db.queryForObject("SELECT ReportTypeStatus FROM reporttypetable WHERE ReportTypeID=?",Integer.class,id);
             String next=b.get("ReportTypeStatus");if(next!=null&&!next.equals(String.valueOf(previous)))access.require(admin,section,next.equals("1")?"enable":"disable");
         }
@@ -171,7 +176,8 @@ class AdminController {
                         else if(id.isEmpty())db.update("INSERT INTO videocategorytable(CategoryName,CategoryDescription) VALUES(?,?)",text(b,"CategoryName",80),b.get("CategoryDescription"));
                         else db.update("UPDATE videocategorytable SET CategoryName=?,CategoryDescription=? WHERE CategoryID=?",text(b,"CategoryName",80),b.get("CategoryDescription"),id);break;
                     case "report-types":
-                        if(action.equals("delete"))db.update("UPDATE reporttypetable SET ReportTypeStatus=0 WHERE ReportTypeID=?",id);
+                        if(action.equals("enable")||action.equals("delete"))
+                            db.update("UPDATE reporttypetable SET ReportTypeStatus=? WHERE ReportTypeID=?",action.equals("enable")?1:0,id);
                         else if(id.isEmpty())db.update("INSERT INTO reporttypetable(ReportTypeName,ReportTypeDescription,TargetType,ReportTypeStatus) VALUES(?,?,?,?)",text(b,"ReportTypeName",30),text(b,"ReportTypeDescription",5000),b.get("TargetType"),b.get("ReportTypeStatus"));
                         else db.update("UPDATE reporttypetable SET ReportTypeName=?,ReportTypeDescription=?,TargetType=?,ReportTypeStatus=? WHERE ReportTypeID=?",text(b,"ReportTypeName",30),text(b,"ReportTypeDescription",5000),b.get("TargetType"),b.get("ReportTypeStatus"),id);break;
                     default:throw fail(HttpStatus.BAD_REQUEST,"不支持的操作");

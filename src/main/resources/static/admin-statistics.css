@@ -8,8 +8,6 @@
   color: #222831;
   font-weight: 400;
 }
-.admin-main:has(#admin-statistics:not([hidden])) #admin-title { font-weight: 400; }
-.admin-main:has(#admin-statistics:not([hidden])) .admin-description { display: none; }
 
 .statistics-overview, .statistics-panel {
   min-width: 0;
@@ -64,7 +62,7 @@
   font-size: 11px; line-height: 18px; color: #007c9f; background: white; text-decoration: none;
 }
 #admin-statistics .statistics-go:is(:hover, :focus-visible) { background: #007c9f; color: white; }
-.admin-report-queues { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.admin-report-queues { padding: 14px 22px 0; font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .admin-report-queues a { color: #61666d; text-decoration: none; }
 .admin-report-queues a:is(:hover, [aria-current]) { color: var(--accent); }
 .statistics-metric-cell { position: relative; min-width: 0; }
