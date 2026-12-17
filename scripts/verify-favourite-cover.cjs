@@ -72,16 +72,21 @@ vm.runInContext(fs.readFileSync('src/main/resources/static/space-favorites.js', 
     assert.equal(request.method, 'POST');
     assert.equal(request.body.get('image').type, 'image/jpeg');
     assert.deepEqual(JSON.parse(await request.body.get('draft').text()), {
-      name: 'folder', publiclyVisible: true, description: '',
+      name: 'folder', publiclyVisible: true, description: null,
     });
   }
 
-  context.showSpaceFavoriteFolderEditor({ id: '77', name: 'folder', coverUrl: '/api/folders/77/cover' }, () => {});
+  context.showSpaceFavoriteFolderEditor({ id: '77', name: 'folder', description: '旧简介', coverUrl: '/api/folders/77/cover' }, () => {});
   const editForm = find(dialogs[2].body, element => element.tag === 'form');
   assert.equal(find(editForm, element => element.tag === 'img').src, '/api/folders/77/cover');
+  const description = find(editForm, element => element.tag === 'textarea');
+  assert.equal(description.value, '旧简介');
+  assert.ok(!description.required);
+  description.value = '   ';
   await editForm.listeners.submit(event);
   assert.equal(requests.at(-1).path, '/me/folders/77');
   assert.equal(requests.at(-1).method, 'PUT');
   assert.equal(requests.at(-1).body.name, 'folder');
+  assert.equal(requests.at(-1).body.description, null);
   console.log('PASS: crop and preview, single-request creation and retry, existing cover on edit (mock APIs only)');
 })().catch(error => { console.error(error); process.exitCode = 1; });

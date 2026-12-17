@@ -9,9 +9,9 @@
     ['report-danmaku','举报弹幕管理','互动管理','举报弹幕管理'],['report-comments','举报评论管理','互动管理','举报评论管理'],['report-replies','举报回复管理','互动管理','举报回复管理'],
     ['roles','\u89d2\u8272\u7ba1\u7406','\u7cfb\u7edf\u7ba1\u7406','roles'],['grants','\u7528\u6237\u6388\u6743','\u7cfb\u7edf\u7ba1\u7406','grants'],['report-types','\u4e3e\u62a5\u7c7b\u578b','\u7cfb\u7edf\u7ba1\u7406','report-types'],['logs','\u64cd\u4f5c\u65e5\u5fd7',null]
   ];
-  const labels = {UID:'管理员编号',Name:'管理员名称',IsSuperAdmin:'身份',AccountStatus:'账号状态',RegistrationTime:'创建时间',LastLoginTime:'最后登录',Phone:'手机号',PermissionID:'权限编号',PermissionName:'权限名称',PermissionType:'所属模块',PermissionDescription:'权限说明',GrantUID:'授权人',GrantTime:'授权时间',UID:'用户编号',Name:'昵称',AccountStatus:'账号状态',LevelID:'等级编号',RegistrationTime:'注册时间',AuditID:'审核编号',AuditStatus:'审核状态',AuditReason:'审核意见',AuditTime:'审核时间',UserProfileAuditID:'申请编号',HeadUrl:'头像',Signature:'简介',SubmitTime:'提交时间',VideoTitle:'视频标题',VideoID:'视频编号',VideoDescription:'视频简介',CoverUrl:'封面',VideoContent:'视频内容',CategoryID:'分区编号',CategoryName:'分区名称',CategoryDescription:'分区描述',ReportID:'举报编号',ReportTypeID:'类型编号',TargetID:'目标编号',TargetType:'适用对象',TargetContent:'被举报内容',ReporterName:'举报人',ReportTypeName:'举报类型',ReportTypeDescription:'类型说明',ReportTypeStatus:'类型状态',DetailedDescription:'举报说明',Status:'处理状态',ReportTime:'举报时间',HandleResult:'处理结果',HandleReason:'处理意见',HandleTime:'处理时间',UsageCount:'使用次数',OperationLogID:'日志编号',OperationType:'操作类型',OperationResult:'操作结果',OperationDescription:'操作说明',OperationTime:'操作时间'};
-  Object.assign(labels,{IsAdmin:'管理身份',OperationIntroduction:'操作介绍',OperatorName:'\u64cd\u4f5c\u4eba',OperatorUID:'\u64cd\u4f5c\u4eba UID'});
-  const columns={logs:['OperationLogID','OperatorName','OperationType','OperationIntroduction','OperationResult','OperationTime'],users:['UID','Name','Phone','AccountStatus','LevelID'],profiles:['AuditID','UID','Name','Signature','SubmitTime','AuditStatus'],videos:['AuditID','VideoID','VideoTitle','UID','SubmitTime','AuditStatus'],categories:['CategoryID','CategoryName','CategoryDescription'], 'report-types':['ReportTypeID','ReportTypeName','TargetType','ReportTypeStatus','UsageCount']};
+  const labels = {UID:'管理员编号',Name:'管理员名称',IsSuperAdmin:'身份',AccountStatus:'账号状态',RegistrationTime:'创建时间',LastLoginTime:'最后登录',Phone:'手机号',PermissionID:'权限编号',PermissionName:'权限名称',PermissionType:'所属模块',PermissionDescription:'权限说明',GrantUID:'授权人',GrantTime:'授权时间',UID:'用户编号',Name:'昵称',AccountStatus:'账号状态',LevelID:'等级编号',RegistrationTime:'注册时间',AuditID:'审核编号',AuditStatus:'审核状态',AuditReason:'审核意见',AuditTime:'审核时间',UserProfileAuditID:'申请编号',HeadUrl:'头像',Signature:'简介',SubmitTime:'提交时间',VideoTitle:'视频标题',VideoID:'视频编号',VideoDescription:'视频简介',CoverUrl:'封面',VideoContent:'视频内容',CategoryID:'分区编号',CategoryName:'分区名称',CategoryDescription:'分区描述',ReportID:'举报编号',ReportTypeID:'类型编号',TargetID:'目标编号',TargetType:'适用对象',TargetContent:'被举报内容',ReporterName:'举报人',ReportTypeName:'举报类型',ReportTypeDescription:'类型说明',ReportTypeStatus:'类型状态',DetailedDescription:'举报说明',Status:'处理状态',ReportTime:'举报时间',HandleResult:'处理结果',HandleReason:'处理意见',HandleTime:'处理时间',UsageCount:'使用次数',OperationLogID:'日志编号',OperationType:'原始操作类型',OperationResult:'操作结果',OperationDescription:'原始操作说明',OperationTime:'操作时间'};
+  Object.assign(labels,{IsAdmin:'管理身份',OperationIntroduction:'操作描述',OperatorName:'\u64cd\u4f5c\u4eba',OperatorUID:'\u64cd\u4f5c\u4eba UID'});
+  const columns={logs:['OperationTime','OperatorName','OperationIntroduction','OperationResult'],users:['UID','Name','Phone','AccountStatus','LevelID'],profiles:['AuditID','UID','Name','Signature','SubmitTime','AuditStatus'],videos:['AuditID','VideoID','VideoTitle','UID','SubmitTime','AuditStatus'],categories:['CategoryID','CategoryName','CategoryDescription'], 'report-types':['ReportTypeID','ReportTypeName','TargetType','ReportTypeStatus','UsageCount']};
   const editFields={profile:['Name'],categories:['CategoryName','CategoryDescription'],'report-types':['ReportTypeName','ReportTypeDescription','TargetType','ReportTypeStatus']};
   Object.assign(labels,{PendingAuditID:'申请编号',VideoDuration:'视频时长（秒）',CompilationID:'所属合集编号',Statement:'创作声明',PendingTags:'申请标签',GrantedCount:'已授权管理员数',VideoStatus:'视频状态',VisibleStatus:'可见范围'});
   const listTitles = {roles:'\u89d2\u8272\u4e0e\u6743\u9650',profile:'账号信息',admins:'管理员列表',permissions:'权限类型',grants:'授权明细',users:'用户列表',profiles:'资料审核列表',videos:'视频审核列表',categories:'分区列表','report-types':'举报类型列表',logs:'操作记录'};
@@ -51,6 +51,7 @@
     if(k==='Status')return Number(v)?'已处理':'待处理';
     if(k==='ReportTypeStatus')return Number(v)?'启用':'禁用';
     if(k==='HandleResult')return ['保留','删除','下架','禁用'][v]??v;
+    if(k==='OperationTime')return String(v).replace('T',' ').slice(0,19);
     if(k==='OperationResult')return Number(v)?'成功':'失败';
     if(k==='TargetType'&&section!=='logs')return ['视频','弹幕','评论','回复','私信','用户'][v]??v;
     return String(v).replace(/T(?=\d\d:)/,' ');
@@ -102,24 +103,79 @@
     setupLogFilters();
   }
   function setupLogFilters(){
+    const form=$('admin-search');
+    form.elements.q.parentElement.hidden=section==='logs';
     for(const [key,title] of [['operator','操作人'],['type','操作类型']]){
       let select=$('admin-log-'+key);
       if(!select){select=node('select');select.id='admin-log-'+key;select.name=key;select.setAttribute('aria-label','筛选'+title);select.append(new Option('全部'+title,''));select.onchange=()=>{page=1;load();};$('admin-search').insertBefore(select,$('admin-state'));}
       select.hidden=section!=='logs';
+    }
+    for(const [name,title] of [['startDate','开始日期'],['endDate','结束日期']]){
+      let input=form.elements[name];
+      if(!input){
+        const label=node('label',title,'log-date');
+        input=node('input');
+        input.name=name;
+        input.type='date';
+        label.append(input);
+        form.insertBefore(label,$('admin-state'));
+      }
+      input.disabled=section!=='logs';
+      input.parentElement.hidden=input.disabled;
     }
   }
   function updateLogFilters(filters){
     for(const [key,title] of [['operator','操作人'],['type','操作类型']]){
       const select=$('admin-log-'+key),value=select.value;
       select.replaceChildren(new Option('全部'+title,''));
-      for(const item of filters[key]||[])select.append(new Option(item.label,item.value));
+      for(const item of filters[key]||[]){
+        const label=key==='type'?logTypeLabel(item.label):item.label;
+        select.append(new Option(label,item.value));
+      }
       select.value=value;
     }
   }
-  // Reusable introduction template: {operator}{action}.
+  const logModules={
+    login:'登录后台',logout:'退出登录',profile:'修改个人资料',profiles:'审核用户资料',
+    videos:'审核视频',categories:'管理视频分区','report-types':'管理举报类型',access:'管理角色与授权'
+  };
+  const reportSubjects={'report-users':'用户','report-videos':'视频','report-danmaku':'弹幕','report-comments':'评论','report-replies':'回复'};
+  function logTypeLabel(type){
+    if(Object.hasOwn(logModules,type))return logModules[type];
+    if(Object.hasOwn(reportSubjects,type))return '处理'+reportSubjects[type]+'举报';
+    return [...Object.values(logModules),'处理举报'].includes(type)?type:'其他后台操作';
+  }
   function logIntroduction(row){
-    const action={'登录后台':'登录','退出登录':'退出登录'}[row.OperationType]||row.OperationType||'执行操作';
-    return (row.OperatorName||'管理员')+action;
+    const raw=row.OperationDescription||'';
+    const [,method,path='',detail='']=raw.match(/^(POST|DELETE|PATCH|PUT) \/api\/admin\/([^ ]+)(?: · (.*))?$/)||[];
+    const [module,resource,id,sub,role]=path.split('/');
+    const [,action,target]=detail.match(/^([a-z]+) id=(\d*) /)||[];
+    const number=target?' #'+target:'';
+    if(module==='profiles'||module==='videos'){
+      const verb=action==='approve'?'通过':action==='reject'?'退回':'审核';
+      return verb+(module==='profiles'?'用户资料修改申请':'视频投稿')+number;
+    }
+    if(Object.hasOwn(reportSubjects,module)){
+      const subject=reportSubjects[module];
+      const decision=action==='keep'?'保留'+subject:action==='remove'?
+        (module==='report-users'?'禁用用户':module==='report-videos'?'下架视频':'删除'+subject):'';
+      return '处理'+subject+'举报'+number+(decision?'，'+decision:'');
+    }
+    if(module==='categories'||module==='report-types'){
+      const verb={create:'新增',edit:'编辑',delete:'删除',enable:'启用',disable:'停用'}[action]||'管理';
+      return verb+(module==='categories'?'视频分区':'举报类型')+number;
+    }
+    if(module==='access'){
+      if(resource==='grants')return '更新用户授权';
+      if(resource==='users'&&sub==='roles'&&method==='DELETE')return '撤销用户 '+id+' 的角色 #'+role;
+      if(resource==='roles'){
+        if(method==='DELETE')return '删除角色 #'+id;
+        if(sub==='status')return detail==='status=active'?'启用角色 #'+id:detail==='status=disabled'?'停用角色 #'+id:'调整角色 #'+id+' 的状态';
+        return '保存角色与权限';
+      }
+    }
+    if(Object.hasOwn(logModules,module))return logModules[module];
+    return logTypeLabel(row.OperationType);
   }
   function busy(value){loading=value;$('admin-content').setAttribute('aria-busy',String(value));$('admin-prev').disabled=value||page<=1;$('admin-next').disabled=value||page*20>=total;for(const b of $('admin-tabs').children)b.disabled=value;}
   async function load(){
@@ -145,14 +201,31 @@
     }
     dashboard.replaceChildren();
     $('admin-create').hidden=!createNames[section]||!can('create');$('admin-create').textContent='+ '+(createNames[section]||'新增');$('admin-search').hidden=section==='profile';document.querySelector('.admin-pagination').hidden=section==='profile';
-    $('admin-search').elements.q.placeholder=section==='logs'?'搜索操作人或操作类型':section==='videos'?'搜索审核编号、视频标题或投稿人编号':section==='profiles'?'搜索审核编号、用户编号或昵称':'搜索编号、名称或内容';
+    $('admin-search').elements.q.placeholder=section==='videos'?'搜索审核编号、视频标题或投稿人编号':section==='profiles'?'搜索审核编号、用户编号或昵称':'搜索编号、名称或内容';
     setupFilters();
     if(['roles','grants'].includes(section)){
       $('admin-create').hidden=true;$('admin-search').hidden=true;document.querySelector('.admin-pagination').hidden=true;
       busy(true);try{await window.AdminRoles($('admin-content'),section,api,notice,()=>ticket===sequence);}catch(e){notice(e.message);}finally{if(ticket===sequence)busy(false);}return;
     }
     busy(true);$('admin-content').replaceChildren(empty('正在加载','请稍候，正在读取管理记录…'));
-    try{const result=await api(section+'?page='+page+'&state='+encodeURIComponent($('admin-state').value)+'&q='+encodeURIComponent($('admin-search').elements.q.value)+(section==='logs'?'&operator='+encodeURIComponent($('admin-log-operator').value)+'&type='+encodeURIComponent($('admin-log-type').value):''));if(ticket!==sequence)return;rows=result.rows;total=result.total;if(section==='logs'){updateLogFilters(result.filters||{});rows=rows.map(row=>({...row,OperationIntroduction:logIntroduction(row)}));}render();}
+    try{
+      const fields=$('admin-search').elements;
+      const params=new URLSearchParams({page,state:$('admin-state').value});
+      if(section==='logs'){
+        for(const name of ['operator','type','startDate','endDate'])params.set(name,fields[name].value);
+        if(fields.startDate.value && fields.endDate.value && fields.startDate.value>fields.endDate.value)
+          throw new Error('开始日期不能晚于结束日期');
+      }else params.set('q',fields.q.value);
+      const result=await api(section+'?'+params);
+      if(ticket!==sequence)return;
+      rows=result.rows;
+      total=result.total;
+      if(section==='logs'){
+        updateLogFilters(result.filters||{});
+        rows=rows.map(row=>({...row,OperationIntroduction:logIntroduction(row)}));
+      }
+      render();
+    }
     catch(e){if(ticket===sequence){total=0;$('admin-count').textContent='加载失败';$('admin-content').replaceChildren(empty('暂时无法加载',e.message,load));}}
     finally{if(ticket===sequence)busy(false);}
   }
