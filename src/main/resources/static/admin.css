@@ -113,3 +113,6 @@
 .admin-nav-scroll{display:grid;align-content:start;gap:5px;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 .admin-body .studio-nav .admin-nav-scroll{flex-shrink:1}
 .admin-body .studio-nav .admin-logs-link{flex:none;margin-top:12px;padding-top:15px;border-top:1px solid var(--line)}
+#admin-search [hidden]{display:none}
+#admin-search .log-date:not([hidden]){display:flex;align-items:center;gap:6px;font-size:13px;color:#61666d}
+#admin-search .log-date input{width:auto;padding:0 8px}

@@ -129,7 +129,7 @@ class InteractionController {
     CreatedFolder createFavoriteFolder(@PathVariable String id, @RequestBody FolderName input, HttpServletRequest request) {
         var member = write(request, "收藏", "Lv1");
         requireTarget(Target.VIDEO, id);
-        String folder = insertFavoriteFolder(member.uid(), input.name(), true, "");
+        String folder = insertFavoriteFolder(member.uid(), input.name(), true, null);
         setFavorite(id, folder, member.uid(), true);
         Folder created = folders(member.uid(), id, folder).stream().findFirst().orElseThrow();
         return new CreatedFolder(created, favoriteView(id, member.uid()));
@@ -146,7 +146,7 @@ class InteractionController {
                 VALUES (:uid, :name, :visible, :description, %s)
                 """.formatted(cover == null ? "DEFAULT" : ":cover"))
                 .param("uid", uid).param("name", folder.name()).param("visible", folder.publiclyVisible() ? 1 : 0)
-                .param("description", folder.description());
+                .param("description", folder.description(), Types.VARCHAR);
         if (cover != null) insert.param("cover", cover);
         insert.update(keys);
         return keys.getKey().toString();
@@ -160,7 +160,7 @@ class InteractionController {
         if (!defaultFolder && "默认收藏夹".equals(name)) throw error(BAD_REQUEST, "此名称保留给默认收藏夹");
         String description = rawDescription == null ? "" : rawDescription.strip();
         if (description.codePointCount(0, description.length()) > 200) throw error(BAD_REQUEST, "收藏夹简介最多可输入200个字");
-        return new FolderDraft(name, publiclyVisible, description);
+        return new FolderDraft(name, publiclyVisible, description.isEmpty() ? null : description);
     }
 
     @PutMapping("/videos/{id}/folders")
@@ -1042,7 +1042,7 @@ class InteractionController {
                     CoverUrl=COALESCE(:cover, CoverUrl)
                 WHERE FavouritID=CAST(:id AS UNSIGNED) AND UID=CAST(:uid AS UNSIGNED)
                 """).param("name", folder.name()).param("visible", folder.publiclyVisible() ? 1 : 0)
-                .param("description", folder.description()).param("id", id).param("uid", uid)
+                .param("description", folder.description(), Types.VARCHAR).param("id", id).param("uid", uid)
                 .param("cover", storeCover("favourite_covers", uid, image), Types.VARCHAR).update();
         return folder;
     }

@@ -768,7 +768,7 @@ function showSpaceFavoriteFolderEditor(folder, onSaved) {
     const actions = node('div', 'personal-folder-actions');
     actions.append(cancel, save);
     const nameField = spaceDetailsTextField('名称', name, 20, () => { save.disabled = saving || !name.value.trim(); });
-    form.append(cover.field, nameField, visibility, spaceDetailsTextField('简介', description, 200), feedback, actions);
+    form.append(cover.field, nameField, visibility, spaceDetailsTextField('简介（选填）', description, 200), feedback, actions);
     body.append(form);
     dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
     form.addEventListener('submit', async event => {
@@ -778,7 +778,7 @@ function showSpaceFavoriteFolderEditor(folder, onSaved) {
       form.inert = true;
       feedback.textContent = '';
       try {
-        const draft = { name: name.value.trim(), publiclyVisible: publiclyVisible.checked, description: description.value.trim() };
+        const draft = { name: name.value.trim(), publiclyVisible: publiclyVisible.checked, description: description.value.trim() || null };
         const saved = await interaction(folder ? '/me/folders/' + encodeURIComponent(folder.id) : '/me/folders',
           folder ? 'PUT' : 'POST', spaceDetailsPayload(draft, coverDraft.cover));
         close();

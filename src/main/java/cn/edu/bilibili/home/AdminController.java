@@ -2,11 +2,13 @@ package cn.edu.bilibili.home;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.transaction.support.TransactionTemplate;
+import java.time.LocalDate;
 import java.util.*;
 
 @RestController
@@ -93,7 +95,9 @@ class AdminController {
         }
         return media.image(path,kind.equals("avatar")?"avatars/":"covers/");
     }
-    @GetMapping("/{section}") Map<String,Object> list(@PathVariable String section,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="") String q,@RequestParam(defaultValue="") String state,@RequestParam(defaultValue="") String operator,@RequestParam(defaultValue="") String type,HttpServletRequest r){
+    @GetMapping("/{section}") Map<String,Object> list(@PathVariable String section,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="") String q,@RequestParam(defaultValue="") String state,@RequestParam(defaultValue="") String operator,@RequestParam(defaultValue="") String type,
+            @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate endDate,HttpServletRequest r){
         var a=current(r);allowed(a,section);String sql;
         switch(section){
             case "profile": sql="SELECT "+FIELDS+","+a.get("IsSuperAdmin")+" IsSuperAdmin,Phone FROM usertable WHERE UID="+a.get("UID");break;
@@ -119,6 +123,9 @@ class AdminController {
         if(!state.isEmpty()&&!stateKey.isEmpty()){filtered+=" AND `"+stateKey+"`=?";args.add(state);}
         Map<String,Object> filters=new HashMap<>();
         if(section.equals("logs")){
+            if(startDate!=null&&endDate!=null&&startDate.isAfter(endDate))throw fail(HttpStatus.BAD_REQUEST,"开始日期不能晚于结束日期");
+            if(startDate!=null){filtered+=" AND OperationTime>=?";args.add(startDate);}
+            if(endDate!=null){filtered+=" AND OperationTime<DATE_ADD(?,INTERVAL 1 DAY)";args.add(endDate);}
             if(!operator.isBlank()){filtered+=" AND OperatorUID=?";args.add(operator.strip());}
             if(!type.isBlank()){filtered+=" AND OperationType=?";args.add(type.strip());}
             filters.put("operator",db.queryForList("SELECT DISTINCT OperatorUID value,OperatorName label FROM ("+sql+") records ORDER BY OperatorName,OperatorUID"));
@@ -126,7 +133,11 @@ class AdminController {
         }
         long count=db.queryForObject("SELECT COUNT(*)"+filtered,Long.class,args.toArray());
         long offset=Math.max(0L,(long)page-1)*20;
-        var result=db.queryForList("SELECT *"+filtered+(section.equals("logs")?" ORDER BY OperationTime DESC,OperationLogID DESC":"")+" LIMIT 20 OFFSET "+offset,args.toArray());
+        // Format only after filtering so display and date boundaries use the same database clock.
+        String projection=section.equals("logs")
+                ?"OperationLogID,OperatorUID,OperatorName,OperationType,TargetType,OperationResult,OperationDescription,DATE_FORMAT(OperationTime,'%Y-%m-%d %H:%i:%s') OperationTime"
+                :"*";
+        var result=db.queryForList("SELECT "+projection+filtered+(section.equals("logs")?" ORDER BY records.OperationTime DESC,CAST(OperationLogID AS UNSIGNED) DESC":"")+" LIMIT 20 OFFSET "+offset,args.toArray());
         return Map.of("rows",result,"total",count,"page",page,"filters",filters);
     }
     private String text(Map<String,String>b,String key,int max){String v=b.getOrDefault(key,"").strip();if(v.isEmpty()||v.codePointCount(0,v.length())>max)throw fail(HttpStatus.BAD_REQUEST,"请正确填写"+key);return v;}

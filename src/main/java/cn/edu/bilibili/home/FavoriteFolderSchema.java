@@ -16,13 +16,18 @@ class FavoriteFolderSchema {
 
     @PostConstruct
     void upgrade() {
-        boolean exists = jdbc.sql("""
-                SELECT EXISTS(SELECT 1 FROM information_schema.COLUMNS
-                  WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='favourittable' AND COLUMN_NAME='FavoriteDescription')
-                """).query(Boolean.class).single();
-        if (exists) return;
+        var optional = jdbc.sql("""
+                SELECT IS_NULLABLE='YES' AND COLUMN_DEFAULT IS NULL FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='favourittable' AND COLUMN_NAME='FavoriteDescription'
+                """).query(Boolean.class).optional();
+        if (optional.orElse(false)) return;
+        String column = "FavoriteDescription VARCHAR(200) NULL DEFAULT NULL COMMENT '收藏夹简介'";
+        if (optional.isPresent()) {
+            jdbc.sql("ALTER TABLE favourittable MODIFY COLUMN " + column).update();
+            return;
+        }
         try {
-            jdbc.sql("ALTER TABLE favourittable ADD COLUMN FavoriteDescription VARCHAR(200) NOT NULL DEFAULT ''").update();
+            jdbc.sql("ALTER TABLE favourittable ADD COLUMN " + column).update();
         } catch (DataAccessException ex) {
             // Another application instance can add the column after the existence check.
             if (!(ex.getMostSpecificCause() instanceof SQLException sql) || sql.getErrorCode() != 1060) throw ex;
