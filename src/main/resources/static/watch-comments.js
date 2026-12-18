@@ -652,46 +652,9 @@ async function setupWatchComments(videoId, getUploaderId) {
 
 function setupRelatedExpansion(videos) {
   const first=videos.slice(0,20),extra=videos.slice(20);
-  let stopPreview;
-  const stop = () => stopPreview?.();
+  const stop = () => cancelCardPreview?.();
   function relatedCard(video) {
     const entry = card(video);
-    if (video.streamUrl) {
-      const target = entry.querySelector('.card-video');
-      const cover = entry.querySelector('.card-cover');
-      let cancel;
-      target.addEventListener('pointerenter', event => {
-        if (event.pointerType !== 'mouse') return;
-        stop();
-        let player;
-        const cleanup = () => {
-          clearTimeout(timer);
-          if (stopPreview === cleanup) stopPreview = null;
-          if (cancel === cleanup) cancel = null;
-          if (!player) return;
-          player.pause();
-          player.removeAttribute('src');
-          player.load();
-          player.remove();
-          player = null;
-        };
-        const timer = setTimeout(() => {
-          player = node('video', 'related-hover-preview');
-          player.muted = true;
-          player.playsInline = true;
-          player.loop = true;
-          player.hidden = true;
-          player.setAttribute('aria-hidden', 'true');
-          player.onplaying = () => { if (player) player.hidden = false; };
-          player.onerror = cleanup;
-          player.src = video.streamUrl;
-          cover.append(player);
-          player.play().catch(cleanup);
-        }, 220);
-        stopPreview = cancel = cleanup;
-      });
-      target.addEventListener('pointerleave', () => cancel?.());
-    }
     const stats = node('div', 'related-stats');
     for (const [symbol, label, count] of [['play', '播放', video.plays], ['list', '弹幕', video.danmaku]]) {
       const total = shortCount(count);

@@ -130,7 +130,11 @@ function card(video) {
   const danmaku = node('span', '', shortCount(video.danmaku));
   plays.prepend(icon('play'));
   danmaku.prepend(icon('list'));
-  stats.append(plays, danmaku, node('time', '', duration(video.duration)));
+  const time = node('time', '', duration(video.duration));
+  stats.append(plays, danmaku, time);
+  if (video.streamUrl && (home || category || watching)) {
+    bindCardPreview(a, cover, video.streamUrl, watching ? null : time);
+  }
   cover.append(img, stats);
   attachCover(img, video.coverUrl, video.category);
   const title = node('h2', 'card-title', video.title);
@@ -143,6 +147,60 @@ function card(video) {
   result.append(a, byline);
   return result;
 }
+
+let cancelCardPreview;
+
+function bindCardPreview(target, cover, streamUrl, time) {
+  let cancel;
+  target.addEventListener('pointerenter', event => {
+    if (event.pointerType !== 'mouse') return;
+    cancelCardPreview?.();
+    const originalTime = time?.textContent;
+    let player;
+    const cleanup = () => {
+      if (cancel !== cleanup) return;
+      clearTimeout(timer);
+      cancelCardPreview = cancel = null;
+      if (!player) return;
+      player.onplaying = player.onerror = player.ontimeupdate = null;
+      player.pause();
+      player.removeAttribute('src');
+      player.load();
+      player.remove();
+      if (time) time.textContent = originalTime;
+    };
+    const timer = setTimeout(() => {
+      if (!target.isConnected) return cleanup();
+      player = node('video', 'card-hover-preview');
+      player.muted = true;
+      player.playsInline = true;
+      player.loop = true;
+      player.hidden = true;
+      player.setAttribute('aria-hidden', 'true');
+      const updateTime = () => {
+        if (!time || player.hidden) return;
+        const total = Number.isFinite(player.duration) ? duration(Math.floor(player.duration)) : originalTime;
+        time.textContent = duration(Math.floor(player.currentTime)) + '/' + total;
+      };
+      player.onplaying = () => {
+        player.hidden = false;
+        updateTime();
+      };
+      player.ontimeupdate = updateTime;
+      player.onerror = cleanup;
+      player.src = streamUrl;
+      cover.append(player);
+      player.play().catch(cleanup);
+    }, 220);
+    cancelCardPreview = cancel = cleanup;
+  });
+  target.addEventListener('pointerleave', () => cancel?.());
+}
+
+window.addEventListener('pagehide', () => cancelCardPreview?.());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) cancelCardPreview?.();
+});
 
 function link(href, label, className) {
   const a = node('a', className, label);
@@ -401,6 +459,7 @@ function featuredCardCount() {
 }
 
 function renderCards() {
+  cancelCardPreview?.();
   const count = featuredCardCount();
   el('top-cards').replaceChildren(...items.slice(0, count).map(card));
   el('video-grid').replaceChildren(...items.slice(count).map(card));
