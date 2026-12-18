@@ -165,3 +165,11 @@ html:has(#admin-dialog.review-drawer[open]) { overflow:hidden }
   #admin-dialog.review-drawer[open] { animation:review-enter .22s ease-out }
   @keyframes review-enter { from { transform:translateX(100%) } to { transform:translateX(0) } }
 }
+
+.admin-body .admin-logs-table{table-layout:fixed}
+.admin-body .admin-logs-table th,.admin-body .admin-logs-table td{padding:14px 10px;max-width:none}
+.admin-body .admin-logs-table th:first-child,.admin-body .admin-logs-table td:first-child{width:168px;padding-left:24px}
+.admin-body .admin-logs-table th:nth-child(2),.admin-body .admin-logs-table td:nth-child(2){width:116px}
+.admin-body .admin-logs-table th:nth-child(4),.admin-body .admin-logs-table td:nth-child(4){width:76px}
+.admin-body .admin-logs-table th:last-child,.admin-body .admin-logs-table td:last-child{width:84px;padding-right:12px}
+.admin-body .admin-logs-table td:nth-child(3) .cell{max-width:none;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
