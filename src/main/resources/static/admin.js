@@ -192,6 +192,7 @@
     dashboard.hidden = !statistics;
     if (statistics) {
       window.AdminStatistics(dashboard, api, (key, reports) => {
+        if(key==='reportType')return pendingReportQueues().includes(reportQueues.get(reports)) ? reportQueues.get(reports) : null;
         if(key!=='reports')return account.permissions.includes(key) ? key : null;
         const queues=pendingReportQueues();
         return reports.filter(item=>item.count>0).map(item=>reportQueues.get(item.type))

@@ -77,7 +77,7 @@
   function trend(root, periods, series, group, bars = false, ratio = false) {
     const legend = element('div', null, 'statistics-legend');
     const entries = Object.entries(series);
-    const dual = Object.hasOwn(series, 'plays');
+    const dual = entries.length>1 && Object.hasOwn(series, 'plays');
     const units = { plays: '次', publications: '个', registrations: '人' };
     const rightAxis = key => dual && (key === 'registrations' || key === 'publications');
     entries.forEach(([key, label], index) => {
@@ -228,21 +228,20 @@
       highlight(Math.max(0, Math.min(periods.length - 1, next)), true);
     });
     viewport.append(plot, tip);
+    root.parentElement.querySelector('header .statistics-legend')?.remove();
     if (dual) {
       const heading = root.parentElement.querySelector('header');
-      heading.querySelector('.statistics-legend')?.remove();
       heading.append(legend);
       root.replaceChildren(viewport, readout);
     } else root.replaceChildren(legend, viewport, readout);
   }
 
-  function reportDistribution(root, reports) {
-    const counts = new Map(reports.map(report => [report.type, report.count]));
-    const total = reports.reduce((sum, report) => sum + report.count, 0);
+  function distribution(root, caption, items) {
+    const total = items.reduce((sum, item) => sum + item.count, 0);
     const layout = element('div', null, 'statistics-distribution');
     const ring = element('div', null, 'statistics-ring');
     const totalValue = element('span', format.format(total), 'statistics-ring-value');
-    const totalLabel = element('span', '待处理总计');
+    const totalLabel = element('span', caption);
     const center = element('div', null, 'statistics-ring-center');
     center.append(totalValue, totalLabel);
     const chart = svgElement('svg', { viewBox: '0 0 180 180', 'aria-hidden': 'true' });
@@ -254,8 +253,7 @@
     ring.append(chart, center, tip);
     let offset = 0;
     const legend = element('ul', null, 'statistics-report-list');
-    for (const [type, label, color, activeColor] of reportTypes) {
-      const count = counts.get(type) || 0;
+    for (const {label, color, activeColor, count, unit, suffix = ''} of items) {
       const fraction = total ? count / total : 0;
       const item = element('li');
       const entry = element('span', label);
@@ -277,8 +275,8 @@
         segment.setAttribute('stroke', activeColor);
         segment.setAttribute('stroke-width', 22);
         totalValue.textContent = format.format(count);
-        totalLabel.textContent = label + '举报';
-        tip.textContent = `${label}举报 ${format.format(count)} 件 · ${percent.format(fraction)}`;
+        totalLabel.textContent = label + suffix;
+        tip.textContent = `${label}${suffix} ${format.format(count)} ${unit} · ${percent.format(fraction)}`;
         tip.hidden = false;
       }
       function hide() {
@@ -286,7 +284,7 @@
         segment.setAttribute('stroke', color);
         segment.setAttribute('stroke-width', 18);
         totalValue.textContent = format.format(total);
-        totalLabel.textContent = '待处理总计';
+        totalLabel.textContent = caption;
         tip.hidden = true;
       }
       for (const [event, handler] of [['pointerenter', show], ['pointerleave', hide], ['focus', show], ['blur', hide]]) {
@@ -345,7 +343,11 @@
       const rank = offset + index + 1;
       if (rank === 1) row.classList.add('statistics-rank-first');
       row.insertCell().textContent = rank;
-      row.insertCell().append(element('span', video.title), element('small', video.author || '—'));
+      const videoLink = element('a', video.title);
+      videoLink.href = '/video/'+encodeURIComponent(video.id);
+      videoLink.target = '_blank';
+      videoLink.rel = 'noopener';
+      row.insertCell().append(videoLink, element('small', video.author || '—'));
       row.insertCell().textContent = video.category || '—';
       const plays = row.insertCell();
       const track = element('span', null, 'statistics-rank-track');
@@ -387,20 +389,6 @@
       list.append(row);
     }
     root.replaceChildren(list);
-  }
-
-  function platformFunnel(root, { platformUsers, viewers }) {
-    const funnel = element('div', null, 'statistics-funnel');
-    const stages = element('div', null, 'statistics-funnel-stages');
-    for (const [label, count] of [['平台注册用户', platformUsers], ['所选时段活跃用户', viewers]]) {
-      const stage = element('div', null, 'statistics-funnel-stage');
-      stage.append(element('span', label), element('span', format.format(count), 'statistics-funnel-value'));
-      stages.append(stage);
-    }
-    const share = element('div', null, 'statistics-funnel-share');
-    share.append(element('span', '活跃用户占比'), element('span', platformUsers ? percent.format(viewers / platformUsers) : '—'));
-    funnel.append(stages, share);
-    root.replaceChildren(funnel);
   }
 
   function tagRanking(tags) {
@@ -510,33 +498,248 @@
     const genderPanel = panel('观看用户性别分布', '来自用户自填资料');
     const agePanel = panel('观看用户年龄分布', '按统计结束日计算年龄');
     const hoursPanel = panel('每小时日均观看人数', '按北京时间逐日逐小时去重，再按所选日期取平均，无观看记录按 0 计');
-    const activityPanel = panel('平台用户活跃情况', '活跃用户按所选时段内有有效播放的注册账号去重');
+    const activityPanel = panel('观看用户构成', '所选时段有有效播放的注册账号去重，占比以期末注册用户为基数');
     const tagsPanel = panel('视频标签分布', '按时段内上传且当前公开的视频数排行');
     tagsPanel.card.classList.add('statistics-panel-wide');
-    const audienceHeading = element('header', null, 'statistics-section-heading statistics-panel-wide');
-    audienceHeading.append(element('h2', '平台用户画像'));
-    grid.append(growthPanel.card, processingPanel.card, reportPanel.card, rankingPanel.card,
-      audienceHeading, genderPanel.card, agePanel.card, activityPanel.card, hoursPanel.card, tagsPanel.card);
+    const actions = element('nav', null, 'stats-actions');
+    actions.setAttribute('aria-label', '统计区域');
+    function button(label, action) {
+      const node = element('button', label, 'stats-button');
+      node.type = 'button';
+      node.onclick = action;
+      return node;
+    }
+    function heading(title) {
+      const node = element('h2', title, 'stats-heading statistics-panel-wide');
+      actions.append(button(title, () => {
+        node.scrollIntoView({block:'start'});
+        node.focus({preventScroll:true});
+      }));
+      node.tabIndex = -1;
+      return node;
+    }
+    const live = element('section', null, 'statistics-overview');
+    const liveHead = element('header', null, 'statistics-overview-heading');
+    const liveStatus = element('span', null, 'statistics-status');
+    liveStatus.setAttribute('role', 'status');
+    const liveCards = element('div', null, 'statistics-metrics stats-live');
+    const liveRefresh = button('刷新待办', loadLive);
+    const auto = button('每分钟刷新待办', () => {
+      auto.setAttribute('aria-pressed', String(auto.getAttribute('aria-pressed') !== 'true'));
+    });
+    auto.setAttribute('aria-pressed', 'false');
+    liveHead.append(heading('实时待办'), liveStatus, auto, liveRefresh);
+    live.append(liveHead, liveCards);
     const overview = element('section', null, 'statistics-overview');
     const overviewHead = element('header', null, 'statistics-overview-heading');
-    const overviewTitle = element('div');
-    overviewTitle.append(element('h2', '数据概览'), status);
-    overviewHead.append(overviewTitle, form);
-    overview.append(overviewHead, cards);
+    const presets = element('div', null, 'stats-actions');
+    const shift = (day,n) => new Date(Date.parse(day)+86400000*n).toISOString().slice(0,10);
+    const quick = {
+      '今日': day => [day,day], '昨日': day => [shift(day,-1),shift(day,-1)],
+      '近7天': day => [shift(day,-6),day], '近30天': day => [shift(day,-29),day],
+      '本周': day => [shift(day,-((new Date(day).getUTCDay()+6)%7)),day],
+      '本月': day => [day.slice(0,8)+'01', day]
+    };
+    let preset = '近30天';
+    function syncPresets() {
+      for (const item of presets.children) item.setAttribute('aria-pressed', String(item.textContent === preset));
+    }
+    for (const [label,range] of Object.entries(quick)) {
+      presets.append(button(label, () => {
+        const day = date.format(new Date());
+        start.max = end.max = day;
+        [start.value,end.value] = range(day);
+        preset = label;
+        group.value = 'day';
+        syncPresets();
+        load();
+      }));
+    }
+    syncPresets();
+    for (const field of [start,end]) field.onchange = () => {
+      preset = '';
+      syncPresets();
+      const span = (Date.parse(end.value)-Date.parse(start.value))/86400000;
+      group.value = span >= 90 ? 'month' : span >= 30 ? 'week' : 'day';
+    };
+    const preferences = element('details',null,'stats-options');
+    preferences.append(element('summary','自定义指标'));
+    const enabled = new Set(['registrations','viewers','publications','plays','interactions']);
+    for (const [key,label] of Object.entries({registrations:growth.registrations,viewers:'观看活跃用户',publications:growth.publications,plays:growth.plays,interactions:'互动总量'})) {
+      const option=element('label',label);
+      const check=element('input');
+      check.type='checkbox';
+      check.checked=true;
+      check.onchange=()=>{
+        if(!check.checked && enabled.size===1) {check.checked=true;return;}
+        if(check.checked) enabled.add(key); else enabled.delete(key);
+        const cell=cards.querySelector('[data-key="'+key+'"]');
+        if (cell) cell.hidden=!check.checked;
+      };
+      option.prepend(check);
+      preferences.append(option);
+    }
+    const download = button('导出 CSV', exportData);
+    download.disabled = true;
+    overviewHead.append(heading('经营概览'), presets, preferences, download);
+    overview.append(overviewHead, form, status, cards);
+    const audienceHeading = heading('用户分析');
+    const contentHeading = heading('内容分析');
+    const auditHeading = heading('审核治理');
+    const fullscreen = button('全屏', async () => {
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await root.requestFullscreen();
+      } catch { liveStatus.textContent = '当前浏览器无法开启全屏'; }
+    });
+    root.onfullscreenchange = () => fullscreen.textContent = document.fullscreenElement ? '退出全屏' : '全屏';
+    if (document.fullscreenEnabled) actions.append(fullscreen);
+    const scale = panel('平台规模','当前累计 · 不随日期变化');
+    const breakdown = panel('互动构成','现存视频互动记录 · 投币按枚，其他按条');
+    const active = panel('观看活跃趋势','每个时段内，同一注册用户多次有效观看只计 1 人。');
+    const viewerCounts = element('div', null, 'stats-viewer-counts');
+    const activeChart = element('div');
+    active.body.append(viewerCounts, activeChart);
+    const loyalty = panel('新用户留存情况','所选期间注册的用户中，在注册后指定那一天观看视频的比例。');
+    loyalty.body.className = 'stats-retention';
+    const heat = panel('观看热力图','北京时间 · 同一星期几、同一小时的日均去重观看人数，空白表示无样本');
+    heat.card.classList.add('statistics-panel-wide');
+    const categories = panel('分区播放排行','当前公开视频 · 有效播放次数');
+    const authors = panel('UP 主播放排行','当前公开视频 · 有效播放次数');
+    const auditEfficiency = panel('审核效率','包含视频与资料审核，耗时仅统计有提交时间的已完成记录。');
+    const reportEfficiency = panel('举报处理效率','新增按举报时间统计，已处理按处理时间统计。');
+    reportEfficiency.card.classList.add('stats-report-efficiency');
+    const rankLabels = {plays:'有效播放',likes:'点赞',coins:'投币',favorites:'收藏',shares:'分享',comments:'评论',danmaku:'弹幕'};
+    let rankKey = 'plays';
+    const rankButtons = element('div', null, 'stats-actions');
+    rankButtons.setAttribute('role', 'group');
+    rankButtons.setAttribute('aria-label', '视频排行指标');
+    for (const [key, label] of Object.entries(rankLabels)) {
+      const option = button(label, () => {
+        if (rankKey === key) return;
+        rankKey = key;
+        for (const item of rankButtons.children) {
+          item.setAttribute('aria-pressed', String(item === option));
+        }
+        renderRank();
+      });
+      option.setAttribute('aria-pressed', String(key === rankKey));
+      rankButtons.append(option);
+    }
+    rankingPanel.card.querySelector('header').append(rankButtons);
+    rankingPanel.card.querySelector('p').textContent = '所选时段 · 仅统计当前公开视频的现存记录';
+    grid.append(growthPanel.card, scale.card, breakdown.card,
+      audienceHeading, active.card, loyalty.card, activityPanel.card, hoursPanel.card, heat.card, agePanel.card, genderPanel.card,
+      contentHeading, rankingPanel.card, categories.card, authors.card, tagsPanel.card,
+      auditHeading, auditEfficiency.card, reportEfficiency.card, processingPanel.card, reportPanel.card);
     results.append(grid);
-    root.replaceChildren(overview, results);
+    root.replaceChildren(actions, live, overview, results);
+    const stamp = () => new Date().toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});
+    const duration = minutes => minutes >= 1440 ? Math.floor(minutes/1440)+' 天 '+Math.floor(minutes%1440/60)+' 小时' : minutes >= 60 ? Math.floor(minutes/60)+' 小时 '+minutes%60+' 分' : minutes+' 分钟';
+    let lastLive = '';
+    async function loadLive() {
+      if (liveRefresh.disabled) return;
+      liveRefresh.disabled = true;
+      liveStatus.textContent = '更新中…';
+      try {
+        const current = await api('statistics/live');
+        if (!grid.isConnected) return;
+        const {pending,reports,waits} = current;
+        function pendingMetric(key,label,count) {
+          const cell = metric(label,count);
+          const section = pendingSection(key,reports);
+          if (section) {
+            const link = element('a','处理 →','statistics-go');
+            link.href = '/admin/'+section+'?state=0';
+            link.setAttribute('aria-label','前往'+label);
+            cell.querySelector('.statistics-metric-label').append(link);
+          }
+          return cell;
+        }
+        const waiting = metric('最长等待',0);
+        waiting.querySelector('.statistics-metric-value').textContent = duration(waits.longest);
+        liveCards.replaceChildren(pendingMetric('videos','待审视频',pending.videos),
+          pendingMetric('profiles','待审资料',pending.profiles),
+          pendingMetric('reports','待处理举报',reports.reduce((n,x)=>n+x.count,0)),waiting);
+        const counts = new Map(reports.map(report => [report.type, report.count]));
+        distribution(reportPanel.body, '待处理总计', reportTypes.map(([type, label, color, activeColor]) => ({
+          label, color, activeColor, count: counts.get(type) || 0, unit: '件', suffix: '举报'
+        })));
+        reportPanel.body.querySelectorAll('li > span').forEach((node,i) => {
+          const queue = pendingSection('reportType',reportTypes[i][0]);
+          if (!queue) return;
+          const link = element('a');
+          link.href = '/admin/'+queue+'?state=0';
+          link.className = 'stats-report-link';
+          link.textContent = node.childNodes[0].textContent;
+          node.childNodes[0].replaceWith(link);
+        });
+        lastLive = stamp();
+        liveStatus.textContent = '不受日期筛选影响 · '+lastLive+' 更新';
+      } catch (error) {
+        liveStatus.textContent = '待办更新失败，请重试'+(lastLive ? ' · 保留 '+lastLive+' 数据' : '');
+        if (!lastLive) reportPanel.body.textContent = '待办暂不可用，请刷新待办';
+      } finally { liveRefresh.disabled = false; }
+    }
+    const timer = setInterval(() => {
+      if (!grid.isConnected) clearInterval(timer);
+      else if (!document.hidden && auto.getAttribute('aria-pressed')==='true') loadLive();
+    },60000);
+    let applied, rankRequest=0;
+    const rankCache = new Map();
+    const rankBody = rankingPanel.body;
+    const rankNote = rankingPanel.card.querySelector('header p');
+    const rankDescription = rankNote.textContent;
+    rankNote.setAttribute('role', 'status');
+    let rankWidth = 0;
+    async function renderRank() {
+      const ticket=++rankRequest, key=rankKey;
+      // Keep the space occupied by the previous page, even for a shorter result.
+      if (rankBody.clientWidth !== rankWidth) {
+        rankWidth = rankBody.clientWidth;
+        rankBody.style.minHeight = '';
+      }
+      rankBody.style.minHeight = rankBody.offsetHeight + 'px';
+      rankBody.setAttribute('aria-busy', 'true');
+      rankNote.textContent = rankDescription;
+      const loading = setTimeout(() => {
+        if (ticket === rankRequest) rankNote.textContent = '正在更新' + rankLabels[key] + '排行…';
+      }, 200);
+      try {
+        const videos = rankCache.get(key) ?? await api('statistics/ranking?'+new URLSearchParams({...applied,metric:key}));
+        if (ticket!==rankRequest) return;
+        rankCache.set(key, videos);
+        ranking(rankBody,videos);
+        rankBody.querySelectorAll('th:last-child').forEach(node=>node.textContent=rankLabels[key]);
+      } catch {
+        if (ticket===rankRequest) rankBody.replaceChildren(button('排行加载失败，重试',renderRank));
+      } finally {
+        clearTimeout(loading);
+        if (ticket === rankRequest) {
+          rankBody.setAttribute('aria-busy', 'false');
+          rankNote.textContent = rankDescription;
+        }
+      }
+    }
+    function exportData() {
+      const rows = [['时段起点','新增注册','新公开视频','有效播放','观看活跃','互动总量','视频通过','视频退回','资料通过','资料退回','新增举报','已处理举报']];
+      for (const {date,metrics:m} of data.periods) rows.push([date,m.registrations,m.publications,m.plays,m.viewers,m.interactions,m.videoApproved,m.videoReturned,m.profileApproved,m.profileReturned,m.reportsNew,m.reportsHandled]);
+      const link = element('a');
+      link.download = '平台统计-'+applied.start+'-'+applied.end+'.csv';
+      link.href = URL.createObjectURL(new Blob(['\uFEFF'+rows.map(row=>row.join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+    }
 
     let data, activeGroup;
     function renderGrowth() {
-      const top = growthPanel.card.getBoundingClientRect().top + window.scrollY;
-      growthPanel.card.style.setProperty('--growth-top', Math.round(top) + 'px');
-      const hourly = data.growthHours?.length > 0;
+      const hourly = data.growthHours.length > 0;
       const periods = hourly ? data.growthHours.map(({hour, metrics}) => ({
         label: String(hour).padStart(2, '0') + ':00', metrics
       })) : data.periods;
       growthPanel.card.querySelector('h2').textContent = hourly ? '平台增长趋势（按小时）' : '平台增长趋势';
-      trend(growthPanel.body, periods, { plays: growth.plays, publications: growth.publications,
-        registrations: growth.registrations }, hourly ? 'hour' : activeGroup);
+      trend(growthPanel.body, periods, {plays:growth.plays,publications:growth.publications,
+        registrations:growth.registrations}, hourly ? 'hour' : activeGroup, periods.length===1);
     }
     function renderProcessing() {
       const activeId = 'statistics-tab-' + processingKey;
@@ -562,7 +765,7 @@
       demographic(genderPanel.body, viewers, [['男', gender[0] || 0], ['女', gender[1] || 0], ['保密', gender[2] || 0]]);
       renderAge();
       renderHours();
-      platformFunnel(activityPanel.body, data.audience);
+      trend(activeChart,data.periods,{viewers:'观看人数'},activeGroup,data.periods.length===1);
     }
     function renderAge() {
       const { viewers, age } = data.audience;
@@ -587,72 +790,223 @@
       lastWidth = width;
       renderGrowth();
       renderProcessing();
-      renderAge();
-      renderHours();
+      renderAudience();
     });
     resize.observe(grid);
     resize.observe(overview);
     resize.observe(growthPanel.body);
 
-    async function load() {
-      const from = start.value, to = end.value, granularity = group.value;
-      if (from > to || Date.parse(to) - Date.parse(from) >= 366 * 86400000) {
-        status.textContent = '请选择不超过 366 天的日期范围，结束日期不能早于开始日期。';
-        status.dataset.error = 'true';
-        return;
-      }
-      refresh.disabled = true;
-      results.setAttribute('aria-busy', 'true');
-      overview.setAttribute('aria-busy', 'true');
-      status.dataset.error = 'false';
-      status.textContent = '正在读取统计数据…';
-      try {
-        data = await api('statistics/dashboard?' + new URLSearchParams({ start: from, end: to, group: granularity }));
-        if (!grid.isConnected) return;
-        activeGroup = granularity;
-        const pendingReports = data.reports.reduce((sum, report) => sum + report.count, 0);
-        function pendingMetric(key, label, count) {
-          const cell = metric(label, count);
-          const section = pendingSection(key, data.reports);
-          if (section) {
-            const link = element('a', '前往', 'statistics-go');
-            link.href = '/admin/' + section + '?state=0';
-            link.setAttribute('aria-label', '前往' + label);
-            cell.querySelector('.statistics-metric-label').append(link);
-          }
-          return cell;
-        }
-        cards.replaceChildren(
-          pendingMetric('videos', '待审视频', data.pending.videos),
-          pendingMetric('profiles', '待审资料', data.pending.profiles),
-          pendingMetric('reports', '待处理举报', pendingReports),
-          metric(growth.registrations, data.totals.registrations),
-          metric(growth.publications, data.totals.publications),
-          metric(growth.plays, data.totals.plays));
-        results.hidden = false;
-        lastWidth = grid.clientWidth;
-        renderGrowth();
-        renderProcessing();
-        reportDistribution(reportPanel.body, data.reports);
-        ranking(rankingPanel.body, data.popular);
-        renderAudience();
-        videoTags(tagsPanel.body, data.tags);
-        status.textContent = (from === to ? (from === today ? '今日 · ' : '') + from : from + ' 至 ' + to) + '（北京时间）';
-      } catch (error) {
-        results.hidden = true;
-        cards.replaceChildren();
-        status.dataset.error = 'true';
-        status.textContent = `暂时无法加载统计数据。${error.message}`;
-      } finally {
-        refresh.disabled = false;
-        results.setAttribute('aria-busy', 'false');
-        overview.setAttribute('aria-busy', 'false');
+    function rows(panel, entries, bars=false) {
+      const max = Math.max(1,...entries.map(([,v])=>Number(v)||0));
+      panel.body.replaceChildren();
+      if (!entries.length) panel.body.append(element('p','所选时段暂无数据','statistics-empty'));
+      for (const [label,value] of entries) {
+        const line = element('div',null,'stats-line');
+        line.append(element('span',label),element('strong',typeof value==='number'?format.format(value):value));
+        if (bars) line.style.setProperty('--amount',value/max*100+'%');
+        panel.body.append(line);
       }
     }
-    form.onsubmit = event => {
-      event.preventDefault();
-      if (!refresh.disabled) load();
-    };
+    function heatmap(items) {
+      const samples = Array(7).fill(0);
+      for(let day=applied.start; day<=applied.end; day=shift(day,1)) samples[(new Date(day).getUTCDay()+6)%7]++;
+      const cells = Array.from({length:7},()=>Array(24).fill(0));
+      items.forEach(({weekdayIndex:i,h,viewers})=>cells[i][h]=viewers/samples[i]);
+      const peak = Math.max(1,...cells.flat());
+      const table = element('table',null,'stats-heat');
+      table.setAttribute('aria-label','每小时日均观看人数');
+      const head = table.createTHead().insertRow();
+      head.append(element('th','星期'));
+      for(let h=0;h<24;h++) head.append(element('th',h));
+      const body = table.createTBody();
+      cells.forEach((line,i)=>{
+        const row=body.insertRow();
+        row.append(element('th','一二三四五六日'[i]));
+        line.forEach((v,h)=>{
+          const cell=row.insertCell();
+          if (!samples[i]) return;
+          cell.style.backgroundColor='rgba(0,153,206,'+(.06+.94*v/peak)+')';
+          cell.title='周'+'一二三四五六日'[i]+' '+h+' 时 · 日均 '+format.format(v)+' 人';
+          cell.setAttribute('aria-label',cell.title);
+        });
+      });
+      const hint=element('small','颜色越深，观看人数越多 · 峰值 '+format.format(Math.max(...cells.flat()))+' 人');
+      table.onpointerover=e=>{if(e.target.title) hint.textContent=e.target.title;};
+      heat.body.className='stats-heat-wrap';
+      heat.body.replaceChildren(table,hint);
+    }
+    function renderViewing(summary, retention) {
+      active.card.querySelector('p').textContent =
+        '人数统计截至 ' + applied.end + '，每个时段内同一注册用户多次有效观看只计 1 人。';
+      viewerCounts.replaceChildren();
+      for (const [label, count] of [['当日观看', summary.dau], ['近 7 天观看', summary.wau], ['近 30 天观看', summary.mau]]) {
+        const item = element('div');
+        item.append(element('small', label), element('strong', format.format(count)));
+        viewerCounts.append(item);
+      }
+      loyalty.body.replaceChildren();
+      for (const day of [1, 7, 30]) {
+        const item = retention.find(row => Number(row.n) === day);
+        const row = element('div', null, 'stats-retention-row');
+        const label = day === 1 ? '次日留存' : '第 ' + day + ' 天留存';
+        row.append(element('span', label));
+        if (item && item.eligible > 0) {
+          const ratio = item.returnedUsers / item.eligible;
+          const track = element('div', null, 'stats-retention-track');
+          track.setAttribute('aria-hidden', 'true');
+          const fill = element('div');
+          fill.style.width = ratio * 100 + '%';
+          track.append(fill);
+          row.append(element('strong', percent.format(ratio)), track,
+            element('small', format.format(item.eligible) + ' 人中有 ' + format.format(item.returnedUsers) + ' 人当天观看'));
+        } else {
+          row.append(element('small', '暂无符合统计条件的用户'));
+        }
+        loyalty.body.append(row);
+      }
+      loyalty.body.append(element('small', '仅统计指定日期已结束的用户。例如，12 月 1 日注册的用户，第 7 天留存看的是 12 月 8 日当天是否观看。'));
+    }
+
+    function renderEfficiency(target, incoming, completed, outcomes, seconds) {
+      const report = target === reportEfficiency;
+      const counts = element('div', null, 'stats-efficiency-counts');
+      const net = incoming - completed;
+      for (const [label, value, tone] of [
+        [report ? '新增举报' : '新增审核', incoming, 'incoming'],
+        [report ? '已处理' : '完成审核', completed, 'completed'],
+        ['净增', net, net > 0 ? 'increase' : net < 0 ? 'decrease' : 'unchanged']
+      ]) {
+        const item = element('div');
+        const sign = label === '净增' && value > 0 ? '+' : '';
+        item.append(element('small', label), element('strong', sign + format.format(value), tone));
+        counts.append(item);
+      }
+      const rate = element('div', null, 'stats-efficiency-line');
+      rate.append(element('span', report ? '举报处置占比' : '审核通过率'));
+      if (report) {
+        const help = element('details', null, 'stats-efficiency-help');
+        const toggle = element('summary', 'ⓘ');
+        toggle.setAttribute('aria-label', '查看举报处置占比说明');
+        help.append(toggle, element('span', '已处理的举报中，采取删除、下架或禁用措施的比例。'));
+        rate.append(help);
+      }
+      const ratio = completed ? outcomes / completed : null;
+      rate.append(element('strong', ratio === null ? '—' : percent.format(ratio)));
+      const track = element('div', null, 'stats-efficiency-track');
+      track.setAttribute('aria-hidden', 'true');
+      const fill = element('div');
+      fill.style.width = (ratio ?? 0) * 100 + '%';
+      track.append(fill);
+      const elapsed = element('div', null, 'stats-efficiency-line');
+      elapsed.append(element('span', report ? '平均处理耗时' : '平均审核耗时'),
+        element('strong', seconds == null ? '—' : duration(Math.round(seconds / 60))));
+      target.body.replaceChildren(counts, rate, track, elapsed);
+    }
+
+    function renderSummary() {
+      const {summary:s,interactions,retention,audit,handling}=data.insights;
+      const total = {...data.totals, viewers:data.audience.viewers, interactions:0};
+      const previous = {...s,interactions:0};
+      const kinds = {};
+      const buckets = new Map(data.insights.active.map(row=>[row.bucket,row.viewers]));
+      for (const p of data.periods) {
+        p.metrics.viewers=buckets.get(p.date)||0;
+        p.metrics.interactions=0;
+      }
+      for (const {kind,eventDay,amount,prior} of interactions) {
+        previous.interactions+=Number(prior);
+        total.interactions+=Number(amount);
+        kinds[kind]=(kinds[kind]||0)+Number(amount);
+        if (amount) data.periods.findLast(p=>p.date<=eventDay).metrics.interactions+=Number(amount);
+      }
+      cards.replaceChildren();
+      for(const [key,label] of Object.entries({registrations:growth.registrations,viewers:'观看活跃用户',publications:growth.publications,plays:growth.plays,interactions:'互动总量'})) {
+        const cell=metric(label,total[key]), base=previous[key], delta=total[key]-base;
+        const change=base ? (delta>0?'↑ ':delta<0?'↓ ':'')+percent.format(Math.abs(delta)/base) : delta?'上期为 0':'持平';
+        const note=element('small','较上期 '+change,'stats-change');
+        note.title='上期 '+format.format(base);
+        const link=button(label,()=>{
+          const target = key === 'viewers' ? active : key === 'interactions' ? breakdown : growthPanel;
+          target.card.scrollIntoView({block:'center'});
+        });
+        link.classList.add('stats-jump');
+        cell.querySelector('.statistics-metric-label').replaceChildren(link);
+        cell.firstChild.append(note);
+        const values = data.periods.map(p=>p.metrics[key]);
+        if (values.length>1) {
+          const peak=Math.max(1,...values);
+          const spark=svgElement('svg',{viewBox:'0 0 100 22',preserveAspectRatio:'none','aria-hidden':true,class:'stats-spark'});
+          const points=values.map((v,i)=>[100*i/(values.length-1),20-18*v/peak].join(',')).join(' ');
+          spark.append(svgElement('polygon',{points:'0,22 '+points+' 100,22',fill:'#d9eff9'}),
+            svgElement('polyline',{points,stroke:'#0088b8','stroke-width':1.5,'vector-effect':'non-scaling-stroke',fill:'none'}));
+          cell.firstChild.append(spark);
+        }
+        cell.dataset.key=key;
+        cell.hidden=!enabled.has(key);
+        cards.append(cell);
+      }
+      rows(scale,[['累计注册用户',s.users],['当前公开视频',s.videos],['累计有效播放',s.allPlays],['有公开视频的创作者',s.creators]]);
+      const interactionTypes = [
+        ['likes', '#ff71a4', '#f74485'], ['coins', '#ffc674', '#efa746'],
+        ['favorites', '#b39afa', '#9371eb'], ['shares', '#76dac2', '#32b699'],
+        ['comments', '#69d1f3', '#16a8dc'], ['danmaku', '#829bfa', '#526fd9']
+      ];
+      distribution(breakdown.body, '互动总量', interactionTypes.map(([key, color, activeColor]) => ({
+        label: rankLabels[key], color, activeColor, count: kinds[key] || 0, unit: key === 'coins' ? '枚' : '条'
+      })));
+      const share=(a,b)=>b?percent.format(a/b):'—';
+      rows(activityPanel,[['截至期末注册用户',data.audience.platformUsers],['观看活跃用户',total.viewers],['观看活跃占比',share(total.viewers,data.audience.platformUsers)],['期间新注册观看用户',s.fresh],['此前注册观看用户',total.viewers-s.fresh]]);
+      renderViewing(s, retention);
+      for(const [key,p] of [['categories',categories],['authors',authors]]) rows(p,data.insights[key].map(r=>[r.label,r.amount]),true);
+      const passed=total.videoApproved+total.profileApproved, completed=passed+total.videoReturned+total.profileReturned;
+      renderEfficiency(auditEfficiency, audit.incoming, completed, passed, audit.secondsAvg);
+      renderEfficiency(reportEfficiency, total.reportsNew, total.reportsHandled, handling.actionsTaken, handling.secondsAvg);
+      heatmap(data.insights.heat);
+    }
+    let lastSuccess='';
+    async function load() {
+      if (refresh.disabled) return;
+      const from=start.value,to=end.value,granularity=group.value;
+      if (!form.reportValidity() || from>to || Date.parse(to)-Date.parse(from)>=366*86400000) {
+        status.textContent='请选择不超过 366 天的有效日期范围。'+lastSuccess;
+        status.dataset.error='true';
+        return;
+      }
+      const fields=[...form.elements,...presets.children];
+      fields.forEach(field=>field.disabled=true);
+      overview.setAttribute('aria-busy','true');
+      status.dataset.error='false';
+      status.textContent='正在读取统计数据… '+lastSuccess;
+      try {
+        const query={start:from,end:to,group:granularity};
+        const next=await api('statistics/dashboard?'+new URLSearchParams(query));
+        if (!grid.isConnected) return;
+        data=next;
+        applied=query;
+        rankCache.clear();
+        rankCache.set('plays', data.popular);
+        activeGroup=granularity;
+        results.hidden=false;
+        renderSummary();
+        lastWidth=grid.clientWidth;
+        renderGrowth();
+        renderProcessing();
+        renderRank();
+        renderAudience();
+        videoTags(tagsPanel.body,data.tags);
+        download.disabled=false;
+        lastSuccess=from+' 至 '+to+' · 北京时间 · '+stamp()+' 更新 · 对比前一等长周期，含今日时截至同一时刻';
+        status.textContent=lastSuccess;
+      } catch(error) {
+        status.dataset.error='true';
+        status.textContent='统计更新失败，请重新查询。'+(lastSuccess?'保留上次结果 '+lastSuccess:error.message);
+      } finally {
+        fields.forEach(field=>field.disabled=false);
+        overview.setAttribute('aria-busy','false');
+      }
+    }
+    form.onsubmit = event => {event.preventDefault();load();};
+    loadLive();
     load();
   };
 })();
