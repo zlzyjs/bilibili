@@ -536,6 +536,43 @@ adminLoginEntry.onclick = () => {
   adminLoginForm.elements.phone.focus();
 };
 loginDialog.addEventListener('close', () => adminLoginForm.reset());
+
+function recoveryApi(action, data) {
+  return authApi(action.replace(/^password/, 'recovery'), data || {});
+}
+
+for (const form of [loginForm, adminLoginForm]) {
+  const forgot = document.createElement('button');
+  forgot.type = 'button';
+  forgot.className = 'forgot-password';
+  forgot.textContent = '忘记密码？';
+  const status = form.querySelector('[role="status"]');
+  const line = document.createElement('div');
+  line.className = 'login-feedback';
+  status.before(line);
+  line.append(status, forgot);
+  forgot.onclick = () => {
+    const admin = form === adminLoginForm;
+    form.hidden = adminLoginEntry.hidden = true;
+    form.elements.password.value = '';
+    resetPasswordVisibility();
+    setMascots(false);
+    openPasswordChange(recoveryApi, '', () => {
+      status.textContent = '密码已重置，请使用新密码登录';
+    }, {
+      host: loginDialog,
+      phone: form.elements.phone.value,
+      restore(phone) {
+        adminLoginEntry.hidden = false;
+        if (!loginDialog.open) return;
+        form.elements.phone.value = phone;
+        status.textContent = '';
+        if (admin) adminLoginEntry.click();
+        else showAuthView('login');
+      }
+    });
+  };
+}
 adminLoginForm.onsubmit = async event => {
   event.preventDefault();
   const button = adminLoginForm.querySelector('[type="submit"]');

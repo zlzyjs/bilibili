@@ -1,6 +1,6 @@
-﻿function openPasswordChange(api, maskedPhone, onSuccess) {
+﻿function openPasswordChange(api, maskedPhone, onSuccess, recovery) {
   if (document.querySelector('.password-change')) return;
-  const dialog = document.createElement('dialog');
+  const dialog = document.createElement(recovery ? 'section' : 'dialog');
   dialog.className = 'password-change';
   dialog.setAttribute('aria-labelledby', 'pc-title');
   dialog.innerHTML = `
@@ -34,7 +34,7 @@
       <p role="alert"></p>
       <footer><button type="button" class="pc-back">取消</button><button type="submit" class="pc-next"></button></footer>
     </form>`;
-  document.body.append(dialog);
+  (recovery?.host || document.body).append(dialog);
   const find = selector => dialog.querySelector(selector);
   const phone = find('#pc-phone'), slider = find('#pc-slider'), next = find('.pc-next');
   const back = find('.pc-back'), feedback = find('[role=alert]');
@@ -42,6 +42,12 @@
   const scene = find('.pc-scene'), piece = find('.pc-piece'), background = find('.pc-background');
   let step, verification, puzzleId, revision = 0;
   find('strong').textContent = maskedPhone || '';
+  if (recovery) {
+    phone.value = recovery.phone;
+    find('fieldset p').textContent = '请输入需要找回密码的账号手机号。';
+    find('h2').hidden = true;
+    dialog.setAttribute('aria-labelledby', 'login-title');
+  }
   slider.oninput = () => {
     piece.style.left = (Number(slider.value) / 360 * 100) + '%';
     slider.style.setProperty('--progress', (Number(slider.value) / 3) + '%');
@@ -93,20 +99,38 @@
   function show(index, message = '') {
     revision++;
     step = index;
-    find('h2').textContent = ['确认手机号', '人机认证', '设置新密码'][step];
-    next.textContent = ['确认', '验证', '确认修改'][step];
-    back.textContent = step === 1 ? '上一步' : '取消';
+    const title = recovery ? recovery.host.querySelector('#login-title') : find('h2');
+    title.textContent = [recovery ? '忘记密码' : '确认手机号', '人机认证', '设置新密码'][step];
+    next.textContent = ['确认', '验证', recovery ? '重置密码' : '确认修改'][step];
+    back.textContent = step === 1 ? '上一步' : recovery ? '返回登录' : '取消';
     feedback.textContent = message;
     dialog.querySelectorAll('fieldset').forEach((group, i) => {
       group.disabled = group.hidden = i !== step;
     });
     if (step === 1) loadPuzzle();
-    if (step === 2) phone.value = '';
-    if (dialog.open) find('fieldset:not([hidden]) input').focus();
+    if (step === 2) {
+      if (recovery) recovery.phone = phone.value;
+      phone.value = '';
+    }
+    if (dialog.open || recovery) find('fieldset:not([hidden]) input').focus();
   }
-  back.onclick = () => step === 1 ? show(0) : dialog.close();
-  dialog.oncancel = event => { if (next.disabled) event.preventDefault(); };
-  dialog.onclose = () => { revision++; find('form').reset(); dialog.remove(); };
+  function cleanup() {
+    revision++;
+    find('form').reset();
+    dialog.remove();
+    recovery?.host.removeEventListener('close', cleanup);
+    recovery?.host.removeEventListener('cancel', preventBusyClose);
+    if (recovery) recovery.restore(recovery.phone);
+  }
+  function preventBusyClose(event) { if (next.disabled) event.preventDefault(); }
+  back.onclick = () => step === 1 ? show(0) : recovery ? cleanup() : dialog.close();
+  if (recovery) {
+    recovery.host.addEventListener('close', cleanup);
+    recovery.host.addEventListener('cancel', preventBusyClose);
+  } else {
+    dialog.oncancel = preventBusyClose;
+    dialog.onclose = cleanup;
+  }
   find('form').onsubmit = async event => {
     event.preventDefault();
     if (next.disabled) return;
@@ -128,7 +152,9 @@
         const newPassword = find('#pc-password').value, confirmation = find('#pc-repeat').value;
         if (newPassword !== confirmation) throw Error('两次输入的新密码不一致');
         await api('password', { newPassword, confirmation, verification });
-        dialog.close();
+        if (recovery && !recovery.host.open) return;
+        if (recovery) cleanup();
+        else dialog.close();
         onSuccess();
       }
     } catch (error) {
@@ -152,5 +178,5 @@
     }
   };
   show(0);
-  dialog.showModal();
+  if (!recovery) dialog.showModal();
 }

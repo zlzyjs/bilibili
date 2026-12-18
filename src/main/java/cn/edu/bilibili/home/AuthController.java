@@ -230,7 +230,47 @@ class AuthController {
 
     record PasswordCheck(String phone, String puzzleId, Integer position) {}
     record PasswordChange(String newPassword, String confirmation, String verification) {}
-    private record PasswordGrant(String uid, String sessionId, String token, long expires) {}
+    private record PasswordGrant(String uid, String sessionId, String token, long expires, String version) {}
+
+    private static final String RECOVERY = "password.recovery";
+    // Phone + puzzle recovery is only for the locally hosted classroom demo.
+    @org.springframework.beans.factory.annotation.Value("${server.address:}")
+    private String serverAddress;
+
+    @PostMapping("/recovery/puzzle")
+    ResponseEntity<?> recoveryPuzzle(HttpServletRequest request) throws java.io.IOException {
+        if (!validCsrf(request)) return csrfError();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(PasswordPuzzle.create(request.getSession(false), RECOVERY));
+    }
+
+    @PostMapping("/recovery/verify")
+    ResponseEntity<?> verifyRecovery(@RequestBody PasswordCheck input, HttpServletRequest request) {
+        if (!validCsrf(request)) return csrfError();
+        HttpSession session = request.getSession(false);
+        if (!"127.0.0.1".equals(serverAddress) && !"::1".equals(serverAddress))
+            return error(HttpStatus.FORBIDDEN, "演示找回功能仅适用于本地运行的服务");
+        var result = PasswordPuzzle.consume(session, RECOVERY, input.puzzleId(), input.position());
+        if (result != PasswordPuzzle.Result.MATCHED) return error(HttpStatus.BAD_REQUEST, result.message);
+        if (!validPhone(input.phone())) return error(HttpStatus.BAD_REQUEST,"请输入有效的 11 位手机号");
+        var account = jdbc.sql("SELECT CAST(UID AS CHAR) AS UID, Password FROM usertable WHERE Phone=:phone AND AccountStatus='active'")
+                .param("phone",input.phone()).query((rs,n) -> Map.entry(rs.getString("UID"),rs.getString("Password")))
+                .optional().orElse(null);
+        if (account == null) return error(HttpStatus.BAD_REQUEST,"未找到可用账号，请核对手机号");
+        String token = UUID.randomUUID().toString();
+        session.setAttribute(RECOVERY, new PasswordGrant(account.getKey(), session.getId(), token,
+                System.currentTimeMillis()+300000, passwordVersion(account.getValue())));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("verification",token));
+    }
+
+    @PostMapping("/recovery")
+    ResponseEntity<?> resetPassword(@RequestBody PasswordChange input, HttpServletRequest request) {
+        if (!validCsrf(request)) return csrfError();
+        HttpSession session = request.getSession(false);
+        if (!(session.getAttribute(RECOVERY) instanceof PasswordGrant grant))
+            return error(HttpStatus.PRECONDITION_FAILED, "验证已失效，请重新验证手机号");
+        return applyPassword(input, grant.uid(), session, grant);
+    }
 
     @PostMapping("/password/verify")
     ResponseEntity<?> verifyPasswordChange(@RequestBody PasswordCheck input, HttpServletRequest request) {
@@ -262,7 +302,8 @@ class AuthController {
             return error(HttpStatus.BAD_REQUEST, "手机号与当前账号不匹配，请重新输入");
         String token = UUID.randomUUID().toString();
         session.removeAttribute("password.phoneFails");
-        session.setAttribute("password.grant", new PasswordGrant(uid, session.getId(), token, System.currentTimeMillis()+300000));
+        session.setAttribute("password.grant", new PasswordGrant(uid, session.getId(), token, System.currentTimeMillis()+300000,
+                (String) session.getAttribute(PASSWORD_VERSION)));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("verification", token));
     }
 
@@ -275,8 +316,11 @@ class AuthController {
     }
 
     ResponseEntity<?> updateOwnPassword(PasswordChange input, String uid, HttpSession session) {
-        if (!(session.getAttribute("password.grant") instanceof PasswordGrant grant)
-                || !grant.uid().equals(uid) || !grant.sessionId().equals(session.getId())
+        return applyPassword(input, uid, session, (PasswordGrant)session.getAttribute("password.grant"));
+    }
+
+    private ResponseEntity<?> applyPassword(PasswordChange input, String uid, HttpSession session, PasswordGrant grant) {
+        if (grant == null || !grant.uid().equals(uid) || !grant.sessionId().equals(session.getId())
                 || !grant.token().equals(input.verification()) || grant.expires() <= System.currentTimeMillis())
             return error(HttpStatus.PRECONDITION_FAILED, "验证已失效，请重新验证手机号");
         if (!validNewPassword(input.newPassword()))
@@ -297,7 +341,7 @@ class AuthController {
                 UPDATE usertable SET Password=:hash WHERE UID=CAST(:uid AS UNSIGNED)
                 AND AccountStatus='active' AND SHA2(Password,256)=:version
                 """).param("hash", passwords.encode(input.newPassword())).param("uid", uid)
-                .param("version", session.getAttribute(PASSWORD_VERSION)).update();
+                .param("version", grant.version()).update();
         if (changed != 1) return error(HttpStatus.CONFLICT, "账号状态已变化，请重新登录");
         session.invalidate();
         return ResponseEntity.noContent().build();
