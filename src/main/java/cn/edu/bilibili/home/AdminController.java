@@ -29,6 +29,8 @@ class AdminController {
     @ExceptionHandler(ResponseStatusException.class)
     org.springframework.http.ResponseEntity<Map<String,String>> error(ResponseStatusException e){return org.springframework.http.ResponseEntity.status(e.getStatusCode()).body(Map.of("message",Objects.requireNonNullElse(e.getReason(),"请求失败")));}
     private ResponseStatusException fail(HttpStatus status,String message){return new ResponseStatusException(status,message);}
+    private String scalar(String sql,Object... args){var rows=db.queryForList(sql,args);return rows.isEmpty()||rows.get(0).isEmpty()?"":Objects.toString(rows.get(0).values().iterator().next(),"");}
+    private static String targetLabel(String targetType){String[] names={"视频","弹幕","评论","回复","私信","用户"};try{return names[Integer.parseInt(Objects.toString(targetType,"-1"))];}catch(NumberFormatException|ArrayIndexOutOfBoundsException e){return "未指定";}}
     private void csrf(HttpServletRequest r){if(!auth.validCsrf(r))throw fail(HttpStatus.FORBIDDEN,"页面会话已失效，请刷新重试");}
 
     @PostMapping("/phone")
@@ -71,6 +73,7 @@ class AdminController {
         r.changeSessionId();r.getSession().removeAttribute("auth.uid");r.getSession().removeAttribute("auth.csrf");
         r.getSession().removeAttribute("admin.id");r.getSession().setAttribute("admin.uid",a.get("UID").toString());
         r.getSession().setAttribute(AuthController.PASSWORD_VERSION,AuthController.passwordVersion(String.valueOf(a.get("Password"))));
+        AdminOperationLogs.describe(r,"登录后台");
         return me(r);
     }
     private Map<String,Object> current(HttpServletRequest r){
@@ -79,7 +82,7 @@ class AdminController {
         a.put("IsSuperAdmin",access.superUser(uid)?1:0);return a;
     }
     @GetMapping("/me") Map<String,Object> me(HttpServletRequest r){var a=current(r);var ids=access.effective(a.get("UID"));a.put("permissionIds",ids);a.put("roles",db.queryForList("SELECT CAST(r.RoleID AS CHAR) RoleID,r.RoleName FROM userroletable ur JOIN roletable r USING(RoleID) WHERE ur.UID=? AND r.RoleStatus='active' ORDER BY r.RoleID",a.get("UID")));a.put("permissions",AdminPermissions.CATALOG.stream().filter(e->ids.contains(e.id())&&e.type().equals("page")).map(AdminPermissions.Entry::section).toList());return a;}
-    @PostMapping("/logout") void logout(HttpServletRequest r){csrf(r);current(r);r.getSession().invalidate();}
+    @PostMapping("/logout") void logout(HttpServletRequest r){csrf(r);current(r);AdminOperationLogs.describe(r,"退出登录");r.getSession().invalidate();}
     private void allowed(Map<String,Object>a,String section){access.require(a.get("UID"),section,"");}
     @GetMapping("/profiles/{auditId}/avatar")
     org.springframework.http.ResponseEntity<org.springframework.core.io.Resource> profileAvatar(@PathVariable String auditId,HttpServletRequest r){
@@ -196,8 +199,23 @@ class AdminController {
                 String reason=text(b,"reason",255);int result=Integer.parseInt(b.getOrDefault("result","-1"));
                 if(TARGETS.containsKey(section)){
                     if(db.queryForObject("SELECT COUNT(*) FROM reporttable WHERE ReportID=? AND TargetType=?",Integer.class,id,TARGETS.get(section))!=1)throw fail(HttpStatus.BAD_REQUEST,"举报不属于当前模块");
+                    boolean keep="keep".equals(operation);
+                    switch(section){
+                        case "report-users"->AdminOperationLogs.describe(r,"处理用户举报：{}用户「{}」，处理意见：{}",keep?"保留":"禁用",
+                                scalar("SELECT COALESCE(u.Name,'未知用户') FROM reporttable r LEFT JOIN usertable u ON u.UID=r.TargetID WHERE r.ReportID=?",id),reason);
+                        case "report-videos"->AdminOperationLogs.describe(r,"处理视频举报：{}视频《{}》，处理意见：{}",keep?"保留":"下架",
+                                scalar("SELECT COALESCE(v.VideoTitle,'未知视频') FROM reporttable r LEFT JOIN videotable v ON v.VideoID=r.TargetID WHERE r.ReportID=?",id),reason);
+                        default->{
+                            String subject=switch(section){case "report-danmaku"->"弹幕";case "report-comments"->"评论";default->"回复";};
+                            AdminOperationLogs.describe(r,"处理{}举报：{}，处理意见：{}",subject,(keep?"保留":"删除")+subject,reason);
+                        }
+                    }
                     db.update("CALL sp_admin_handle_report(?,?,?,?)",id,admin,result,reason);
                 }else if(section.equals("profiles")){
+                    String oldName=scalar("SELECT u.Name FROM audittable a JOIN userprofileaudittable p ON p.UserProfileAuditID=a.TargetID JOIN usertable u ON u.UID=p.UID WHERE a.TargetType=0 AND a.AuditID=?",id);
+                    String newName=scalar("SELECT p.Name FROM audittable a JOIN userprofileaudittable p ON p.UserProfileAuditID=a.TargetID WHERE a.TargetType=0 AND a.AuditID=?",id);
+                    if(result==1)AdminOperationLogs.describe(r,"通过用户「{}」的昵称修改申请，新昵称「{}」，审核意见：{}",oldName,newName,reason);
+                    else AdminOperationLogs.describe(r,"退回用户「{}」的昵称修改申请，审核意见：{}",oldName,reason);
                     db.update("CALL sp_admin_review_profile_audit(?,?,?,?)",id,admin,result,reason);
                     if(result==1)db.update("""
                             INSERT INTO systemnotificationtable(ReceiverUID,NotificationContent)
@@ -205,20 +223,67 @@ class AdminController {
                             FROM userprofileaudittable p JOIN audittable a
                               ON a.TargetType=0 AND a.TargetID=p.UserProfileAuditID
                             WHERE a.AuditID=?""",id);
-                }else db.update("CALL sp_admin_review_video_audit(?,?,?,?)",id,admin,result,reason);
+                }else{
+                    String title=scalar("SELECT p.VideoTitle FROM audittable a JOIN videopendingaudittable p ON p.PendingAuditID=a.TargetID WHERE a.TargetType=1 AND a.AuditID=?",id);
+                    if(result==1)AdminOperationLogs.describe(r,"通过视频《{}》的投稿审核，审核意见：{}",title,reason);
+                    else AdminOperationLogs.describe(r,"退回视频《{}》的投稿审核，审核意见：{}",title,reason);
+                    db.update("CALL sp_admin_review_video_audit(?,?,?,?)",id,admin,result,reason);
+                }
             }else tx.executeWithoutResult(status->{
                 switch(section){
-                    case "profile":db.update("UPDATE usertable SET Name=? WHERE UID=?",text(b,"Name",16),admin);break;
-                    case "categories":
-                        if(action.equals("delete"))db.update("DELETE FROM videocategorytable WHERE CategoryID=?",id);
-                        else if(id.isEmpty())db.update("INSERT INTO videocategorytable(CategoryName,CategoryDescription) VALUES(?,?)",text(b,"CategoryName",80),b.get("CategoryDescription"));
-                        else db.update("UPDATE videocategorytable SET CategoryName=?,CategoryDescription=? WHERE CategoryID=?",text(b,"CategoryName",80),b.get("CategoryDescription"),id);break;
-                    case "report-types":
-                        if(action.equals("enable")||action.equals("delete"))
+                    case "profile"->{
+                        String next=text(b,"Name",16),old=scalar("SELECT Name FROM usertable WHERE UID=?",admin);
+                        if(old.equals(next))AdminOperationLogs.describe(r,"保存个人资料，昵称未变更");
+                        else AdminOperationLogs.describe(r,"将个人昵称由「{}」修改为「{}」",old,next);
+                        db.update("UPDATE usertable SET Name=? WHERE UID=?",next,admin);
+                    }
+                    case "categories"->{
+                        if(action.equals("delete")){
+                            String name=scalar("SELECT COALESCE(CategoryName,'未知分区') FROM videocategorytable WHERE CategoryID=?",id);
+                            AdminOperationLogs.describe(r,"删除视频分区「{}」",name);
+                            db.update("DELETE FROM videocategorytable WHERE CategoryID=?",id);
+                        }else if(id.isEmpty()){
+                            String name=text(b,"CategoryName",80);
+                            AdminOperationLogs.describe(r,"新增视频分区「{}」",name);
+                            db.update("INSERT INTO videocategorytable(CategoryName,CategoryDescription) VALUES(?,?)",name,b.get("CategoryDescription"));
+                        }else{
+                            String next=text(b,"CategoryName",80),nextDesc=Objects.toString(b.get("CategoryDescription"),"");
+                            String old=scalar("SELECT COALESCE(CategoryName,'未知分区') FROM videocategorytable WHERE CategoryID=?",id);
+                            String oldDesc=scalar("SELECT COALESCE(CategoryDescription,'') FROM videocategorytable WHERE CategoryID=?",id);
+                            boolean renamed=!old.equals(next),descChanged=!oldDesc.equals(nextDesc);
+                            if(!renamed&&!descChanged)AdminOperationLogs.describe(r,"保存视频分区「{}」，内容未变更",next);
+                            else if(renamed&&descChanged)AdminOperationLogs.describe(r,"将视频分区「{}」修改为「{}」，并调整分区描述",old,next);
+                            else if(renamed)AdminOperationLogs.describe(r,"将视频分区「{}」修改为「{}」",old,next);
+                            else AdminOperationLogs.describe(r,"调整视频分区「{}」的分区描述",next);
+                            db.update("UPDATE videocategorytable SET CategoryName=?,CategoryDescription=? WHERE CategoryID=?",next,b.get("CategoryDescription"),id);
+                        }
+                    }
+                    case "report-types"->{
+                        if(action.equals("enable")||action.equals("delete")){
+                            String name=scalar("SELECT COALESCE(ReportTypeName,'未知类型') FROM reporttypetable WHERE ReportTypeID=?",id);
+                            AdminOperationLogs.describe(r,action.equals("enable")?"启用举报类型「{}」":"停用举报类型「{}」",name);
                             db.update("UPDATE reporttypetable SET ReportTypeStatus=? WHERE ReportTypeID=?",action.equals("enable")?1:0,id);
-                        else if(id.isEmpty())db.update("INSERT INTO reporttypetable(ReportTypeName,ReportTypeDescription,TargetType,ReportTypeStatus) VALUES(?,?,?,?)",text(b,"ReportTypeName",30),text(b,"ReportTypeDescription",5000),b.get("TargetType"),b.get("ReportTypeStatus"));
-                        else db.update("UPDATE reporttypetable SET ReportTypeName=?,ReportTypeDescription=?,TargetType=?,ReportTypeStatus=? WHERE ReportTypeID=?",text(b,"ReportTypeName",30),text(b,"ReportTypeDescription",5000),b.get("TargetType"),b.get("ReportTypeStatus"),id);break;
-                    default:throw fail(HttpStatus.BAD_REQUEST,"不支持的操作");
+                        }else if(id.isEmpty()){
+                            String name=text(b,"ReportTypeName",30);
+                            AdminOperationLogs.describe(r,"新增举报类型「{}」（适用对象：{}）",name,targetLabel(b.get("TargetType")));
+                            db.update("INSERT INTO reporttypetable(ReportTypeName,ReportTypeDescription,TargetType,ReportTypeStatus) VALUES(?,?,?,?)",name,text(b,"ReportTypeDescription",5000),b.get("TargetType"),b.get("ReportTypeStatus"));
+                        }else{
+                            String name=text(b,"ReportTypeName",30),desc=text(b,"ReportTypeDescription",5000);
+                            var old=db.queryForMap("SELECT ReportTypeName,COALESCE(ReportTypeDescription,'') ReportTypeDescription,TargetType,ReportTypeStatus FROM reporttypetable WHERE ReportTypeID=?",id);
+                            String oldName=Objects.toString(old.get("ReportTypeName"),"未知类型");
+                            List<String> changes=new ArrayList<>();
+                            if(!Objects.toString(old.get("ReportTypeDescription"),"").equals(desc))changes.add("调整类型说明");
+                            if(!Objects.toString(old.get("TargetType"),"").equals(Objects.toString(b.get("TargetType"),"")))changes.add("适用对象改为"+targetLabel(b.get("TargetType")));
+                            if(!Objects.toString(old.get("ReportTypeStatus"),"").equals(Objects.toString(b.get("ReportTypeStatus"),"")))changes.add("状态改为"+("1".equals(Objects.toString(b.get("ReportTypeStatus"),""))?"启用":"禁用"));
+                            boolean renamed=!oldName.equals(name);
+                            if(renamed&&changes.isEmpty())AdminOperationLogs.describe(r,"将举报类型「{}」修改为「{}」",oldName,name);
+                            else if(renamed)AdminOperationLogs.describe(r,"将举报类型「{}」修改为「{}」：{}",oldName,name,String.join("，",changes));
+                            else if(!changes.isEmpty())AdminOperationLogs.describe(r,"修改举报类型「{}」：{}",name,String.join("，",changes));
+                            else AdminOperationLogs.describe(r,"保存举报类型「{}」，内容未变更",name);
+                            db.update("UPDATE reporttypetable SET ReportTypeName=?,ReportTypeDescription=?,TargetType=?,ReportTypeStatus=? WHERE ReportTypeID=?",name,desc,b.get("TargetType"),b.get("ReportTypeStatus"),id);
+                        }
+                    }
+                    default->throw fail(HttpStatus.BAD_REQUEST,"不支持的操作");
                 }
             });
             return Map.of("message","操作成功");
