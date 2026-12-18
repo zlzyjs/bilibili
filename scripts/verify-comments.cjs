@@ -13,7 +13,7 @@ class E {
   const accountEvents = {}, submissions = [], timers = new Map();
   let nextTimer = 0, pendingLoad, replyRows = [], modal;
   const thread = (entry) => entry.children[1].children.find(child=>child.className === 'comment-replies');
-  const context={el,node:(t,c,text)=>Object.assign(new E(),{className:c,textContent:text}),link:(href,text,c)=>Object.assign(new E(),{href,textContent:text,className:c}),shortCount:String,card:()=>new E(),icon:()=>new E(),
+  const context={el,node:(t,c,text)=>Object.assign(new E(),{className:c,textContent:text}),link:(href,text,c)=>Object.assign(new E(),{href,textContent:text,className:c}),shortCount:String,card:()=>new E(),cancelCardPreview:null,icon:()=>new E(),
     AbortController,
     setupCommentMentionCards:()=>({bind(){},hide(){},render(target,text){target.append(text);}}),
     setupCommentTools:(_form,input,update)=>{input.oninput=update;return {tagsForTrimmedText:()=>[],close(){},reset:update};},
