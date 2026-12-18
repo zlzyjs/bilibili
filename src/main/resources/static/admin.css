@@ -116,3 +116,7 @@
 #admin-search [hidden]{display:none}
 #admin-search .log-date:not([hidden]){display:flex;align-items:center;gap:6px;font-size:13px;color:#61666d}
 #admin-search .log-date input{width:auto;padding:0 8px}
+
+.admin-profile-hero { flex-wrap:wrap }
+.admin-profile-actions { display:flex; gap:10px; flex-wrap:wrap; margin-left:auto }
+.admin-profile-actions button { margin-left:0 }

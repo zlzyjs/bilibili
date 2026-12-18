@@ -22,7 +22,9 @@ class AdminAccess {
     String current(HttpServletRequest request){
         ready();
         Object uid=request.getSession(false)==null?null:request.getSession(false).getAttribute("admin.uid");
-        if(uid==null||!member(uid))throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"管理员会话已失效，请重新登录");
+        if(uid==null||!(request.getSession(false).getAttribute(AuthController.PASSWORD_VERSION) instanceof String version)
+                ||!member(uid)||db.queryForObject("SELECT COUNT(*) FROM usertable WHERE UID=? AND SHA2(Password,256)=?",Integer.class,uid,version)==0)
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"管理员会话已失效，请重新登录");
         return uid.toString();
     }
     Set<Long> effective(Object uid){

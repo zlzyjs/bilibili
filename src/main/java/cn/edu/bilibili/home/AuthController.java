@@ -21,6 +21,7 @@ import java.util.UUID;
 @RequestMapping("/api/auth")
 class AuthController {
     private static final String USER_ID = "auth.uid";
+    static final String PASSWORD_VERSION = "auth.passwordVersion";
     private static final String CSRF = "auth.csrf";
     private static final BigInteger MAX_UID = BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE);
     private static final java.security.SecureRandom RANDOM = new java.security.SecureRandom();
@@ -103,22 +104,23 @@ class AuthController {
                 || name.codePoints().anyMatch(Character::isISOControl)) {
             return error(HttpStatus.BAD_REQUEST, "请输入 1 至 16 个字符的昵称");
         }
-        if (!validPassword(input.password()) || !input.password().matches("(?s)^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9]).{8,}$")) {
+        if (!validNewPassword(input.password())) {
             return error(HttpStatus.BAD_REQUEST, "密码至少 8 个字符，须包含大小写字母和数字，最多 72 个 UTF-8 字节");
         }
         var keys = new GeneratedKeyHolder();
+        String hash = passwords.encode(input.password());
         int inserted;
         try {
             inserted = jdbc.sql("""
                     INSERT INTO usertable (Name, Password, LevelID, Phone)
                     SELECT :name, :hash, LevelID, :phone FROM userleveltable WHERE LevelName = 'Lv0'
-                    """).param("phone", input.phone()).param("name", name).param("hash", passwords.encode(input.password())).update(keys);
+                    """).param("phone", input.phone()).param("name", name).param("hash", hash).update(keys);
         } catch (DuplicateKeyException ex) {
             return error(HttpStatus.CONFLICT, "该手机号或昵称已被使用");
         }
         if (inserted != 1) return error(HttpStatus.SERVICE_UNAVAILABLE, "注册暂不可用，缺少初始用户等级");
         String uid = keys.getKey().toString();
-        startSession(request, uid);
+        startSession(request, uid, hash);
         return ResponseEntity.status(HttpStatus.CREATED).body(new Member(uid, name, "Lv0"));
     }
 
@@ -156,8 +158,149 @@ class AuthController {
 
         jdbc.sql("CALL sp_record_login_exp(CAST(:uid AS UNSIGNED))").param("uid", account.member().uid())
                 .query(Integer.class).single();
-        startSession(request, account.member().uid());
+        startSession(request, account.member().uid(), account.hash());
         return ResponseEntity.ok(currentMember(request));
+    }
+
+    record PhoneChange(String newPhone, String confirmation, String currentPassword) {}
+
+    @PostMapping("/phone")
+    ResponseEntity<?> changePhone(@RequestBody PhoneChange input, HttpServletRequest request) {
+        if (!validCsrf(request)) return csrfError();
+        Member member = currentMember(request);
+        if (member == null) return error(HttpStatus.UNAUTHORIZED, "请重新登录");
+        return updateOwnPhone(input, member.uid(), request.getSession(false));
+    }
+
+    ResponseEntity<?> updateOwnPhone(PhoneChange input, String uid, HttpSession session) {
+        if (!validPhone(input.newPhone()))
+            return error(HttpStatus.BAD_REQUEST,"请输入有效的 11 位手机号");
+        if (!input.newPhone().equals(input.confirmation()))
+            return error(HttpStatus.BAD_REQUEST,"两次输入的手机号不一致");
+
+        synchronized (session) {
+            long now = System.currentTimeMillis();
+            if (session.getAttribute("phone.nextAttempt") instanceof Long next && next > now)
+                return error(HttpStatus.TOO_MANY_REQUESTS,"操作频繁，请稍后再试");
+            int attempts = session.getAttribute("phone.attempts") instanceof Integer count ? count : 0;
+            if (attempts >= 5) return error(HttpStatus.TOO_MANY_REQUESTS,"验证失败次数过多，请重新登录");
+            session.setAttribute("phone.nextAttempt",now+2000);
+            session.setAttribute("phone.attempts",attempts+1);
+        }
+        var row = jdbc.sql("SELECT Phone,Password FROM usertable WHERE UID=CAST(:uid AS UNSIGNED)").param("uid",uid).query().singleRow();
+        String password = input.currentPassword();
+        if (!validPassword(password) || !passwords.matches(password,(String)row.get("Password")))
+            return error(HttpStatus.BAD_REQUEST,"当前密码错误");
+        session.removeAttribute("phone.attempts");
+        if (input.newPhone().equals(row.get("Phone"))) return error(HttpStatus.BAD_REQUEST,"新手机号与当前手机号相同");
+        if (jdbc.sql("SELECT COUNT(*) FROM usertable WHERE Phone=:phone").param("phone",input.newPhone()).query(Integer.class).single() > 0)
+            return error(HttpStatus.CONFLICT,"该手机号已被使用");
+        try {
+            // A fresh BCrypt salt revokes old sessions and password grants without changing the login password.
+            int changed = jdbc.sql("""
+                    UPDATE usertable SET Phone=:phone, Password=:hash WHERE UID=CAST(:uid AS UNSIGNED)
+                    AND AccountStatus='active' AND SHA2(Password,256)=:version
+                    """).param("phone",input.newPhone()).param("hash",passwords.encode(password))
+                    .param("uid",uid).param("version",session.getAttribute(PASSWORD_VERSION)).update();
+            if (changed != 1) return error(HttpStatus.CONFLICT,"账号状态已变化，请重新登录");
+        } catch (DuplicateKeyException ex) {
+            return error(HttpStatus.CONFLICT,"该手机号已被使用");
+        }
+        session.invalidate();
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/security")
+    ResponseEntity<?> security(HttpServletRequest request) {
+        Member member = currentMember(request);
+        if (member == null) return error(HttpStatus.UNAUTHORIZED, "请先登录");
+        String phone = jdbc.sql("SELECT Phone FROM usertable WHERE UID=CAST(:uid AS UNSIGNED)")
+                .param("uid", member.uid()).query(String.class).optional().orElse("");
+        String masked = validPhone(phone) ? phone.substring(0,3) + "****" + phone.substring(7) : "未设置";
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("phone", masked));
+    }
+
+    @GetMapping("/password/puzzle")
+    ResponseEntity<?> passwordPuzzle(HttpServletRequest request) throws java.io.IOException {
+        Member member = currentMember(request);
+        if (member == null) return error(HttpStatus.UNAUTHORIZED, "请重新登录");
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(PasswordPuzzle.create(request.getSession(false), member.uid()));
+    }
+
+    record PasswordCheck(String phone, String puzzleId, Integer position) {}
+    record PasswordChange(String newPassword, String confirmation, String verification) {}
+    private record PasswordGrant(String uid, String sessionId, String token, long expires) {}
+
+    @PostMapping("/password/verify")
+    ResponseEntity<?> verifyPasswordChange(@RequestBody PasswordCheck input, HttpServletRequest request) {
+        if (!validCsrf(request)) return csrfError();
+        Member member = currentMember(request);
+        if (member == null) return error(HttpStatus.UNAUTHORIZED, "请重新登录");
+        return verifyPhone(input, member.uid(), request);
+    }
+
+    ResponseEntity<?> verifyPhone(PasswordCheck input, String uid, HttpServletRequest request) {
+        HttpSession session = request.getSession(false);
+        var result = PasswordPuzzle.consume(session, uid, input.puzzleId(), input.position());
+        if (result != PasswordPuzzle.Result.MATCHED) return error(HttpStatus.BAD_REQUEST, result.message);
+        synchronized (session) {
+            long now = System.currentTimeMillis();
+            if (session.getAttribute("password.nextPhone") instanceof Long next && next > now)
+                return error(HttpStatus.TOO_MANY_REQUESTS, "操作频繁，请稍后再试");
+            if (session.getAttribute("password.phoneFails") instanceof Integer fails && fails >= 5)
+                return error(HttpStatus.TOO_MANY_REQUESTS, "手机号验证失败次数过多，请重新登录");
+            int attempts = session.getAttribute("password.phoneFails") instanceof Integer count ? count : 0;
+            session.setAttribute("password.phoneFails", attempts + 1);
+            session.setAttribute("password.nextPhone", now + 3000);
+            session.removeAttribute("password.grant");
+        }
+        if (!validPhone(input.phone()) || jdbc.sql("""
+                SELECT COUNT(*) FROM usertable WHERE UID=CAST(:uid AS UNSIGNED)
+                AND Phone=:phone AND AccountStatus='active'
+                """).param("uid", uid).param("phone", input.phone()).query(Integer.class).single() != 1)
+            return error(HttpStatus.BAD_REQUEST, "手机号与当前账号不匹配，请重新输入");
+        String token = UUID.randomUUID().toString();
+        session.removeAttribute("password.phoneFails");
+        session.setAttribute("password.grant", new PasswordGrant(uid, session.getId(), token, System.currentTimeMillis()+300000));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("verification", token));
+    }
+
+    @PostMapping("/password")
+    ResponseEntity<?> changePassword(@RequestBody PasswordChange input, HttpServletRequest request) {
+        if (!validCsrf(request)) return csrfError();
+        Member member = currentMember(request);
+        if (member == null) return error(HttpStatus.UNAUTHORIZED, "请重新登录");
+        return updateOwnPassword(input, member.uid(), request.getSession(false));
+    }
+
+    ResponseEntity<?> updateOwnPassword(PasswordChange input, String uid, HttpSession session) {
+        if (!(session.getAttribute("password.grant") instanceof PasswordGrant grant)
+                || !grant.uid().equals(uid) || !grant.sessionId().equals(session.getId())
+                || !grant.token().equals(input.verification()) || grant.expires() <= System.currentTimeMillis())
+            return error(HttpStatus.PRECONDITION_FAILED, "验证已失效，请重新验证手机号");
+        if (!validNewPassword(input.newPassword()))
+            return error(HttpStatus.BAD_REQUEST, "新密码至少 8 个字符，须包含大小写字母和数字，最多 72 个 UTF-8 字节");
+        if (!input.newPassword().equals(input.confirmation()))
+            return error(HttpStatus.BAD_REQUEST, "两次输入的新密码不一致");
+        synchronized (session) {
+            long now = System.currentTimeMillis();
+            if (session.getAttribute("password.nextAttempt") instanceof Long next && next > now)
+                return error(HttpStatus.TOO_MANY_REQUESTS, "操作频繁，请稍后再试");
+            session.setAttribute("password.nextAttempt", now + 2000);
+        }
+        String hash = jdbc.sql("SELECT Password FROM usertable WHERE UID=CAST(:uid AS UNSIGNED)")
+                .param("uid", uid).query(String.class).single();
+        if (passwords.matches(input.newPassword(), hash))
+            return error(HttpStatus.BAD_REQUEST, "新密码不能与当前密码相同");
+        int changed = jdbc.sql("""
+                UPDATE usertable SET Password=:hash WHERE UID=CAST(:uid AS UNSIGNED)
+                AND AccountStatus='active' AND SHA2(Password,256)=:version
+                """).param("hash", passwords.encode(input.newPassword())).param("uid", uid)
+                .param("version", session.getAttribute(PASSWORD_VERSION)).update();
+        if (changed != 1) return error(HttpStatus.CONFLICT, "账号状态已变化，请重新登录");
+        session.invalidate();
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/logout")
@@ -194,19 +337,32 @@ class AuthController {
 
     Member currentMember(HttpServletRequest request) {
         HttpSession session = request.getSession(false);
-        if (session == null || !(session.getAttribute(USER_ID) instanceof String uid)) return null;
+        if (session == null || !(session.getAttribute(USER_ID) instanceof String uid)
+                || !(session.getAttribute(PASSWORD_VERSION) instanceof String version)) return null;
         return jdbc.sql("""
                 SELECT CAST(u.UID AS CHAR) AS UID, u.Name, l.LevelName
                 FROM usertable u JOIN userleveltable l ON l.LevelID = u.LevelID
                 WHERE u.UID = CAST(:uid AS UNSIGNED) AND u.AccountStatus = 'active'
-                """).param("uid", uid).query((rs, row) -> new Member(
+                AND SHA2(u.Password,256)=:version
+                """).param("uid", uid).param("version", version).query((rs, row) -> new Member(
                 rs.getString("UID"), rs.getString("Name"), rs.getString("LevelName"))).optional().orElse(null);
     }
 
-    private void startSession(HttpServletRequest request, String uid) {
+    // Bind the session to the exact BCrypt hash verified at login, without storing it in the session.
+    static String passwordVersion(String hash) {
+        try {
+            return java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(hash.getBytes(StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    private void startSession(HttpServletRequest request, String uid, String hash) {
         HttpSession session = request.getSession();
         request.changeSessionId();
         session.setAttribute(USER_ID, uid);
+        session.setAttribute(PASSWORD_VERSION, passwordVersion(hash));
         session.removeAttribute("admin.id");
         session.removeAttribute("admin.uid");
         session.removeAttribute(CSRF);
@@ -228,7 +384,11 @@ class AuthController {
         return phone != null && phone.matches("^1[3-9][0-9]{9}$");
     }
 
-    private static boolean validPassword(String password) {
+    private static boolean validNewPassword(String password) {
+        return validPassword(password) && password.matches("(?s)^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9]).{8,}$");
+    }
+
+    static boolean validPassword(String password) {
         return password != null && !password.isEmpty() && password.length() <= 72
                 && password.getBytes(StandardCharsets.UTF_8).length <= 72;
     }

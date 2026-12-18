@@ -489,6 +489,15 @@ const studioLogin = path === '/' && new Map([['1', '/studio'], ['upload', '/stud
 refreshAccount().then(() => {
   if (new URLSearchParams(location.search).get('admin-login') === '1') {
     document.getElementById('admin-login-entry').click();
+    try {
+      if (sessionStorage.getItem('admin-phone-changed')) {
+        sessionStorage.removeItem('admin-phone-changed');
+        adminLoginForm.querySelector('[role="status"]').textContent = '手机号已修改，请使用新手机号和原密码重新登录';
+      } else if (sessionStorage.getItem('admin-password-changed')) {
+        sessionStorage.removeItem('admin-password-changed');
+        adminLoginForm.querySelector('[role="status"]').textContent = '密码已修改，请使用新密码重新登录';
+      }
+    } catch {}
     return;
   }
   if (studioLogin) {
@@ -539,7 +548,7 @@ adminLoginForm.onsubmit = async event => {
       const data = await response.json().catch(() => ({}));
       throw new Error(data.message || data.detail || ({401:'手机号或密码错误',403:'管理员账号已停用或会话失效',503:'管理员手机号配置尚未完成'}[response.status]) || '登录失败，请稍后重试');
     }
-    location.assign('/admin');
+    location.assign('/admin/statistics');
   } catch(error) { message.textContent = error.message; }
   finally { button.disabled = false; }
 };

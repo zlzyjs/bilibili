@@ -27,7 +27,7 @@
     logs:'M7 3h10l3 3v15H4V3h3Zm1 5h8M8 12h8M8 16h5',
     empty:'M4 5h16v15H4zM8 9h8M8 13h5'
   };
-  let account, section=location.pathname.split('/')[2]||'profile', page=1,total=0,rows=[],pending=null,sequence=0,loading=false;
+  let account, section=location.pathname.split('/')[2]||'statistics', page=1,total=0,rows=[],pending=null,sequence=0,loading=false;
   function node(tag,text,cls){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;}
   function icon(name){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.classList.add('admin-nav-icon');const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',icons[name]||icons.empty);svg.append(path);return svg;}
   function button(text,fn,cls){const b=node('button',text,cls);b.type='button';b.onclick=fn;return b;}
@@ -37,7 +37,7 @@
     if(data){const response=await fetch('/api/auth/csrf',{cache:'no-store'}).catch(()=>{throw Error('网络连接失败，请稍后重试');});if(!response.ok)throw Error('获取会话失败，请刷新重试');const {token}=await response.json();options.method=method||'POST';options.headers={'Content-Type':'application/json','X-CSRF-Token':token};options.body=JSON.stringify(data);}
     const response=await fetch('/api/admin/'+endpoint,options).catch(()=>{throw Error('网络连接失败，请检查服务后重试');});
     if(response.status===401){location.replace('/?admin-login=1');throw Error('请先登录');}
-    if(!response.ok){const error=await response.json().catch(()=>({}));throw Error(error.message||error.detail||({403:'没有此模块的管理权限',409:'记录已变更或存在关联记录，请刷新检查',503:'管理员手机号配置尚未完成'}[response.status])||'请求失败，请稍后重试');}
+    if(!response.ok){const error=await response.json().catch(()=>({}));throw Object.assign(Error(error.message||error.detail||({403:'没有此模块的管理权限',409:'记录已变更或存在关联记录，请刷新检查',503:'管理员手机号配置尚未完成'}[response.status])||'请求失败，请稍后重试'),{status:response.status});}
     const text=await response.text();return text?JSON.parse(text):null;
   }
   const pageIds={users:110,profiles:120,'report-users':130,videos:210,'report-videos':220,categories:230,'report-danmaku':310,'report-comments':320,'report-replies':330,roles:410,grants:420,'report-types':430};
@@ -136,14 +136,14 @@
     }
   }
   const logModules={
-    login:'登录后台',logout:'退出登录',profile:'修改个人资料',profiles:'审核用户资料',
+    login:'登录后台',logout:'退出登录',password:'修改登录密码',phone:'修改手机号',profile:'修改个人资料',profiles:'审核用户资料',
     videos:'审核视频',categories:'管理视频分区','report-types':'管理举报类型',access:'管理角色与授权'
   };
   const reportSubjects={'report-users':'用户','report-videos':'视频','report-danmaku':'弹幕','report-comments':'评论','report-replies':'回复'};
   function logTypeLabel(type){
     if(Object.hasOwn(logModules,type))return logModules[type];
     if(Object.hasOwn(reportSubjects,type))return '处理'+reportSubjects[type]+'举报';
-    return [...Object.values(logModules),'处理举报'].includes(type)?type:'其他后台操作';
+    return [...Object.values(logModules),'处理举报','改密身份核验'].includes(type)?type:'其他后台操作';
   }
   function logIntroduction(row){
     const raw=row.OperationDescription||'';
@@ -151,6 +151,7 @@
     const [module,resource,id,sub,role]=path.split('/');
     const [,action,target]=detail.match(/^([a-z]+) id=(\d*) /)||[];
     const number=target?' #'+target:'';
+    if(path==='password/verify')return '改密身份核验';
     if(module==='profiles'||module==='videos'){
       const verb=action==='approve'?'通过':action==='reject'?'退回':'审核';
       return verb+(module==='profiles'?'用户资料修改申请':'视频投稿')+number;
@@ -235,7 +236,9 @@
     if(section==='profile'){
       const row=rows[0],hero=node('div',null,'admin-profile-hero'),text=node('div'),meta=node('p');
       text.append(node('h3',row.Name));meta.append(badge('IsSuperAdmin',row.IsSuperAdmin),node('span','管理员编号 '+row.UID));text.append(meta);
-      hero.append(node('span',String(row.Name).slice(0,1),'admin-profile-avatar'),text,button('编辑个人资料',()=>edit(row),'primary'));
+      const actions=node('div',null,'admin-profile-actions');
+      actions.append(button('修改手机号',changePhone),button('修改密码',changePassword),button('编辑个人资料',()=>edit(row),'primary'));
+      hero.append(node('span',String(row.Name).slice(0,1),'admin-profile-avatar'),text,actions);
       const dl=node('dl',null,'admin-profile');for(const k of ['UID','Name','Phone','IsSuperAdmin','AccountStatus','RegistrationTime','LastLoginTime']){const item=node('div',null,'admin-profile-item'),dd=node('dd');dd.append(/Status|Type/.test(k)?badge(k,row[k]):node('span',format(k,row[k])));item.append(node('dt',labels[k]||k),dd);dl.append(item);}root.append(hero,dl);return;
     }
     const cols=columns[section]||['ReportID','TargetContent','ReporterName','ReportTypeName','ReportTime','Status'];const table=node('table'),head=node('tr'),thead=node('thead'),body=node('tbody');
@@ -319,6 +322,35 @@
       $('admin-fields').append(grant);
     }
   }
+  function changePhone(){
+    open('修改手机号','确认修改');
+    pending={section:'phone'};
+    context('当前手机号 '+account.Phone,'新手机号将用于前台和管理后台登录。暂不发送短信，请确认号码属于本人。修改后所有设备需重新登录。');
+    for(const [name,title] of [['newPhone','新手机号'],['confirmation','确认新手机号'],['currentPassword','当前登录密码']]){
+      const label=node('label'),input=node('input');
+      input.name=name;
+      input.required=true;
+      input.placeholder='请输入'+title;
+      if(name==='currentPassword'){
+        input.type='password';
+        input.autocomplete='current-password';
+      }else{
+        input.type='tel';
+        input.autocomplete='off';
+        input.pattern='1[3-9][0-9]{9}';
+        input.maxLength=11;
+      }
+      label.append(node('span',title),input);
+      $('admin-fields').append(label);
+    }
+    $('admin-editor').elements.newPhone.focus();
+  }
+  function changePassword(){
+    openPasswordChange(api, account.Phone, () => {
+      try { sessionStorage.setItem('admin-password-changed','1'); } catch {}
+      location.replace('/?admin-login=1');
+    });
+  }
   function edit(row={}){open(Object.keys(row).length?'编辑'+(section==='profile'?'个人资料':listTitles[section]||'记录'):createNames[section]||'新增记录',section==='grants'?'确认授权':'保存修改');pending={id:id(row),action:'save',section};
     if(section==='grants')context('按编号授予权限','填写普通管理员编号与权限编号。可以在管理员列表和权限类型中查看对应编号。');
     editFields[section].forEach(k=>{
@@ -358,17 +390,36 @@
   }
   $('admin-editor').onsubmit=async event=>{
     event.preventDefault();if(!pending)return;const save=$('admin-save');if(save.disabled)return;save.disabled=true;const original=save.textContent;save.textContent='正在提交…';$('admin-cancel').disabled=$('admin-close').disabled=true;
-    try{const {section:target,...payload}=pending;const data={...payload,...Object.fromEntries(new FormData(event.currentTarget))};if(target==='grants'&&data.UID)data.id=data.UID;await api(target,data);$('admin-dialog').close();if(target==='profile'){account.Name=data.Name;$('admin-name').textContent=data.Name;$('admin-avatar').textContent=data.Name.slice(0,1);}await load();notice('操作成功，记录已更新','success');}
+    try{
+      const {section:target,...payload}=pending;
+      const data={...payload,...Object.fromEntries(new FormData(event.currentTarget))};
+      if(target==='phone'&&data.newPhone!==data.confirmation)throw Error('两次输入的手机号不一致');
+      if(target==='grants'&&data.UID)data.id=data.UID;
+      await api(target,data);
+      $('admin-dialog').close();
+      if(target==='phone'){
+        $('admin-fields').replaceChildren();
+        try { sessionStorage.setItem('admin-phone-changed','1'); } catch {}
+        location.replace('/?admin-login=1');
+        return;
+      }
+      if(target==='profile'){account.Name=data.Name;$('admin-name').textContent=data.Name;$('admin-avatar').textContent=data.Name.slice(0,1);}
+      await load();notice('操作成功，记录已更新','success');
+    }
     catch(e){$('admin-editor-error').textContent=e.message;}finally{save.disabled=false;save.textContent=original;$('admin-cancel').disabled=$('admin-close').disabled=false;}
   };
   $('admin-dialog').addEventListener('cancel',event=>{if($('admin-save').disabled)event.preventDefault();});
   $('admin-dialog').addEventListener('close',()=>{
+    if(pending?.section==='phone'&&!$('admin-dialog').open){
+      $('admin-fields').replaceChildren();
+      pending=null;
+    }
     $('admin-fields').querySelectorAll('video').forEach(video=>{video.pause();video.removeAttribute('src');video.load();});
   });
   $('admin-close').onclick=$('admin-cancel').onclick=()=>$('admin-dialog').close();$('admin-create').onclick=()=>edit();
   $('admin-search').onsubmit=e=>{e.preventDefault();page=1;load();};$('admin-reset').onclick=()=>{$('admin-search').reset();page=1;load();};
   $('admin-prev').onclick=()=>{if(!loading&&page>1){page--;load();}};$('admin-next').onclick=()=>{if(!loading&&page*20<total){page++;load();}};
   $('admin-logout').onclick=async()=>{const b=$('admin-logout');b.disabled=true;try{await api('logout',{});location.replace('/');}catch(e){notice(e.message);b.disabled=false;}};
-  window.onpopstate=()=>{$('admin-dialog').close();section=location.pathname.split('/')[2]||'profile';page=1;$('admin-search').reset();$('admin-state').dataset.section='';load();};
+  window.onpopstate=()=>{$('admin-dialog').close();section=location.pathname.split('/')[2]||'statistics';page=1;$('admin-search').reset();$('admin-state').dataset.section='';load();};
   api('me').then(a=>{account=a;$('admin-name').textContent=a.Name;$('admin-avatar').textContent=a.Name.slice(0,1);$('admin-role').textContent=Number(a.IsSuperAdmin)===1?'超级管理员':'普通管理员';if(a.roles?.length)$('admin-role').textContent=a.roles.map(r=>r.RoleName).join(' / ');$('admin-role').title=$('admin-role').textContent;$('admin-logout').hidden=false;buildNav();load();}).catch(e=>{notice(e.message);$('admin-content').replaceChildren(empty('暂时无法加载管理中心',e.message));});
 })();

@@ -4,6 +4,7 @@ function setupAccountCenter() {
   const tabs = [
     ['/account', '首页', 'home-outline'],
     ['/account/profile', '我的信息', 'user'],
+    ['/account/security', '账号安全', 'security'],
     ['/account/blocked', '黑名单管理', 'user-block'],
     ['/account/coins', '我的硬币', 'coin'],
     ['/account/experience', '经验记录', 'clock']
@@ -371,6 +372,85 @@ function setupAccountCenter() {
     await next();
   }
 
+  function changePhone(section, phone) {
+    const dialog = node('dialog', 'password-change');
+    dialog.setAttribute('aria-labelledby', 'ac-phone-title');
+    dialog.innerHTML = `
+      <form>
+        <h2 id="ac-phone-title">修改手机号</h2>
+        <p>当前手机号 <strong></strong>。暂不发送短信，请确认新号码属于本人。修改后所有设备需重新登录。</p>
+        <label for="ac-new-phone">新手机号</label>
+        <input id="ac-new-phone" name="newPhone" type="tel" autocomplete="off" required
+               pattern="1[3-9][0-9]{9}" maxlength="11" placeholder="请输入 11 位新手机号">
+        <label for="ac-phone-repeat">确认新手机号</label>
+        <input id="ac-phone-repeat" name="confirmation" type="tel" autocomplete="off" required
+               pattern="1[3-9][0-9]{9}" maxlength="11" placeholder="请再次输入新手机号">
+        <label for="ac-phone-password">当前登录密码</label>
+        <div class="pc-field">
+          <input id="ac-phone-password" name="currentPassword" type="password" required autocomplete="current-password">
+          <button type="button" class="pc-eye" aria-label="显示当前密码" aria-controls="ac-phone-password" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-password-eye"/><path class="pc-slash" d="M3 3l18 18"/></svg>
+          </button>
+        </div>
+        <p role="alert"></p>
+        <footer><button type="button">取消</button><button type="submit" class="pc-next">确认修改</button></footer>
+      </form>`;
+    const form = dialog.querySelector('form');
+    const error = form.querySelector('[role=alert]');
+    const cancel = form.querySelector('footer button');
+    const save = form.querySelector('.pc-next');
+    const eye = form.querySelector('.pc-eye');
+    form.querySelector('strong').textContent = phone;
+    eye.onclick = () => setPasswordVisibility(eye, eye.getAttribute('aria-pressed') === 'false');
+    cancel.onclick = () => dialog.close();
+    dialog.oncancel = event => { if (save.disabled) event.preventDefault(); };
+    dialog.onclose = () => { form.reset(); dialog.remove(); };
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (save.disabled) return;
+      const data = Object.fromEntries(new FormData(form));
+      if (data.newPhone !== data.confirmation) {
+        error.textContent = '两次输入的手机号不一致';
+        return;
+      }
+      save.disabled = cancel.disabled = true;
+      error.textContent = '';
+      try {
+        await authApi('phone', data);
+        dialog.close();
+        renderAccount(null);
+        openLogin(el('nav-login'));
+        el('login-message').textContent = '手机号已修改，请使用新手机号和原密码重新登录';
+      } catch (e) {
+        error.textContent = e.message;
+      } finally {
+        save.disabled = cancel.disabled = false;
+      }
+    };
+    section.append(dialog);
+    dialog.showModal();
+  }
+
+  async function security(section, active) {
+    const { phone } = await authApi('security');
+    if (!active()) return;
+    const change = action('修改密码', 'ac-button ac-primary');
+    const editPhone = action('修改手机号', 'ac-button ac-primary');
+    editPhone.onclick = () => changePhone(section, phone);
+    for (const [title, value, button] of [['手机号', phone, editPhone], ['登录密码', '已设置', change]]) {
+      const row = node('div', 'ac-security-row');
+      row.append(node('strong', '', title), node('span', '', value));
+      if (button) row.append(button);
+      section.append(row);
+    }
+
+    change.onclick = () => openPasswordChange(authApi, phone, () => {
+      renderAccount(null);
+      openLogin(el('nav-login'));
+      el('login-message').textContent = '密码已修改，请使用新密码重新登录';
+    });
+  }
+
   async function blocked(section, status, active) {
     const rows = [];
     for (let offset = 0; ;) {
@@ -550,6 +630,7 @@ function setupAccountCenter() {
     try {
       if (avatarPage) releaseAvatar = avatarEditor(section, status, user, active);
       else if (selected[0] === '/account/profile') await profile(section, status, user, active);
+      else if (selected[0] === '/account/security') await security(section, active);
       else if (selected[0] === '/account/blocked') await blocked(section, status, active);
       else if (selected[0] === '/account/coins') await coins(section, status);
       else if (selected[0] === '/account/experience') {

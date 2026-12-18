@@ -30,6 +30,32 @@ class AdminController {
     org.springframework.http.ResponseEntity<Map<String,String>> error(ResponseStatusException e){return org.springframework.http.ResponseEntity.status(e.getStatusCode()).body(Map.of("message",Objects.requireNonNullElse(e.getReason(),"请求失败")));}
     private ResponseStatusException fail(HttpStatus status,String message){return new ResponseStatusException(status,message);}
     private void csrf(HttpServletRequest r){if(!auth.validCsrf(r))throw fail(HttpStatus.FORBIDDEN,"页面会话已失效，请刷新重试");}
+
+    @PostMapping("/phone")
+    org.springframework.http.ResponseEntity<?> changePhone(@RequestBody AuthController.PhoneChange input, HttpServletRequest request) {
+        csrf(request);
+        return auth.updateOwnPhone(input, access.current(request), request.getSession(false));
+    }
+
+    @GetMapping("/password/puzzle")
+    PasswordPuzzle.Images passwordPuzzle(HttpServletRequest request) throws java.io.IOException {
+        String uid = access.current(request);
+        return PasswordPuzzle.create(request.getSession(false), uid);
+    }
+
+    @PostMapping("/password/verify")
+    org.springframework.http.ResponseEntity<?> verifyPasswordChange(@RequestBody AuthController.PasswordCheck input, HttpServletRequest request) {
+        csrf(request);
+        return auth.verifyPhone(input, access.current(request), request);
+    }
+
+    @PostMapping("/password")
+    org.springframework.http.ResponseEntity<?> changePassword(@RequestBody AuthController.PasswordChange input, HttpServletRequest request) {
+        csrf(request);
+        String uid = access.current(request);
+        return auth.updateOwnPassword(input, uid, request.getSession(false));
+    }
+
     @PostMapping("/login")
     Map<String,Object> login(@RequestBody Map<String,String> input,HttpServletRequest r){
         access.ready();
@@ -44,11 +70,12 @@ class AdminController {
         db.update("UPDATE usertable SET LastLoginTime=NOW() WHERE UID=?",a.get("UID"));
         r.changeSessionId();r.getSession().removeAttribute("auth.uid");r.getSession().removeAttribute("auth.csrf");
         r.getSession().removeAttribute("admin.id");r.getSession().setAttribute("admin.uid",a.get("UID").toString());
+        r.getSession().setAttribute(AuthController.PASSWORD_VERSION,AuthController.passwordVersion(String.valueOf(a.get("Password"))));
         return me(r);
     }
     private Map<String,Object> current(HttpServletRequest r){
         String uid=access.current(r);
-        var a=db.queryForMap("SELECT "+FIELDS+",Phone FROM usertable WHERE UID=?",uid);
+        var a=db.queryForMap("SELECT "+FIELDS+",CONCAT(LEFT(Phone,3),'****',RIGHT(Phone,4)) Phone FROM usertable WHERE UID=?",uid);
         a.put("IsSuperAdmin",access.superUser(uid)?1:0);return a;
     }
     @GetMapping("/me") Map<String,Object> me(HttpServletRequest r){var a=current(r);var ids=access.effective(a.get("UID"));a.put("permissionIds",ids);a.put("roles",db.queryForList("SELECT CAST(r.RoleID AS CHAR) RoleID,r.RoleName FROM userroletable ur JOIN roletable r USING(RoleID) WHERE ur.UID=? AND r.RoleStatus='active' ORDER BY r.RoleID",a.get("UID")));a.put("permissions",AdminPermissions.CATALOG.stream().filter(e->ids.contains(e.id())&&e.type().equals("page")).map(AdminPermissions.Entry::section).toList());return a;}
@@ -100,7 +127,7 @@ class AdminController {
             @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate endDate,HttpServletRequest r){
         var a=current(r);allowed(a,section);String sql;
         switch(section){
-            case "profile": sql="SELECT "+FIELDS+","+a.get("IsSuperAdmin")+" IsSuperAdmin,Phone FROM usertable WHERE UID="+a.get("UID");break;
+            case "profile": sql="SELECT "+FIELDS+","+a.get("IsSuperAdmin")+" IsSuperAdmin,CONCAT(LEFT(Phone,3),'****',RIGHT(Phone,4)) Phone FROM usertable WHERE UID="+a.get("UID");break;
             case "logs":sql="SELECT CAST(l.OperationLogID AS CHAR) OperationLogID,CAST(l.OperatorUID AS CHAR) OperatorUID,u.Name OperatorName,l.OperationType,l.TargetType,l.OperationResult,l.OperationDescription,l.OperationTime FROM operationlogtable l JOIN usertable u ON u.UID=l.OperatorUID WHERE "+(Integer.valueOf(1).equals(a.get("IsSuperAdmin"))?"1=1":"l.OperatorUID="+a.get("UID"));break;
             case "users":sql="SELECT CAST(u.UID AS CHAR) UID,u.Name,u.Phone,u.AccountStatus,u.LevelID,u.RegistrationTime,EXISTS(SELECT 1 FROM userroletable ur WHERE ur.UID=u.UID) IsAdmin FROM usertable u";break;
             case "profiles":sql="SELECT CAST(a.AuditID AS CHAR) AuditID,a.AuditStatus,a.AuditReason,a.AuditTime,p.* FROM audittable a JOIN userprofileaudittable p ON p.UserProfileAuditID=a.TargetID WHERE a.TargetType=0";break;

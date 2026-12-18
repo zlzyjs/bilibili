@@ -27,7 +27,7 @@ class AdminOperationLogs implements HandlerInterceptor,WebMvcConfigurer {
         if(uid==null)return;
         String route=r.getRequestURI().substring("/api/admin/".length());
         String module=route.split("/")[0];
-        String title=Map.ofEntries(Map.entry("login","登录后台"),Map.entry("logout","退出登录"),Map.entry("profile","修改个人资料"),Map.entry("profiles","审核用户资料"),Map.entry("videos","审核视频"),Map.entry("categories","管理视频分区"),Map.entry("report-types","管理举报类型"),Map.entry("access","管理角色与授权")).getOrDefault(module,"处理举报");
+        String title=route.equals("password/verify")?"改密身份核验":Map.ofEntries(Map.entry("login","登录后台"),Map.entry("logout","退出登录"),Map.entry("password","修改登录密码"),Map.entry("phone","修改手机号"),Map.entry("profile","修改个人资料"),Map.entry("profiles","审核用户资料"),Map.entry("videos","审核视频"),Map.entry("categories","管理视频分区"),Map.entry("report-types","管理举报类型"),Map.entry("access","管理角色与授权")).getOrDefault(module,"处理举报");
         Object action=r.getAttribute("log.action");
         String description=r.getMethod()+" /api/admin/"+route+(action==null?"":" · "+action);
         if(description.length()>500)description=description.substring(0,500);

@@ -212,3 +212,11 @@ html:has(.account-center-page)::-webkit-scrollbar{width:0;height:0}
   .ac-avatar-editor{grid-template-columns:minmax(0,1fr)}
   .ac-avatar-editor figure{justify-items:start}
 }
+
+.ac-security-row { display:flex; align-items:center; gap:24px; min-height:84px; border-bottom:1px solid #e5e9ef; font-size:14px; color:#61666d }
+.ac-security-row strong { width:72px; color:#222; font-weight:500 }
+.ac-security-row button { margin-left:auto }
+@media (max-width:700px) {
+  .ac-security-row { flex-wrap:wrap; gap:8px; padding:12px 0 }
+  .ac-security-row strong { width:auto }
+}
