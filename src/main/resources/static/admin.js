@@ -147,6 +147,7 @@
   }
   function logIntroduction(row){
     const raw=row.OperationDescription||'';
+    if(raw&&!/^(POST|DELETE|PATCH|PUT) \/api\/admin\//.test(raw))return raw;
     const [,method,path='',detail='']=raw.match(/^(POST|DELETE|PATCH|PUT) \/api\/admin\/([^ ]+)(?: · (.*))?$/)||[];
     const [module,resource,id,sub,role]=path.split('/');
     const [,action,target]=detail.match(/^([a-z]+) id=(\d*) /)||[];
@@ -243,6 +244,7 @@
       const dl=node('dl',null,'admin-profile');for(const k of ['UID','Name','Phone','IsSuperAdmin','AccountStatus','RegistrationTime','LastLoginTime']){const item=node('div',null,'admin-profile-item'),dd=node('dd');dd.append(/Status|Type/.test(k)?badge(k,row[k]):node('span',format(k,row[k])));item.append(node('dt',labels[k]||k),dd);dl.append(item);}root.append(hero,dl);return;
     }
     const cols=columns[section]||['ReportID','TargetContent','ReporterName','ReportTypeName','ReportTime','Status'];const table=node('table'),head=node('tr'),thead=node('thead'),body=node('tbody');
+    if(section==='logs')table.className='admin-logs-table';
     cols.concat('操作').forEach(k=>{const th=node('th',labels[k]||k);th.scope='col';head.append(th);});thead.append(head);table.append(thead);
     rows.forEach(row=>{const tr=node('tr');cols.forEach(k=>{const td=node('td');const text=/Status|Result/.test(k)?badge(k,row[k]):node('span',format(k,row[k]),'cell'+(/ID$|Time$/.test(k)?' cell-number':''));text.title=format(k,row[k]);td.append(text);tr.append(td);});
       const td=node('td'),actions=node('div',null,'row-actions');actions.append(button('查看详情',()=>detail(row)));
