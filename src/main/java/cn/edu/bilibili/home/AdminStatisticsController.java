@@ -2,7 +2,6 @@ package cn.edu.bilibili.home;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.LocalDate;
-import java.time.ZonedDateTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
@@ -50,6 +49,9 @@ class AdminStatisticsController {
             @RequestParam(defaultValue = "day") String group) {
         access.current(request);
         var params = range(start, end);
+        var now = java.time.LocalDateTime.now(ZoneId.of("Asia/Shanghai"));
+        params.put("now", now);
+        params.put("cutoff", end.equals(now.toLocalDate()) ? now : params.get("end"));
         if (!List.of("day", "week", "month").contains(group)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择有效的统计粒度");
         }
@@ -65,7 +67,6 @@ class AdminStatisticsController {
         boolean singleDay = start.equals(end);
         List<GrowthHour> growthHours = new java.util.ArrayList<>();
         if (singleDay) {
-            var now = ZonedDateTime.now(ZoneId.of("Asia/Shanghai"));
             int lastHour = start.equals(now.toLocalDate()) ? now.getHour() : 23;
             for (int hour = 0; hour <= lastHour; hour++) {
                 var counts = new LinkedHashMap<String, Long>();
@@ -97,16 +98,6 @@ class AdminStatisticsController {
             totals.merge(metric, count, Long::sum);
         });
 
-        var pending = db.queryForObject("""
-                SELECT COUNT(CASE WHEN TargetType=1 THEN 1 END) videos,
-                       COUNT(CASE WHEN TargetType=0 THEN 1 END) profiles
-                FROM audittable WHERE AuditStatus=0
-                """, Map.of(), (rs, row) -> new PendingAudits(rs.getLong("videos"), rs.getLong("profiles")));
-        var reports = db.query("""
-                SELECT r.TargetType, COUNT(*) amount FROM reporttable r
-                WHERE r.Status=0 AND %s GROUP BY r.TargetType
-                """.formatted(REPORT_TARGETS), Map.of(),
-                (rs, row) -> new PendingReport(rs.getInt("TargetType"), rs.getLong("amount")));
         var popular = db.query("""
                 SELECT CAST(v.VideoID AS CHAR) videoId, v.VideoTitle, u.Name, c.CategoryName, p.amount
                 FROM (
@@ -122,7 +113,146 @@ class AdminStatisticsController {
                         rs.getString("Name"), rs.getString("CategoryName"), rs.getLong("amount")));
         long days = ChronoUnit.DAYS.between(start, end) + 1;
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(new Dashboard(pending, reports, totals, List.copyOf(periods.values()), growthHours, popular, audience(params, days), videoTags(params)));
+                .body(new Dashboard(insights(params, days, group), totals, List.copyOf(periods.values()), growthHours, popular, audience(params, days), videoTags(params)));
+    }
+
+
+    private static final String AUDITS = """
+            SELECT a.AuditStatus, a.AuditTime, COALESCE(v.SubmitTime, u.SubmitTime) submitted
+            FROM audittable a
+            LEFT JOIN videopendingaudittable v ON a.TargetType=1 AND a.TargetID=v.PendingAuditID
+            LEFT JOIN userprofileaudittable u ON a.TargetType=0 AND a.TargetID=u.UserProfileAuditID
+            """;
+
+    @GetMapping("/api/admin/statistics/live")
+    ResponseEntity<?> live(HttpServletRequest request) {
+        access.current(request);
+        var pending = db.queryForObject("""
+                SELECT COUNT(CASE WHEN TargetType=1 THEN 1 END) videos,
+                       COUNT(CASE WHEN TargetType=0 THEN 1 END) profiles
+                FROM audittable WHERE AuditStatus=0
+                """, Map.of(), (rs, row) -> new PendingAudits(rs.getLong("videos"), rs.getLong("profiles")));
+        var reports = db.query("""
+                SELECT r.TargetType, COUNT(*) amount FROM reporttable r
+                WHERE r.Status=0 AND %s GROUP BY r.TargetType
+                """.formatted(REPORT_TARGETS), Map.of(),
+                (rs, row) -> new PendingReport(rs.getInt("TargetType"), rs.getLong("amount")));
+        var waits = db.queryForMap("""
+                SELECT COALESCE(MAX(minutes),0) longest
+                FROM (
+                    SELECT TIMESTAMPDIFF(MINUTE, submitted, :now) minutes FROM (%s) tasks WHERE AuditStatus=0
+                    UNION ALL
+                    SELECT TIMESTAMPDIFF(MINUTE, r.ReportTime, :now) FROM reporttable r WHERE r.Status=0 AND %s
+                ) queue
+                """.formatted(AUDITS, REPORT_TARGETS), Map.of("now", java.time.LocalDateTime.now(ZoneId.of("Asia/Shanghai"))));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(Map.of("pending", pending, "reports", reports, "waits", waits));
+    }
+
+    // Keep all selectable event sources server-side. Only surviving records are counted.
+    private static final Map<String, String> EVENTS = Map.of(
+            "likes", "SELECT LikeTargetID VideoID, LikeTime happened, 1 weightValue FROM liketable WHERE LikeTargetType=0",
+            "coins", "SELECT VideoID, ChangeTime, -CoinChange FROM coinrecordtable WHERE CoinChange<0 AND VideoID IS NOT NULL",
+            "favorites", "SELECT VideoID, CollectTime, 1 FROM collectvideotable",
+            "shares", "SELECT VideoID, ForwardTime, 1 FROM forwardtable",
+            "comments", "SELECT VideoID, CommentTime, 1 FROM commenttable WHERE CommentStatus='active'",
+            "danmaku", "SELECT VideoID, SendTime, 1 FROM danmakutable WHERE DanmakuStatus='active'");
+
+    @GetMapping("/api/admin/statistics/ranking")
+    ResponseEntity<?> ranking(HttpServletRequest request, @RequestParam @DateTimeFormat(iso = DATE) LocalDate start,
+            @RequestParam @DateTimeFormat(iso = DATE) LocalDate end, @RequestParam String metric) {
+        access.current(request);
+        if (!EVENTS.containsKey(metric)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "无效的排行指标");
+        var rows = db.query("""
+                WITH events(VideoID,happened,amount) AS (%s)
+                SELECT CAST(v.VideoID AS CHAR) videoId, v.VideoTitle, u.Name, c.CategoryName, SUM(e.amount) amount
+                FROM events e JOIN videotable v USING(VideoID)
+                LEFT JOIN usertable u ON u.UID=v.UID LEFT JOIN videocategorytable c ON c.CategoryID=v.CategoryID
+                WHERE e.happened >= :start AND e.happened < :end AND %s
+                GROUP BY v.VideoID,v.VideoTitle,u.Name,c.CategoryName ORDER BY amount DESC,v.VideoID LIMIT 10
+                """.formatted(EVENTS.get(metric), PUBLIC_VIDEO), range(start,end),
+                (rs, i) -> new PopularVideo(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getLong(5)));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(rows);
+    }
+
+    private Map<String,Object> insights(Map<String,Object> params, long days, String group) {
+        var result = new LinkedHashMap<String,Object>();
+        var start = (java.time.LocalDateTime) params.get("start");
+        var cutoff = (java.time.LocalDateTime) params.get("cutoff");
+        params.put("previous", start.minusDays(days));
+        params.put("previousEnd", cutoff.minusDays(days));
+        params.put("week", ((LocalDate) params.get("endDate")).minusDays(6).atStartOfDay());
+        params.put("month", ((LocalDate) params.get("endDate")).minusDays(29).atStartOfDay());
+        result.put("summary", db.queryForMap("""
+                SELECT (SELECT COUNT(*) FROM usertable) users,
+                  (SELECT COUNT(*) FROM videotable v WHERE %1$s) videos,
+                  (SELECT COUNT(DISTINCT UID) FROM videotable v WHERE %1$s) creators,
+                  (SELECT COUNT(CountTime) FROM videoplaysessiontable) allPlays,
+                  (SELECT COUNT(*) FROM usertable WHERE RegistrationTime >= :previous AND RegistrationTime < :previousEnd) registrations,
+                  (SELECT COUNT(*) FROM videotable v WHERE %1$s AND UploadTime >= :previous AND UploadTime < :previousEnd) publications,
+                  (SELECT COUNT(*) FROM videoplaysessiontable WHERE CountTime >= :previous AND CountTime < :previousEnd) plays,
+                  (SELECT COUNT(DISTINCT p.UID) FROM videoplaysessiontable p JOIN usertable u USING(UID)
+                    WHERE CountTime >= :previous AND CountTime < :previousEnd AND RegistrationTime < :previousEnd) viewers,
+                  (SELECT COUNT(DISTINCT p.UID) FROM videoplaysessiontable p JOIN usertable u USING(UID)
+                    WHERE CountTime >= :start AND CountTime < :end AND RegistrationTime >= :start AND RegistrationTime < :end) fresh,
+                  COUNT(DISTINCT CASE WHEN CountTime >= :endDate THEN p.UID END) dau,
+                  COUNT(DISTINCT CASE WHEN CountTime >= :week THEN p.UID END) wau, COUNT(DISTINCT p.UID) mau
+                FROM videoplaysessiontable p JOIN usertable u USING(UID) WHERE CountTime >= :month AND CountTime < :end
+                """.formatted(PUBLIC_VIDEO), params));
+        result.put("audit", db.queryForMap("""
+                SELECT COUNT(CASE WHEN submitted >= :start AND submitted < :end THEN 1 END) incoming,
+                  AVG(CASE WHEN AuditTime >= :start AND AuditTime < :end AND AuditTime >= submitted
+                      THEN TIMESTAMPDIFF(SECOND,submitted,AuditTime) END) secondsAvg
+                FROM (%s) tasks
+                """.formatted(AUDITS), params));
+        result.put("handling", db.queryForMap("""
+                SELECT AVG(TIMESTAMPDIFF(SECOND,r.ReportTime,h.HandleTime)) secondsAvg,
+                    COUNT(CASE WHEN h.HandleResult IN (1,2,3) THEN 1 END) actionsTaken
+                FROM reporthandletable h JOIN reporttable r USING(ReportID)
+                WHERE r.Status=1 AND h.HandleTime >= :start AND h.HandleTime < :end AND %s
+                """.formatted(REPORT_TARGETS),params));
+        String bucket = switch (group) {
+            case "month" -> "DATE_SUB(DATE(CountTime), INTERVAL (DAYOFMONTH(CountTime)-1) DAY)";
+            case "week" -> "DATE_SUB(DATE(CountTime), INTERVAL WEEKDAY(CountTime) DAY)";
+            default -> "DATE(CountTime)";
+        };
+        result.put("active", db.queryForList("SELECT CAST(" + bucket + " AS CHAR) " + """
+                 AS bucket, COUNT(DISTINCT p.UID) viewers FROM videoplaysessiontable p JOIN usertable u USING(UID)
+                WHERE CountTime >= :start AND CountTime < :end GROUP BY bucket ORDER BY bucket
+                """, params));
+        result.put("heat", db.queryForList("""
+                SELECT WEEKDAY(d) weekdayIndex, h, SUM(n) viewers FROM (
+                  SELECT DATE(CountTime) d,HOUR(CountTime) h,COUNT(DISTINCT p.UID) n
+                  FROM videoplaysessiontable p JOIN usertable u USING(UID)
+                  WHERE CountTime >= :start AND CountTime < :end GROUP BY d,h
+                ) hourly GROUP BY WEEKDAY(d),h
+                """, params));
+        String events = EVENTS.entrySet().stream().map(entry -> "SELECT '" + entry.getKey()
+                + "' kind, happened, amount FROM (" + entry.getValue() + ") e(id,happened,amount)")
+                .collect(java.util.stream.Collectors.joining(" UNION ALL "));
+        result.put("interactions", db.queryForList("""
+                SELECT kind, CAST(DATE(happened) AS CHAR) eventDay, SUM(CASE WHEN happened >= :start THEN amount ELSE 0 END) amount,
+                  SUM(CASE WHEN happened < :previousEnd THEN amount ELSE 0 END) prior
+                FROM (%s) events WHERE happened >= :previous AND happened < :end GROUP BY kind,eventDay
+                """.formatted(events), params));
+        String top = """
+                SELECT %s label, COUNT(*) amount FROM videoplaysessiontable p JOIN videotable v USING(VideoID)
+                %s WHERE p.CountTime >= :start AND p.CountTime < :end AND %s
+                GROUP BY %s ORDER BY amount DESC,label LIMIT 10
+                """;
+        result.put("categories", db.queryForList(top.formatted("c.CategoryName",
+                "JOIN videocategorytable c USING(CategoryID)", PUBLIC_VIDEO,"c.CategoryID,c.CategoryName"),params));
+        result.put("authors", db.queryForList(top.formatted("u.Name",
+                "JOIN usertable u ON u.UID=v.UID", PUBLIC_VIDEO,"u.UID,u.Name"),params));
+        result.put("retention", db.queryForList("""
+                SELECT n, COUNT(DISTINCT u.UID) eligible, COUNT(DISTINCT p.UID) returnedUsers
+                FROM usertable u CROSS JOIN (SELECT 1 n UNION ALL SELECT 7 UNION ALL SELECT 30) horizon
+                LEFT JOIN videoplaysessiontable p ON p.UID=u.UID AND p.CountTime >= DATE(u.RegistrationTime)+INTERVAL n DAY
+                     AND p.CountTime < DATE(u.RegistrationTime)+INTERVAL (n+1) DAY
+                WHERE u.RegistrationTime >= :start AND u.RegistrationTime < :end
+                  AND DATE(u.RegistrationTime)+INTERVAL (n+1) DAY <= :now GROUP BY n
+                """,params));
+        return result;
     }
 
     private Audience audience(Map<String, Object> params, long days) {
@@ -135,7 +265,7 @@ class AdminStatisticsController {
                          ELSE 'over40' END AS ageBand,
                     COUNT(*) amount
                 FROM (SELECT DISTINCT UID FROM videoplaysessiontable WHERE CountTime >= :start AND CountTime < :end) p
-                JOIN usertable u USING (UID)
+                JOIN usertable u USING (UID) WHERE u.RegistrationTime < :end
                 GROUP BY u.Gender, ageBand
                 """, params, (rs, row) -> new ViewerGroup(rs.getInt("Gender"), rs.getString("ageBand"), rs.getLong("amount")));
         var hours = db.query("""
@@ -156,7 +286,7 @@ class AdminStatisticsController {
             age.merge(viewer.age(), viewer.count(), Long::sum);
             total += viewer.count();
         }
-        long platformUsers = db.getJdbcOperations().queryForObject("SELECT COUNT(*) FROM usertable", Long.class);
+        long platformUsers = db.queryForObject("SELECT COUNT(*) FROM usertable WHERE RegistrationTime < :end", params, Long.class);
         return new Audience(platformUsers, total, gender, age, hours);
     }
 
@@ -202,7 +332,7 @@ class AdminStatisticsController {
         };
     }
 
-    record Dashboard(PendingAudits pending, List<PendingReport> reports, Map<String, Long> totals,
+    record Dashboard(Map<String, Object> insights, Map<String, Long> totals,
                      List<Period> periods, List<GrowthHour> growthHours, List<PopularVideo> popular, Audience audience, List<VideoTag> tags) {}
     record GrowthHour(int hour, Map<String, Long> metrics) {}
     record PendingAudits(long videos, long profiles) {}
