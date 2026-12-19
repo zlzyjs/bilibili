@@ -128,6 +128,26 @@ class AdminRoleController {
                 """,roleId,roleId,search,search,search,search);
     }
     @GetMapping("/users/{uid}") Object grants(@PathVariable String uid,HttpServletRequest r){guard(r,"grants","",false);return Map.of("roles",db.queryForList("SELECT CAST(ur.RoleID AS CHAR) RoleID,r.RoleName,r.RoleStatus FROM userroletable ur JOIN roletable r USING(RoleID) WHERE ur.UID=?",uid),"permissions",db.queryForList("SELECT CAST(RoleID AS CHAR) RoleID,PermissionID FROM userrolepermissiontable WHERE UID=?",uid));}
+    record RoleGrantInput(Long roleId,List<Long> permissions){}
+    record BatchGrantInput(String uid,List<RoleGrantInput> roles){}
+    @PostMapping("/grants/batch") @Transactional
+    void batchGrant(@RequestBody BatchGrantInput b,HttpServletRequest r){
+        guard(r,"grants","permissions",true);
+        if(!AuthController.validUid(b.uid())||b.roles()==null)throw bad("请选择用户与角色");
+        db.queryForList("SELECT RoleID FROM roletable WHERE RoleID=1 FOR UPDATE");
+        if(db.queryForObject("SELECT COUNT(*) FROM usertable WHERE UID=? AND AccountStatus='active'",Integer.class,b.uid())!=1)throw bad("用户不存在或已禁用");
+        Set<Long> selected=new LinkedHashSet<>();
+        for(var role:b.roles())if(role==null||role.roleId()==null||!selected.add(role.roleId()))throw bad("角色无效或重复");
+        Set<Long> previous=new HashSet<>(db.queryForList("SELECT RoleID FROM userroletable WHERE UID=?",Long.class,b.uid()));
+        for(var role:b.roles()){
+            String status=scalar("SELECT RoleStatus FROM roletable WHERE RoleID=? FOR UPDATE",role.roleId());
+            // Existing disabled roles remain viewable; their grants must remain unchanged.
+            if("disabled".equals(status)&&previous.contains(role.roleId()))continue;
+            grant(new GrantInput(b.uid(),role.roleId(),role.permissions()),r);
+        }
+        for(Long id:previous)if(!selected.contains(id))revoke(b.uid(),id,r);
+        AdminOperationLogs.describe(r,"更新用户 UID {} 的管理员授权，共分配 {} 个角色",b.uid(),selected.size());
+    }
     @PostMapping("/grants") @Transactional
     void grant(@RequestBody GrantInput b,HttpServletRequest r){
         guard(r,"grants","permissions",true);if(!AuthController.validUid(b.uid())||b.roleId()==null)throw bad("请选择用户与角色");

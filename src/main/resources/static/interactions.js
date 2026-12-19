@@ -107,7 +107,7 @@ function reportFailure(status, error, target) {
   dialog.querySelector('.report-repeat-toast')?.remove();
   const toast = node('div', 'report-repeat-toast');
   toast.setAttribute('role', 'alert');
-  toast.append(node('span', '', '短时间内请勿重复投诉相同' + target));
+  toast.append(node('span', '', '同一' + target + '两次举报须间隔24小时'));
   dialog.append(toast);
   setTimeout(() => toast.remove(), 2200);
 }

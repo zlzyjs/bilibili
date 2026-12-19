@@ -140,7 +140,7 @@ class AdminController {
             default:
                 Integer target=TARGETS.get(section);if(target==null)throw fail(HttpStatus.NOT_FOUND,"模块不存在");
                 String content=switch(target){case 0->"SELECT VideoTitle FROM videotable WHERE VideoID=r.TargetID";case 1->"SELECT Content FROM danmakutable WHERE DanmakuID=r.TargetID";case 2->"SELECT Content FROM commenttable WHERE CommentID=r.TargetID";case 3->"SELECT Content FROM replytable WHERE ReplyID=r.TargetID";default->"SELECT Name FROM usertable WHERE UID=r.TargetID";};
-                sql="SELECT CAST(r.ReportID AS CHAR) ReportID,r.TargetID,r.TargetType,r.UID,u.Name ReporterName,("+content+") TargetContent,t.ReportTypeName,r.DetailedDescription,r.Status,r.ReportTime,h.HandleResult,h.HandleReason,h.HandleTime FROM reporttable r JOIN usertable u ON u.UID=r.UID JOIN reporttypetable t USING(ReportTypeID) LEFT JOIN reporthandletable h USING(ReportID) WHERE r.TargetType="+target;
+                sql="SELECT CAST(r.ReportID AS CHAR) ReportID,r.TargetID,r.TargetType,r.UID,u.Name ReporterName,("+content+") TargetContent,t.ReportTypeName,r.DetailedDescription,r.UrgencyLevel,r.Status,r.ReportTime,h.HandleResult,h.HandleReason,h.HandleTime FROM reporttable r JOIN usertable u ON u.UID=r.UID JOIN reporttypetable t USING(ReportTypeID) LEFT JOIN reporthandletable h USING(ReportID) WHERE r.TargetType="+target;
         }
         // Get trusted column names from the fixed query; bind all user search values.
         var names=db.query("SELECT * FROM ("+sql+") records LIMIT 0",(org.springframework.jdbc.core.ResultSetExtractor<List<String>>) rs->{
@@ -167,7 +167,7 @@ class AdminController {
         String projection=section.equals("logs")
                 ?"OperationLogID,OperatorUID,OperatorName,OperationType,TargetType,OperationResult,OperationDescription,DATE_FORMAT(OperationTime,'%Y-%m-%d %H:%i:%s') OperationTime"
                 :"*";
-        var result=db.queryForList("SELECT "+projection+filtered+(section.equals("logs")?" ORDER BY records.OperationTime DESC,CAST(OperationLogID AS UNSIGNED) DESC":section.equals("report-types")?" ORDER BY ReportTypeID":"")+" LIMIT 20 OFFSET "+offset,args.toArray());
+        var result=db.queryForList("SELECT "+projection+filtered+(section.equals("logs")?" ORDER BY records.OperationTime DESC,CAST(OperationLogID AS UNSIGNED) DESC":TARGETS.containsKey(section)?" ORDER BY records.Status ASC,records.UrgencyLevel DESC,records.ReportTime ASC,CAST(records.ReportID AS UNSIGNED) ASC":section.equals("report-types")?" ORDER BY ReportTypeID":"")+" LIMIT 20 OFFSET "+offset,args.toArray());
         return Map.of("rows",result,"total",count,"page",page,"filters",filters);
     }
     private String text(Map<String,String>b,String key,int max){String v=b.getOrDefault(key,"").strip();if(v.isEmpty()||v.codePointCount(0,v.length())>max)throw fail(HttpStatus.BAD_REQUEST,"请正确填写"+key);return v;}

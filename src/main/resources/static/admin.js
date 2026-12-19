@@ -10,7 +10,7 @@
     ['roles','\u89d2\u8272\u7ba1\u7406','\u7cfb\u7edf\u7ba1\u7406','roles'],['grants','\u7528\u6237\u6388\u6743','\u7cfb\u7edf\u7ba1\u7406','grants'],['report-types','\u4e3e\u62a5\u7c7b\u578b','\u7cfb\u7edf\u7ba1\u7406','report-types'],['logs','\u64cd\u4f5c\u65e5\u5fd7',null]
   ];
   const labels = {UID:'管理员编号',Name:'管理员名称',IsSuperAdmin:'身份',AccountStatus:'账号状态',RegistrationTime:'创建时间',LastLoginTime:'最后登录',Phone:'手机号',PermissionID:'权限编号',PermissionName:'权限名称',PermissionType:'所属模块',PermissionDescription:'权限说明',GrantUID:'授权人',GrantTime:'授权时间',UID:'用户编号',Name:'昵称',AccountStatus:'账号状态',LevelID:'等级编号',RegistrationTime:'注册时间',AuditID:'审核编号',AuditStatus:'审核状态',AuditReason:'审核意见',AuditTime:'审核时间',UserProfileAuditID:'申请编号',HeadUrl:'头像',Signature:'简介',SubmitTime:'提交时间',VideoTitle:'视频标题',VideoID:'视频编号',VideoDescription:'视频简介',CoverUrl:'封面',VideoContent:'视频内容',CategoryID:'分区编号',CategoryName:'分区名称',CategoryDescription:'分区描述',ReportID:'举报编号',ReportTypeID:'类型编号',TargetID:'目标编号',TargetType:'适用对象',TargetContent:'被举报内容',ReporterName:'举报人',ReportTypeName:'举报类型',ReportTypeDescription:'类型说明',ReportTypeStatus:'类型状态',DetailedDescription:'举报说明',Status:'处理状态',ReportTime:'举报时间',HandleResult:'处理结果',HandleReason:'处理意见',HandleTime:'处理时间',CreationTime:'创建时间',UsageCount:'使用次数',OperationLogID:'日志编号',OperationType:'原始操作类型',OperationResult:'操作结果',OperationDescription:'原始操作说明',OperationTime:'操作时间'};
-  Object.assign(labels,{IsAdmin:'管理身份',OperationIntroduction:'操作描述',OperatorName:'\u64cd\u4f5c\u4eba',OperatorUID:'\u64cd\u4f5c\u4eba UID'});
+  Object.assign(labels,{UrgencyLevel:'\u7d27\u6025\u7a0b\u5ea6',IsAdmin:'管理身份',OperationIntroduction:'操作描述',OperatorName:'\u64cd\u4f5c\u4eba',OperatorUID:'\u64cd\u4f5c\u4eba UID'});
   const columns={logs:['OperationTime','OperatorName','OperationIntroduction','OperationResult'],users:['UID','Name','Phone','AccountStatus','LevelID'],profiles:['AuditID','UID','Name','Signature','SubmitTime','AuditStatus'],videos:['AuditID','VideoID','VideoTitle','UID','SubmitTime','AuditStatus'],categories:['CategoryID','CategoryName','CategoryDescription'], 'report-types':['ReportTypeID','ReportTypeName','TargetType','ReportTypeStatus','UsageCount','CreationTime']};
   const editFields={profile:['Name'],categories:['CategoryName','CategoryDescription'],'report-types':['ReportTypeName','ReportTypeDescription','TargetType','ReportTypeStatus']};
   Object.assign(labels,{PendingAuditID:'申请编号',VideoDuration:'视频时长（秒）',CompilationID:'所属合集编号',Statement:'创作声明',PendingTags:'申请标签',GrantedCount:'已授权管理员数',VideoStatus:'视频状态',VisibleStatus:'可见范围'});
@@ -44,6 +44,7 @@
   function can(action){if(section==='profile')return true;const offsets={create:1,edit:2,delete:3,approve:1,reject:2,keep:1,remove:2,enable:3,disable:4};return (account.permissionIds||[]).map(Number).includes(pageIds[section]+(offsets[action]||0));}
   const reportTargets=['视频','弹幕','评论','回复','私信','用户'];
   function format(k,v){
+    if(k==='UrgencyLevel')return ['','普通','优先','紧急'][Number(v)]||'—';
     if(k==='IsAdmin')return Number(v)?'已分配管理角色':'普通用户';
     if(v==null||v==='')return '—';
     if(k==='IsSuperAdmin')return Number(v)===1?'超级管理员':'普通管理员';
@@ -63,6 +64,7 @@
   function statusClass(k,v){
     if(v==null)return '';
     if(k==='AuditStatus')return ['is-pending','is-positive','is-negative'][Number(v)]||'';
+    if(k==='UrgencyLevel')return ['','is-info','is-pending','is-negative'][Number(v)]||'';
     if(k==='Status')return Number(v)?'is-positive':'is-pending';
     if(['AccountStatus','AccountStatus'].includes(k))return v==='active'?'is-positive':'is-negative';
     if(k==='ReportTypeStatus'||k==='OperationResult')return Number(v)?'is-positive':'is-negative';
@@ -249,7 +251,7 @@
     }
     const cols=section==='report-types' && $('admin-state').value!==''
       ? columns[section].filter(key=>key!=='ReportTypeStatus')
-      : columns[section]||['ReportID','TargetContent','ReporterName','ReportTypeName','ReportTime','Status'];
+      : columns[section]||['ReportID','TargetContent','ReporterName','ReportTypeName','UrgencyLevel','ReportTime','Status'];
     const table=node('table'),head=node('tr'),thead=node('thead'),body=node('tbody');
     if(section==='report-types')table.className='admin-report-types';
     if(section==='logs')table.className='admin-logs-table';
