@@ -1214,6 +1214,7 @@ class InteractionController {
         return jdbc.sql("""
                 SELECT DISTINCT r.TargetID FROM reporttable r JOIN danmakutable d ON d.DanmakuID=r.TargetID
                 WHERE r.UID=CAST(:uid AS UNSIGNED) AND r.TargetType=:type AND d.VideoID=CAST(:id AS UNSIGNED)
+                  AND r.ReportTime > CURRENT_TIMESTAMP - INTERVAL 24 HOUR
                 """).param("uid", member.uid()).param("type", Target.DANMAKU.code).param("id", id).query(String.class).list();
     }
 
@@ -1249,17 +1250,14 @@ class InteractionController {
         }
         // Serialize repeat reports by the same user so retries cannot open duplicates.
         jdbc.sql("SELECT UID FROM usertable WHERE UID=CAST(:uid AS UNSIGNED) FOR UPDATE").param("uid", member.uid()).query(String.class).single();
-        boolean timed = target == Target.VIDEO || target == Target.ACCOUNT;
         if (jdbc.sql("""
                 SELECT ReportID FROM reporttable
                 WHERE UID=CAST(:uid AS UNSIGNED) AND TargetID=CAST(:id AS UNSIGNED) AND TargetType=:type
-                  AND (:timed=0 OR ReportTime > CURRENT_TIMESTAMP - INTERVAL 5 MINUTE)
+                  AND ReportTime > CURRENT_TIMESTAMP - INTERVAL 24 HOUR
                 LIMIT 1 FOR UPDATE
                 """).param("uid", member.uid()).param("id", id).param("type", target.code)
-                .param("timed", timed ? 1 : 0).query(String.class).optional().isPresent()) {
-            if (timed) throw error(TOO_MANY_REQUESTS, target == Target.VIDEO
-                    ? "短时间内请勿重复投诉相同稿件" : "短时间内请勿重复投诉相同用户");
-            throw error(CONFLICT, "你已经举报过该内容");
+                .query(String.class).optional().isPresent()) {
+            throw error(TOO_MANY_REQUESTS, "距离上次举报该对象未满24小时，请稍后再试");
         }
         int inserted = jdbc.sql("""
                 INSERT INTO reporttable (UID,TargetID,TargetType,ReportTypeID,DetailedDescription)

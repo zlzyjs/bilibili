@@ -396,7 +396,8 @@ class MysqlVideoCatalog {
                 NOT EXISTS (SELECT 1 FROM relationtable b
                     WHERE b.UID=CAST(:viewer AS UNSIGNED) AND b.RelationType=1 AND b.TargetUID=%1$s.UID)
                 AND NOT EXISTS (SELECT 1 FROM reporttable p
-                    WHERE p.UID=CAST(:viewer AS UNSIGNED) AND p.TargetType=%3$d AND p.TargetID=%1$s.%2$s)
+                    WHERE p.UID=CAST(:viewer AS UNSIGNED) AND p.TargetType=%3$d AND p.TargetID=%1$s.%2$s
+                      AND p.ReportTime > CURRENT_TIMESTAMP - INTERVAL 24 HOUR)
                 """.formatted(alias, idColumn, targetType).strip();
     }
 
