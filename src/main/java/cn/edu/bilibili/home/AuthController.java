@@ -49,8 +49,11 @@ class AuthController {
     @GetMapping("/me")
     ResponseEntity<?> me(HttpServletRequest request) {
         Member member = currentMember(request);
-        return member == null ? error(HttpStatus.UNAUTHORIZED, "请先登录")
-                : ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(member);
+        if (member == null) return error(HttpStatus.UNAUTHORIZED, "请先登录");
+        HttpSession session = request.getSession(false);
+        boolean adminSession = session != null && member.uid().equals(session.getAttribute("admin.uid"));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of(
+                "uid", member.uid(), "name", member.name(), "level", member.level(), "adminSession", adminSession));
     }
 
     @GetMapping(value = "/captcha", produces = "image/png")
@@ -400,6 +403,11 @@ class AuthController {
         } catch (java.security.NoSuchAlgorithmException ex) {
             throw new IllegalStateException(ex);
         }
+    }
+
+    void startAdminSession(HttpServletRequest request, String uid, String hash) {
+        startSession(request, uid, hash);
+        request.getSession().setAttribute("admin.uid", uid);
     }
 
     private void startSession(HttpServletRequest request, String uid, String hash) {

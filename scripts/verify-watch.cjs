@@ -57,6 +57,7 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
       if (endpoint.endsWith('/danmaku/reports')) return ['3'];
       if (endpoint.endsWith('/reasons')) return [{id:'10015',name:'色情低俗'}, {id:'10016',name:'引战不友善言论'}];
     },
+    cancelCardPreview: null,
     setupVideoInteractions:(_id,_author,_player,_duration,callback,_name,onReported,onResume)=>{
       postDanmaku=callback;
       if (playlist.hooks) Object.assign(playlist.hooks,{onReported,onResume});

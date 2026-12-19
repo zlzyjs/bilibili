@@ -883,6 +883,9 @@ function setupVideoInteractions(id, author, player, duration, onDanmaku, authorN
   });
   const guestPrompt = el('danmaku-guest'), guestSend = el('danmaku-guest-send');
   guestPrompt.onclick = () => openLogin(guestPrompt);
+  const quizPrompt = el('danmaku-quiz');
+  quizPrompt.onclick = () => accountNotice('答题功能暂未开放');
+  const needsQuiz = () => /^(?:lv)?0$/i.test(currentAccount?.level);
   const composer = el('danmaku-entry'), danmaku = el('danmaku-text'), send = el('danmaku-send');
   const color = setupDanmakuStyle();
   let pending = null;
@@ -894,7 +897,7 @@ function setupVideoInteractions(id, author, player, duration, onDanmaku, authorN
   }
   composer.onsubmit = (event) => {
     event.preventDefault();
-    if (composer.inert) return;
+    if (composer.inert || needsQuiz()) return;
     const uid = currentAccount?.uid;
     if (!uid) return openLogin(send);
     const value = danmaku.value.trim();
@@ -964,9 +967,12 @@ function setupVideoInteractions(id, author, player, duration, onDanmaku, authorN
   async function refresh() {
     const uid = currentAccount?.uid;
     if (coinViewer !== uid) applyCoins(0);
-    if (pending && pending.uid !== uid) finishSend();
-    guestPrompt.hidden = guestSend.hidden = Boolean(uid);
-    composer.hidden = !uid;
+    const quiz = Boolean(uid) && needsQuiz();
+    if (pending && (pending.uid !== uid || quiz)) finishSend();
+    guestPrompt.hidden = Boolean(uid);
+    quizPrompt.hidden = !quiz;
+    guestSend.hidden = Boolean(uid) && !quiz;
+    composer.hidden = !uid || quiz;
     if (viewer !== uid) {
       viewer = uid;
       progressToken = undefined;

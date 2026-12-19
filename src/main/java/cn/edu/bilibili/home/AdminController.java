@@ -70,9 +70,7 @@ class AdminController {
         if(!"active".equals(a.get("AccountStatus")))throw fail(HttpStatus.FORBIDDEN,"管理员账号已停用");
         if(!access.member(a.get("UID")))throw fail(HttpStatus.FORBIDDEN,"账号没有有效的后台管理角色");
         db.update("UPDATE usertable SET LastLoginTime=NOW() WHERE UID=?",a.get("UID"));
-        r.changeSessionId();r.getSession().removeAttribute("auth.uid");r.getSession().removeAttribute("auth.csrf");
-        r.getSession().removeAttribute("admin.id");r.getSession().setAttribute("admin.uid",a.get("UID").toString());
-        r.getSession().setAttribute(AuthController.PASSWORD_VERSION,AuthController.passwordVersion(String.valueOf(a.get("Password"))));
+        auth.startAdminSession(r,a.get("UID").toString(),String.valueOf(a.get("Password")));
         AdminOperationLogs.describe(r,"登录后台");
         return me(r);
     }

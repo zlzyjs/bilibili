@@ -1,9 +1,11 @@
 (() => {
   const banner = document.querySelector('.banner');
   const path = location.pathname;
-  const browsePage = ['/', '/index.html', '/latest', '/collections', '/creators', '/popular'].includes(path)
-    || path.startsWith('/channel/') || path.startsWith('/popular/');
-  if (!banner || !browsePage) return;
+  const winter = path === '/' || path === '/index.html' || path.startsWith('/channel/')
+    || path === '/popular' || path.startsWith('/popular/');
+  const browsePage = ['/latest', '/collections', '/creators'].includes(path);
+  if (!banner || (!winter && !browsePage)) return;
+  if (winter) banner.classList.add('winter-banner');
 
   const layer = document.createElement('div');
   layer.className = 'banner-leaves';
@@ -24,7 +26,28 @@
     return path;
   };
 
-  for (let i = 0; i < 22; i++) {
+  function addSnow() {
+    const count = 96;
+    for (let i = 0; i < count; i++) {
+      const flake = document.createElement('span');
+      flake.className = 'banner-snowflake';
+      // Near flakes are larger, brighter and faster.
+      const depth = Math.random() ** 2;
+      const duration = random(7, 10) - 4 * depth;
+      const drift = random(-48, 18);
+      flake.style.left = `${(i + Math.random()) / count * 100}%`;
+      flake.style.width = `${1.5 + depth * 4}px`;
+      flake.style.opacity = .45 + depth * .5;
+      flake.style.setProperty('--snow-drift', `${drift}px`);
+      flake.style.setProperty('--snow-sway', `${random(5, 15) * (i % 2 ? 1 : -1)}px`);
+      flake.style.animationDuration = `${duration}s`;
+      flake.style.animationDelay = `${-Math.random() * duration}s`;
+      layer.append(flake);
+    }
+  }
+
+  if (winter) addSnow();
+  else for (let i = 0; i < 22; i++) {
     const leaf = document.createElement('span');
     leaf.className = 'banner-leaf';
     const duration = random(7, 13);
