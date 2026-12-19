@@ -86,33 +86,72 @@ window.AdminGrantList=async function({root,catalog,roles,api,notice,isCurrent,el
       const header=el('div',null,'grant-drawer-header'),heading=el('div'),title=el('h2',adding?'添加管理员 · 配置角色与权限':'配置管理员授权'),close=btn('×',()=>drawer.close());close.setAttribute('aria-label','关闭授权面板');
       heading.append(title,el('p',user.Name+' · UID '+user.UID+(user.Phone?' · '+user.Phone:'')));header.append(heading,close);drawer.append(header);
       const form=el('form',null,'grant-drawer-form'),status=el('p',null,'grant-feedback');status.setAttribute('role','status');
-      const top=el('div',null,'grant-role-selector'),selector=field(top,'管理角色','','select');
-      const assignedIds=new Set(grants.roles.map(r=>r.RoleID));
-      addRoleOptions(selector,'请选择管理角色',assignedIds);
-      const preferred=roles.find(r=>r.RoleID===roleFilter.value&&(r.RoleStatus==='active'||assignedIds.has(r.RoleID)));
-      selector.value=preferred?.RoleID||grants.roles[0]?.RoleID||'';
-      const area=el('div',null,'grant-permission-area'),footer=el('div',null,'grant-drawer-footer');form.append(top,status,area,footer);drawer.append(form);root.append(drawer);drawer.showModal();
-      const modal=drawer;let seq=0;
-      modal.addEventListener('close',()=>{seq++;modal.remove();if(drawer===modal)drawer=null;});
-      async function chooseRole(){
-        const current=++seq;form.onsubmit=e=>e.preventDefault();footer.replaceChildren();area.replaceChildren(el('p','正在读取权限…','grant-empty'));status.textContent='';
+      const top=el('fieldset',null,'grant-role-selector');top.append(el('legend','选择管理员角色'));
+      const assignedIds=new Set(grants.roles.map(r=>String(r.RoleID))),checks=new Map(),editors=new Map();
+      const area=el('div',null,'grant-permission-area'),footer=el('div',null,'grant-drawer-footer');
+      form.append(top,status,area,footer);drawer.append(form);root.append(drawer);drawer.showModal();
+      const modal=drawer;let pending=0,saving=false;
+      modal.addEventListener('close',()=>{modal.remove();if(drawer===modal)drawer=null;});
+      const cancel=btn('取消',()=>modal.close()),save=btn(adding?'添加并保存授权':'保存授权',()=>{},'primary');save.type='submit';footer.append(cancel,save);
+      function refresh(){save.disabled=saving||pending>0||user.AccountStatus!=='active'||[...checks].some(([id,check])=>check.checked&&!editors.has(id));}
+      function syncRoleSelection(){
+        const superSelected=checks.get('1')?.checked;
+        for(const role of roles){
+          const id=String(role.RoleID),check=checks.get(id);
+          if(superSelected&&id!=='1'){
+            check.checked=false;
+            const editor=editors.get(id);if(editor)editor.section.hidden=true;
+          }
+          check.disabled=user.AccountStatus!=='active'||role.RoleStatus!=='active'&&!check.checked||superSelected&&id!=='1';
+        }
+        refresh();
+      }
+      async function toggle(role,check){
+        const id=String(role.RoleID);
+        if(!check.checked){const editor=editors.get(id);if(editor)editor.section.hidden=true;refresh();return;}
+        if(editors.has(id)){editors.get(id).section.hidden=false;return;}
+        pending++;refresh();
+        const section=el('section',null,'grant-role-permissions');area.append(section);
+        section.append(el('h3',role.RoleName),el('p','正在加载权限…','grant-hint'));
         try{
-          const id=selector.value;if(!id){area.replaceChildren(el('p',roles.some(r=>r.RoleStatus==='active')?'请选择管理角色，随后可调整该用户的权限。':'暂无启用的角色，请先到角色管理创建或启用角色。','grant-empty'));return;}
-          const allowed=await api('access/roles/'+id+'/permissions');if(current!==seq||!modal.open||!isCurrent())return;
-          const role=roles.find(r=>r.RoleID===id),assigned=assignedIds.has(id),builtIn=id==='1',selected=grants.permissions.filter(r=>r.RoleID===id).map(r=>r.PermissionID);
-          const readOnly=role?.RoleStatus!=='active'||user.AccountStatus!=='active';
-          area.replaceChildren(el('p',readOnly?'角色或账号已禁用，仅可查看权限或撤销已分配的角色。':builtIn?'超级管理员固定拥有全部权限。':assigned?'已分配此角色，可在角色范围内调整个人权限。':'尚未分配此角色，默认勾选角色全部权限。','grant-hint'));
+          const allowed=await api('access/roles/'+id+'/permissions');if(!modal.open||!isCurrent())return;
+          const builtIn=id==='1',assigned=assignedIds.has(id),readOnly=role.RoleStatus!=='active'||user.AccountStatus!=='active';
+          section.replaceChildren(el('h3',role.RoleName),el('p',readOnly?'用户或角色已禁用，当前权限仅供查看。':builtIn?'超级管理员固定拥有全部权限。':assigned?'可在角色权限范围内调整该用户的授权。':'默认选中角色全部权限，可按需调整。','grant-hint'));
           const scope=builtIn?catalog.filter(e=>e.type!=='module').map(e=>e.id):allowed;
-          const collect=tree(area,builtIn?scope:assigned?selected:allowed,scope,builtIn,readOnly);
-          const cancel=btn('取消',()=>modal.close()),save=btn(adding?'确认添加管理员':assigned?'保存授权':'分配角色并保存',()=>{},'primary');save.type='submit';save.disabled=readOnly;footer.append(cancel,save);
-          let saving=false;
-          async function commit(button,fn){if(saving||button.disabled)return;saving=true;button.disabled=true;selector.disabled=true;cancel.disabled=true;close.disabled=true;
-            const prevent=e=>e.preventDefault();modal.addEventListener('cancel',prevent);
-            try{await fn();modal.close();if(!roleFilter.value)query.value='';await loadMembers(!!roleFilter.value);notice(adding?'已添加管理员，该用户可使用原手机号和密码登录后台。':'授权已更新','success');}catch(e){message(e.message);button.disabled=false;}finally{saving=false;selector.disabled=false;cancel.disabled=false;close.disabled=false;modal.removeEventListener('cancel',prevent);}}
-          form.onsubmit=e=>{e.preventDefault();commit(save,()=>api('access/grants',{uid:user.UID,roleId:Number(id),permissions:builtIn?[]:collect()}));};
-          if(assigned){const revoke=btn('撤销此角色',()=>{if(confirm('确认撤销此角色及其个人权限？'))commit(revoke,()=>api('access/users/'+user.UID+'/roles/'+id,{},'DELETE'));},'danger');footer.prepend(revoke);}
-        }catch(e){message(e.message);area.replaceChildren(el('p','权限加载失败，请切换角色重试。','grant-empty'));}
-      }selector.onchange=chooseRole;await chooseRole();
+          const selected=grants.permissions.filter(r=>String(r.RoleID)===id).map(r=>r.PermissionID);
+          const collect=tree(section,builtIn?scope:assigned?selected:allowed,scope,builtIn,readOnly);
+          editors.set(id,{section,collect,readOnly});section.hidden=!check.checked;
+        }catch(e){section.remove();message(e.message+'，请取消勾选该角色后重新勾选以重试。');}
+        finally{pending--;refresh();}
+      }
+      const loads=[];
+      for(const role of roles){
+        const id=String(role.RoleID),label=el('label',null,'grant-role-option'),check=el('input');check.type='checkbox';check.value=id;
+        check.checked=assignedIds.has(id);check.disabled=user.AccountStatus!=='active'||role.RoleStatus!=='active'&&!check.checked;
+        checks.set(id,check);label.append(check,el('span',role.RoleName+(role.RoleStatus==='active'?'':'（已禁用）')));top.append(label);
+        check.onchange=()=>{syncRoleSelection();return toggle(role,check);};
+      }
+      syncRoleSelection();
+      for(const role of roles){const check=checks.get(String(role.RoleID));if(check.checked)loads.push(toggle(role,check));}
+      area.prepend(el('p','勾选角色后可配置对应权限，保存后生效。取消勾选已分配的角色将撤销该角色授权。','grant-hint'));
+      form.onsubmit=async e=>{
+        e.preventDefault();if(saving||save.disabled)return;
+        const selected=[...checks].filter(([,check])=>check.checked);
+        if(adding&&!selected.length){message('请至少选择一个管理角色。');return;}
+        const removed=[...assignedIds].filter(id=>!checks.get(id)?.checked);
+        if(removed.length&&!confirm('确定撤销该用户的 '+removed.length+' 个角色及对应授权吗？'))return;
+        saving=true;refresh();cancel.disabled=true;close.disabled=true;
+        const disabled=new Map([...checks].map(([id,check])=>[id,check.disabled]));checks.forEach(check=>check.disabled=true);
+        const prevent=e=>e.preventDefault();modal.addEventListener('cancel',prevent);
+        try{
+          await api('access/grants/batch',{uid:user.UID,roles:selected.map(([id])=>({roleId:Number(id),permissions:editors.get(id).collect()}))});
+          modal.close();if(!roleFilter.value)query.value='';await loadMembers(!!roleFilter.value);
+          notice(adding?'管理员添加成功，用户可使用原账号登录管理中心。':'授权已保存','success');
+        }catch(error){message(error.message);}
+        finally{saving=false;refresh();checks.forEach((check,id)=>check.disabled=disabled.get(id));cancel.disabled=false;close.disabled=false;modal.removeEventListener('cancel',prevent);}
+      };
+      await Promise.all(loads);
+
     }catch(e){notice(e.message);}
   }
   await loadMembers();
