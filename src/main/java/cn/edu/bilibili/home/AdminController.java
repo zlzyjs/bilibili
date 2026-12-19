@@ -70,9 +70,7 @@ class AdminController {
         if(!"active".equals(a.get("AccountStatus")))throw fail(HttpStatus.FORBIDDEN,"管理员账号已停用");
         if(!access.member(a.get("UID")))throw fail(HttpStatus.FORBIDDEN,"账号没有有效的后台管理角色");
         db.update("UPDATE usertable SET LastLoginTime=NOW() WHERE UID=?",a.get("UID"));
-        r.changeSessionId();r.getSession().removeAttribute("auth.uid");r.getSession().removeAttribute("auth.csrf");
-        r.getSession().removeAttribute("admin.id");r.getSession().setAttribute("admin.uid",a.get("UID").toString());
-        r.getSession().setAttribute(AuthController.PASSWORD_VERSION,AuthController.passwordVersion(String.valueOf(a.get("Password"))));
+        auth.startAdminSession(r,a.get("UID").toString(),String.valueOf(a.get("Password")));
         AdminOperationLogs.describe(r,"登录后台");
         return me(r);
     }
@@ -136,7 +134,7 @@ class AdminController {
             case "profiles":sql="SELECT CAST(a.AuditID AS CHAR) AuditID,a.AuditStatus,a.AuditReason,a.AuditTime,p.* FROM audittable a JOIN userprofileaudittable p ON p.UserProfileAuditID=a.TargetID WHERE a.TargetType=0";break;
             case "videos":sql="SELECT CAST(a.AuditID AS CHAR) AuditID,a.AuditStatus,a.AuditReason,a.AuditTime,p.* FROM audittable a JOIN videopendingaudittable p ON p.PendingAuditID=a.TargetID WHERE a.TargetType=1";break;
             case "categories":sql="SELECT * FROM videocategorytable";break;
-            case "report-types":sql="SELECT t.*,(SELECT COUNT(*) FROM reporttable r WHERE r.ReportTypeID=t.ReportTypeID) UsageCount FROM reporttypetable t";break;
+            case "report-types":sql=REPORT_TYPES;break;
             default:
                 Integer target=TARGETS.get(section);if(target==null)throw fail(HttpStatus.NOT_FOUND,"模块不存在");
                 String content=switch(target){case 0->"SELECT VideoTitle FROM videotable WHERE VideoID=r.TargetID";case 1->"SELECT Content FROM danmakutable WHERE DanmakuID=r.TargetID";case 2->"SELECT Content FROM commenttable WHERE CommentID=r.TargetID";case 3->"SELECT Content FROM replytable WHERE ReplyID=r.TargetID";default->"SELECT Name FROM usertable WHERE UID=r.TargetID";};
@@ -167,7 +165,7 @@ class AdminController {
         String projection=section.equals("logs")
                 ?"OperationLogID,OperatorUID,OperatorName,OperationType,TargetType,OperationResult,OperationDescription,DATE_FORMAT(OperationTime,'%Y-%m-%d %H:%i:%s') OperationTime"
                 :"*";
-        var result=db.queryForList("SELECT "+projection+filtered+(section.equals("logs")?" ORDER BY records.OperationTime DESC,CAST(OperationLogID AS UNSIGNED) DESC":TARGETS.containsKey(section)?" ORDER BY records.Status ASC,records.UrgencyLevel DESC,records.ReportTime ASC,CAST(records.ReportID AS UNSIGNED) ASC":"")+" LIMIT 20 OFFSET "+offset,args.toArray());
+        var result=db.queryForList("SELECT "+projection+filtered+(section.equals("logs")?" ORDER BY records.OperationTime DESC,CAST(OperationLogID AS UNSIGNED) DESC":TARGETS.containsKey(section)?" ORDER BY records.Status ASC,records.UrgencyLevel DESC,records.ReportTime ASC,CAST(records.ReportID AS UNSIGNED) ASC":section.equals("report-types")?" ORDER BY ReportTypeID":"")+" LIMIT 20 OFFSET "+offset,args.toArray());
         return Map.of("rows",result,"total",count,"page",page,"filters",filters);
     }
     private String text(Map<String,String>b,String key,int max){String v=b.getOrDefault(key,"").strip();if(v.isEmpty()||v.codePointCount(0,v.length())>max)throw fail(HttpStatus.BAD_REQUEST,"请正确填写"+key);return v;}
@@ -188,10 +186,7 @@ class AdminController {
         else operation=action.equals("delete")?"delete":id.isEmpty()?"create":"edit";
         r.setAttribute("log.action",operation+" id="+id+" result="+b.getOrDefault("result",""));
         access.require(admin,section,operation);
-        if(section.equals("report-types")&&operation.equals("edit")){
-            Integer previous=db.queryForObject("SELECT ReportTypeStatus FROM reporttypetable WHERE ReportTypeID=?",Integer.class,id);
-            String next=b.get("ReportTypeStatus");if(next!=null&&!next.equals(String.valueOf(previous)))access.require(admin,section,next.equals("1")?"enable":"disable");
-        }
+
         try{
             if(section.equals("profiles")||section.equals("videos")||TARGETS.containsKey(section)){
                 String routine=TARGETS.containsKey(section)?"sp_admin_handle_report":section.equals("profiles")?"sp_admin_review_profile_audit":"sp_admin_review_video_audit";
@@ -258,31 +253,7 @@ class AdminController {
                             db.update("UPDATE videocategorytable SET CategoryName=?,CategoryDescription=? WHERE CategoryID=?",next,b.get("CategoryDescription"),id);
                         }
                     }
-                    case "report-types"->{
-                        if(action.equals("enable")||action.equals("delete")){
-                            String name=scalar("SELECT COALESCE(ReportTypeName,'未知类型') FROM reporttypetable WHERE ReportTypeID=?",id);
-                            AdminOperationLogs.describe(r,action.equals("enable")?"启用举报类型「{}」":"停用举报类型「{}」",name);
-                            db.update("UPDATE reporttypetable SET ReportTypeStatus=? WHERE ReportTypeID=?",action.equals("enable")?1:0,id);
-                        }else if(id.isEmpty()){
-                            String name=text(b,"ReportTypeName",30);
-                            AdminOperationLogs.describe(r,"新增举报类型「{}」（适用对象：{}）",name,targetLabel(b.get("TargetType")));
-                            db.update("INSERT INTO reporttypetable(ReportTypeName,ReportTypeDescription,TargetType,ReportTypeStatus) VALUES(?,?,?,?)",name,text(b,"ReportTypeDescription",5000),b.get("TargetType"),b.get("ReportTypeStatus"));
-                        }else{
-                            String name=text(b,"ReportTypeName",30),desc=text(b,"ReportTypeDescription",5000);
-                            var old=db.queryForMap("SELECT ReportTypeName,COALESCE(ReportTypeDescription,'') ReportTypeDescription,TargetType,ReportTypeStatus FROM reporttypetable WHERE ReportTypeID=?",id);
-                            String oldName=Objects.toString(old.get("ReportTypeName"),"未知类型");
-                            List<String> changes=new ArrayList<>();
-                            if(!Objects.toString(old.get("ReportTypeDescription"),"").equals(desc))changes.add("调整类型说明");
-                            if(!Objects.toString(old.get("TargetType"),"").equals(Objects.toString(b.get("TargetType"),"")))changes.add("适用对象改为"+targetLabel(b.get("TargetType")));
-                            if(!Objects.toString(old.get("ReportTypeStatus"),"").equals(Objects.toString(b.get("ReportTypeStatus"),"")))changes.add("状态改为"+("1".equals(Objects.toString(b.get("ReportTypeStatus"),""))?"启用":"禁用"));
-                            boolean renamed=!oldName.equals(name);
-                            if(renamed&&changes.isEmpty())AdminOperationLogs.describe(r,"将举报类型「{}」修改为「{}」",oldName,name);
-                            else if(renamed)AdminOperationLogs.describe(r,"将举报类型「{}」修改为「{}」：{}",oldName,name,String.join("，",changes));
-                            else if(!changes.isEmpty())AdminOperationLogs.describe(r,"修改举报类型「{}」：{}",name,String.join("，",changes));
-                            else AdminOperationLogs.describe(r,"保存举报类型「{}」，内容未变更",name);
-                            db.update("UPDATE reporttypetable SET ReportTypeName=?,ReportTypeDescription=?,TargetType=?,ReportTypeStatus=? WHERE ReportTypeID=?",name,desc,b.get("TargetType"),b.get("ReportTypeStatus"),id);
-                        }
-                    }
+                    case "report-types"->saveReportType(id,operation,b,admin,r);
                     default->throw fail(HttpStatus.BAD_REQUEST,"不支持的操作");
                 }
             });
@@ -290,5 +261,81 @@ class AdminController {
         }catch(org.springframework.dao.DataAccessException e){
             throw fail(HttpStatus.CONFLICT,"操作未完成：记录已处理、存在关联记录或输入不符合要求，请刷新检查");
         }
+    }
+
+    // Historical reports reference (ReportTypeID, TargetType). Keep deselected rows
+    // disabled with a reserved description so disabling the group preserves its scope.
+    private static final String EXCLUDED = "[[report-target-excluded]]";
+    private static final String REPORT_TYPES = """
+            SELECT g.ReportTypeID,g.ReportTypeName,t.ReportTypeDescription,CAST(g.TargetType AS CHAR) TargetType,
+                   g.ReportTypeStatus,g.UsageCount,DATE_FORMAT(g.CreationTime,'%Y-%m-%d %H:%i:%s') CreationTime
+            FROM (
+                SELECT MIN(ReportTypeID) ReportTypeID,ReportTypeName,MIN(CreationTime) CreationTime,
+                       MAX(ReportTypeStatus) ReportTypeStatus,
+                       COALESCE(MIN(IF(ReportTypeStatus=1,ReportTypeID,NULL)),
+                                MIN(IF(LEFT(BINARY ReportTypeDescription,LENGTH(@excluded))<>@excluded,ReportTypeID,NULL))) DescriptionID,
+                       COALESCE(GROUP_CONCAT(DISTINCT IF(ReportTypeStatus=1,TargetType,NULL) ORDER BY TargetType),
+                                GROUP_CONCAT(DISTINCT IF(LEFT(BINARY ReportTypeDescription,LENGTH(@excluded))<>@excluded,TargetType,NULL) ORDER BY TargetType)) TargetType,
+                       SUM((SELECT COUNT(*) FROM reporttable r WHERE r.ReportTypeID=x.ReportTypeID)) UsageCount
+                FROM reporttypetable x GROUP BY ReportTypeName
+            ) g JOIN reporttypetable t ON t.ReportTypeID=g.DescriptionID
+            """.replace("@excluded", "'" + EXCLUDED + "'");
+
+    private record ReasonRow(long id,String name,String description,int target,int status) {}
+
+    private void saveReportType(String id,String operation,Map<String,String> body,Object admin,HttpServletRequest request){
+        boolean toggle=operation.equals("enable")||operation.equals("disable");
+        // Serialize changes to this small catalog, including concurrent same-name creates.
+        var rows=db.query("""
+                SELECT ReportTypeID,ReportTypeName,ReportTypeDescription,TargetType,ReportTypeStatus
+                FROM reporttypetable ORDER BY ReportTypeID FOR UPDATE
+                """,(rs,i)->new ReasonRow(rs.getLong(1),rs.getString(2),rs.getString(3),rs.getInt(4),rs.getInt(5)));
+        var original=rows.stream().filter(row->Long.toString(row.id()).equals(id)).findFirst().orElse(null);
+        if(!id.isEmpty()&&original==null)throw fail(HttpStatus.CONFLICT,"举报类型不存在，请刷新");
+        String name=toggle?original.name():text(body,"ReportTypeName",30);
+        var group=new ArrayList<ReasonRow>();
+        if(original!=null){
+            var ids=new HashSet<>(db.queryForList("SELECT ReportTypeID FROM reporttypetable WHERE ReportTypeName=?",Long.class,original.name()));
+            for(var row:rows)if(ids.contains(row.id()))group.add(row);
+        }
+        boolean enabled=group.stream().anyMatch(row->row.status()==1);
+        var selected=group.stream().filter(row->enabled?row.status()==1:!row.description().startsWith(EXCLUDED)).toList();
+        if(toggle){
+            for(var row:group){
+                if(selected.contains(row)){
+                    db.update("UPDATE reporttypetable SET ReportTypeStatus=? WHERE ReportTypeID=?",operation.equals("enable")?1:0,row.id());
+                }else if(!row.description().startsWith(EXCLUDED)){
+                    // Preserve the active subset of legacy groups with mixed statuses.
+                    db.update("UPDATE reporttypetable SET ReportTypeDescription=? WHERE ReportTypeID=?",EXCLUDED+row.description(),row.id());
+                }
+            }
+            AdminOperationLogs.describe(request,operation.equals("enable")?"启用举报类型「{}」":"停用举报类型「{}」",name);
+            return;
+        }
+        if(db.queryForObject("SELECT COUNT(*) FROM reporttypetable WHERE ReportTypeName=? AND (? IS NULL OR ReportTypeName<>?)",
+                Integer.class,name,original==null?null:original.name(),original==null?null:original.name())>0)
+            throw fail(HttpStatus.CONFLICT,"举报类型已存在，请编辑已有类型的适用对象");
+        String description=text(body,"ReportTypeDescription",5000);
+        String targets=body.getOrDefault("TargetType",""),state=body.getOrDefault("ReportTypeStatus","");
+        if(!targets.matches("[0-5](,[0-5]){0,5}")||!state.matches("[01]")||description.startsWith(EXCLUDED))
+            throw fail(HttpStatus.BAD_REQUEST,"请检查适用对象、类型状态和说明");
+        if(original!=null&&enabled!=state.equals("1"))access.require(admin,"report-types",enabled?"disable":"enable");
+        Set<String> remaining=new LinkedHashSet<>(Arrays.asList(targets.split(",")));
+        if(remaining.size()!=targets.split(",").length)throw fail(HttpStatus.BAD_REQUEST,"适用对象重复");
+        boolean sameDescription=!selected.isEmpty()&&selected.get(0).description().equals(description);
+        for(var row:group){
+            boolean chosen=remaining.remove(String.valueOf(row.target()));
+            String detail=row.description();
+            if(detail.startsWith(EXCLUDED))detail=detail.substring(EXCLUDED.length());
+            if(!sameDescription)detail=description;
+            db.update("UPDATE reporttypetable SET ReportTypeName=?,ReportTypeDescription=?,ReportTypeStatus=? WHERE ReportTypeID=?",
+                    name,chosen?detail:EXCLUDED+detail,chosen?state:"0",row.id());
+        }
+        for(String target:remaining)
+            db.update("INSERT INTO reporttypetable(ReportTypeName,ReportTypeDescription,TargetType,ReportTypeStatus) VALUES(?,?,?,?)",
+                    name,description,target,state);
+        String scope=String.join("、",Arrays.stream(targets.split(",")).map(AdminController::targetLabel).toList());
+        AdminOperationLogs.describe(request,"{}举报类型「{}」（适用对象：{}，状态：{}）",
+                original==null?"新增":original.name().equals(name)?"修改":"将「"+original.name()+"」改为",name,scope,state.equals("1")?"启用":"禁用");
     }
 }

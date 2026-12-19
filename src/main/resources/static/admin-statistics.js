@@ -925,12 +925,6 @@
         const change=base ? (delta>0?'↑ ':delta<0?'↓ ':'')+percent.format(Math.abs(delta)/base) : delta?'上期为 0':'持平';
         const note=element('small','较上期 '+change,'stats-change');
         note.title='上期 '+format.format(base);
-        const link=button(label,()=>{
-          const target = key === 'viewers' ? active : key === 'interactions' ? breakdown : growthPanel;
-          target.card.scrollIntoView({block:'center'});
-        });
-        link.classList.add('stats-jump');
-        cell.querySelector('.statistics-metric-label').replaceChildren(link);
         cell.firstChild.append(note);
         const values = data.periods.map(p=>p.metrics[key]);
         if (values.length>1) {

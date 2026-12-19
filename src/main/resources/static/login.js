@@ -100,6 +100,7 @@ function renderAccount(account) {
   currentAccount = account;
   el('nav-login').hidden = Boolean(account);
   el('nav-account').hidden = !account;
+  el('nav-admin-return').hidden = account?.adminSession !== true;
   if (account) {
     el('card-name').textContent = account.name;
     renderCardLevel(account.level);

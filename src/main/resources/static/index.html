@@ -6,12 +6,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>dilidili · 第二组课程项目</title>
   <link rel="stylesheet" href="/nav-brand.css?v=1">
-  <link rel="stylesheet" href="/home.css?v=100">
+  <link rel="stylesheet" href="/home.css?v=101">
   <link rel="stylesheet" href="/level.css?v=15">
-  <link rel="stylesheet" href="/watch.css?v=20261216-2">
+  <link rel="stylesheet" href="/watch.css?v=20261219-1">
   <link rel="stylesheet" href="/watch-fullscreen.css?v=4">
-  <link rel="stylesheet" href="/banner-leaves.css?v=1">
-  <script src="/banner-leaves.js?v=3" defer></script>
+  <link rel="stylesheet" href="/banner-leaves.css?v=3">
+  <script src="/banner-leaves.js?v=7" defer></script>
   <link rel="stylesheet" href="/watch-comments.css?v=32">
   <link rel="stylesheet" href="/interactions.css?v=20">
   <link rel="stylesheet" href="/space.css?v=28">
@@ -32,8 +32,8 @@
   <script src="/watch-comments.js?v=20261129-16" defer></script>
   <script src="/watch.js?v=20261216-1" defer></script>
   <script src="/home.js?v=53" defer></script>
-  <script src="/login.js?v=28" defer></script>
-  <script src="/interactions.js?v=20261216-1" defer></script>
+  <script src="/login.js?v=29" defer></script>
+  <script src="/interactions.js?v=20261219-1" defer></script>
   <link rel="stylesheet" href="/messages.css?v=20261128">
   <script src="/messages.js?v=20261216-1" defer></script>
   <link rel="stylesheet" href="/account-center.css?v=42">
@@ -339,7 +339,9 @@
 <div class="dm-density"><span>弹幕密度</span><button id="dm-density-normal">正常</button><button id="dm-density-more">较多</button><button id="dm-density-overlap">最多</button></div>
 <label class="dm-slider">不透明度<input id="dm-opacity" type="range" min="10" max="100" value="80"><output id="dm-opacity-value">80%</output></label>
 <label class="dm-slider">弹幕字号<input id="dm-size" type="range" min="50" max="150" value="100"><output id="dm-size-value">100%</output></label>
-<label class="dm-slider">弹幕速度<input id="dm-speed" type="range" min="1" max="5" value="3"><output id="dm-speed-value">适中</output></label></div></div><div class="danmaku-input"><button id="danmaku-guest" class="danmaku-login" type="button">请先 <em>登录</em> 或 <em>注册</em></button><form id="danmaku-entry" class="danmaku-entry" hidden autocomplete="off">
+<label class="dm-slider">弹幕速度<input id="dm-speed" type="range" min="1" max="5" value="3"><output id="dm-speed-value">适中</output></label></div></div><div class="danmaku-input"><button id="danmaku-guest" class="danmaku-login" type="button">请先 <em>登录</em> 或 <em>注册</em></button>
+<button id="danmaku-quiz" class="danmaku-login" type="button" hidden><span>离转正还差一点点</span><em>继续答题</em></button>
+<form id="danmaku-entry" class="danmaku-entry" hidden autocomplete="off">
   <div id="dm-style-control" class="control-popover">
     <button id="dm-style-toggle" type="button" aria-label="弹幕样式" aria-controls="dm-style-panel" aria-expanded="false">A</button>
     <div id="dm-style-panel" class="hover-panel dm-style-panel" inert>
@@ -511,7 +513,10 @@
     </footer>
   </dialog>
   <button id="watch-mini-toggle" class="watch-mini-toggle" aria-label="开启小窗" aria-pressed="false" hidden><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M25 12V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v18a2 2 0 0 0 2 2h9M8 8l8 8m-8-1h8V8"/><rect x="18" y="18" width="12" height="11" rx="3"/></svg><span>小窗</span></button>
-  <button class="back-top" aria-label="返回顶部"><svg><use href="#i-top"/></svg>顶部</button>
+  <div class="floating-actions">
+    <a id="nav-admin-return" class="floating-action" href="/admin/statistics" target="_self" title="返回管理员后台" aria-label="返回管理员后台" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 10l6 6M3 10h12a6 6 0 0 1 6 6v4"/></svg>后台</a>
+    <button class="floating-action back-top" aria-label="返回顶部"><svg><use href="#i-top"/></svg>顶部</button>
+  </div>
   <section id="login-popover" class="login-popover" aria-label="登录提示" hidden>
     <div id="login-prompt">
       <p id="login-popover-title">登录后你可以：</p>

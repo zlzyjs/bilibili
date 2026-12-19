@@ -157,6 +157,10 @@
 .danmaku-input button:first-child { justify-content: flex-start; }
 .danmaku-input em { color: #00aeec; font-style: normal; }
 .danmaku-input .danmaku-login { min-inline-size: 0; overflow: hidden; }
+.danmaku-input #danmaku-quiz { flex: 1; justify-content: flex-start; }
+#danmaku-quiz span { overflow: hidden; text-overflow: ellipsis; }
+#danmaku-quiz em { flex: none; }
+#danmaku-quiz:hover em { text-decoration: underline; }
 .danmaku-input #danmaku-guest-send:disabled {
   flex: none;
   background: #e3e5e7;
