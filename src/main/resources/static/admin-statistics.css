@@ -310,8 +310,6 @@
 #admin-statistics .stats-button { cursor:pointer; padding:6px 10px; border:1px solid #dfe6eb; color:#425365; background:white; border-radius:7px; font:inherit; font-size:13px; min-height:32px; }
 #admin-statistics .stats-button:is(:hover,:focus-visible,[aria-pressed=true]) { color:#006d92; background:#e6f7ff; border-color:#80cfe9; }
 #admin-statistics .stats-button:disabled { opacity:.55; cursor:wait; }
-#admin-statistics .stats-jump { border:0; padding:0; min-height:22px; background:transparent; }
-#admin-statistics .stats-jump::after { content:' ↗'; color:#037ba0; }
 #admin-statistics .statistics-metric { padding:12px; gap:6px; border-radius:9px; background:#f3f9fd; }
 #admin-statistics .statistics-metric-value { color:#10354a; font-weight:600; font-size:clamp(22px,2vw,30px); }
 #admin-statistics .stats-live .statistics-metric { background:#f7f8fb; }
