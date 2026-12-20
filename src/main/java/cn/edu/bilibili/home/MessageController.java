@@ -18,11 +18,13 @@ class MessageController {
     private static final Set<String> CATEGORIES = Set.of("replies", "mentions", "likes", "system");
     private final MessageStore store;
     private final MessageEvents events;
+    private final ReportCenter reports;
     private final AuthController auth;
 
-    MessageController(MessageStore store, MessageEvents events, AuthController auth) {
+    MessageController(MessageStore store, MessageEvents events, ReportCenter reports, AuthController auth) {
         this.store = store;
         this.events = events;
+        this.reports = reports;
         this.auth = auth;
     }
 
@@ -41,7 +43,35 @@ class MessageController {
     @GetMapping("/threads")
     List<MessageStore.Conversation> conversations(@RequestParam(defaultValue = "0") int offset,
                                                   HttpServletRequest request) {
-        return store.conversations(user(request, false), offset(offset));
+        String uid = user(request, false);
+        int start = offset(offset);
+        var rows = new java.util.ArrayList<>(store.conversations(uid, start));
+        if (start == 0 && reports.communityVisible(uid)) {
+            rows.add(0, new MessageStore.Conversation("community", "社区中心", 0, "举报进展反馈", reports.unread(uid)));
+        }
+        return rows;
+    }
+
+    @GetMapping("/community")
+    List<ReportCenter.Notice> community(HttpServletRequest request) {
+        String uid = user(request, false);
+        reports.markRead(uid);
+        return reports.notices(uid);
+    }
+
+    @GetMapping("/unread")
+    Map<String, Integer> unread(HttpServletRequest request) {
+        String uid = user(request, false);
+        return Map.of("chat", store.unreadCount(uid) + reports.unread(uid), "replies", events.unread(uid, "replies"),
+                "mentions", events.unread(uid, "mentions"), "likes", events.unread(uid, "likes"),
+                "system", events.unread(uid, "system"));
+    }
+
+    @PostMapping("/events/{category}/read")
+    @ResponseStatus(NO_CONTENT)
+    void readEvents(@PathVariable String category, HttpServletRequest request) {
+        checkCategory(category);
+        events.markRead(user(request, true), category);
     }
 
     @GetMapping("/threads/{peer}")
@@ -52,6 +82,19 @@ class MessageController {
         if (uid.equals(peer)) throw new ResponseStatusException(BAD_REQUEST, "请选择其他账号");
         if (before != null) checkId(before);
         return store.thread(uid, peer, before);
+    }
+
+    @DeleteMapping("/threads/{peer}")
+    @ResponseStatus(NO_CONTENT)
+    void deleteThread(@PathVariable String peer, HttpServletRequest request) {
+        String uid = user(request, true);
+        if ("community".equals(peer)) {
+            reports.hideCommunity(uid);
+            return;
+        }
+        checkId(peer);
+        if (uid.equals(peer)) throw new ResponseStatusException(BAD_REQUEST, "请选择其他账号");
+        store.deleteThread(uid, peer);
     }
 
     @GetMapping("/images/{id}")
@@ -93,6 +136,42 @@ class MessageController {
                                     HttpServletRequest request) {
         checkCategory(category);
         return events.list(user(request, false), category, offset(offset));
+    }
+
+    @DeleteMapping("/events/{category}/{id}")
+    @ResponseStatus(NO_CONTENT)
+    void deleteEvent(@PathVariable String category, @PathVariable String id, HttpServletRequest request) {
+        checkCategory(category);
+        if (!category.equals("likes") && !category.equals("replies")) {
+            throw new ResponseStatusException(BAD_REQUEST, "该通知不支持删除");
+        }
+        if (!id.matches("[0-9A-Za-z:,_-]{1,80}")) throw new ResponseStatusException(BAD_REQUEST, "无效的通知编号");
+        events.delete(user(request, true), category, id);
+    }
+
+    @PostMapping("/events/{category}/mute")
+    @ResponseStatus(NO_CONTENT)
+    void muteEvents(@PathVariable String category, HttpServletRequest request) {
+        checkMute(category);
+        events.mute(user(request, true), category);
+    }
+
+    @DeleteMapping("/events/{category}/mute")
+    @ResponseStatus(NO_CONTENT)
+    void unmuteEvents(@PathVariable String category, HttpServletRequest request) {
+        checkMute(category);
+        events.unmute(user(request, true), category);
+    }
+
+    @GetMapping("/events/{category}/muted")
+    boolean muted(@PathVariable String category, HttpServletRequest request) {
+        checkCategory(category);
+        return category.equals("likes") && events.muted(user(request, false), category);
+    }
+
+    private static void checkMute(String category) {
+        checkCategory(category);
+        if (!category.equals("likes")) throw new ResponseStatusException(BAD_REQUEST, "该通知不支持设置不再通知");
     }
 
     private String user(HttpServletRequest request, boolean write) {

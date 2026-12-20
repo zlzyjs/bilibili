@@ -1305,15 +1305,25 @@ function navDropdown(button, className, build) {
 }
 
 function setupMessageDropdown(button) {
-  navDropdown(button, 'dd-message', () => {
+  navDropdown(button, 'dd-message', async () => {
+    let counts = {};
+    try { counts = await apiRequest('/api/message-center', '/unread'); } catch {}
     const menu = node('div', 'dd-menu');
     [
-      ['/messages?tab=replies', '回复我的'],
-      ['/messages?tab=mentions', '@我的'],
-      ['/messages?tab=likes', '收到的赞'],
-      ['/messages?tab=system', '系统消息'],
-      ['/messages?tab=chat', '我的消息']
-    ].forEach(([href, label]) => menu.append(link(href, label, 'dd-menu-item')));
+      ['/messages?tab=replies', '回复我的', 'replies'],
+      ['/messages?tab=mentions', '@我的', 'mentions'],
+      ['/messages?tab=likes', '收到的赞', 'likes'],
+      ['/messages?tab=system', '系统消息', 'system'],
+      ['/messages?tab=chat', '我的消息', 'chat']
+    ].forEach(([href, label, key]) => {
+      const item = link(href, label, 'dd-menu-item');
+      item.dataset.unread = key;
+      const count = Number(counts[key]) || 0;
+      const badge = node('span', 'mc-badge', count > 99 ? '99+' : String(count));
+      badge.hidden = !count;
+      item.append(badge);
+      menu.append(item);
+    });
     return [menu];
   });
 }

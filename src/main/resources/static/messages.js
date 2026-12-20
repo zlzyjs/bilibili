@@ -12,6 +12,41 @@
   }
   syncRoute();
   const url = (key, extra = {}) => '/messages?' + new URLSearchParams({ tab: key, ...extra });
+  const unreadKeys = ['chat', 'replies', 'mentions', 'likes', 'system'];
+  const unread = Object.fromEntries(unreadKeys.map(key => [key, 0]));
+  const sidebarBadges = {};
+  const unreadText = count => count > 99 ? '99+' : String(count);
+  const navBadge = node('span', 'mc-badge');
+  navBadge.hidden = true;
+  document.querySelector('.nav-item[data-interaction="messages"]')?.append(navBadge);
+  function paintUnread() {
+    const total = unreadKeys.reduce((sum, key) => sum + unread[key], 0);
+    navBadge.hidden = !total;
+    navBadge.textContent = unreadText(total);
+    for (const [key, badge] of Object.entries(sidebarBadges)) {
+      badge.hidden = !unread[key];
+      badge.textContent = unreadText(unread[key]);
+    }
+    document.querySelectorAll('.dd-message .dd-menu-item[data-unread]').forEach(item => {
+      const badge = item.querySelector('.mc-badge');
+      if (!badge) return;
+      const count = unread[item.dataset.unread] || 0;
+      badge.hidden = !count;
+      badge.textContent = unreadText(count);
+    });
+  }
+  async function refreshUnread() {
+    if (!currentAccount) {
+      for (const key of unreadKeys) unread[key] = 0;
+      paintUnread();
+      return;
+    }
+    try {
+      const counts = await inbox('/unread');
+      for (const key of unreadKeys) unread[key] = Number(counts?.[key]) || 0;
+      paintUnread();
+    } catch {}
+  }
   const button = (label, action, css = 'mc-button') => {
     const element = node('button', css, label);
     element.type = 'button';
@@ -139,6 +174,19 @@
     return image;
   }
 
+  function avatarLink(uid) {
+    const anchor = link('/space/' + encodeURIComponent(uid), null, 'mc-avatar-link');
+    anchor.setAttribute('aria-label', '进入个人空间');
+    anchor.append(avatar(uid));
+    return anchor;
+  }
+
+  function communityAvatar() {
+    const badge = node('span', 'mc-avatar mc-community-avatar');
+    badge.append(icon('mail'));
+    return badge;
+  }
+
   function empty(text, picture) {
     const state = node('div', 'mc-empty');
     if (picture) {
@@ -179,14 +227,14 @@
     const bar = node('div', 'mc-threads-title');
     bar.append(node('span', '', '最近会话'));
     list.append(bar, entries);
-    frame.append(list);
-    if (main) frame.append(main);
-    section.append(frame);
     const threads = [];
     let moreThreads = true;
     let offset = 0;
     let currentName;
     let loadingThreads = false;
+    frame.append(list);
+    if (main) frame.append(main);
+    section.append(frame);
     const threadPath = '/threads/' + encodeURIComponent(peer);
     const threadLink = (uid, name) => link(url('chat', { uid }), name);
     const selected = new Map(), sent = new Set(), failures = new Map();
@@ -257,9 +305,10 @@
       const words = node('div', 'mc-thread-copy');
       const name = row.name || '账号已注销';
       words.append(node('strong', '', name));
-      const preview = [row.preview || '', '[图片]', '[视频]'][row.type] || '';
+      const preview = row.type === 3 ? '撤回了一条消息' : ([row.preview || '', '[图片]', '[视频]'][row.type] || '');
       if (preview) words.append(node('small', '', preview));
-      item.append(avatar(row.uid), words);
+      item.append(row.uid === 'community' ? communityAvatar() : avatar(row.uid), words);
+      if (!videoToForward && Number(row.unread) > 0) item.append(node('span', 'mc-badge', unreadText(Number(row.unread))));
       if (videoToForward) {
         const checkbox = node('input', 'mc-forward-check');
         checkbox.type = 'checkbox';
@@ -274,17 +323,41 @@
         if (sent.has(row.uid)) words.append(node('small', '', '已转发'));
         if (failures.has(row.uid)) words.append(node('small', 'mc-forward-error', failures.get(row.uid)));
         item.prepend(checkbox);
+        return item;
       }
-      return item;
+      const wrapper = node('div', 'mc-thread-wrap');
+      const remove = button('×', async event => {
+        event.preventDefault();
+        event.stopPropagation();
+        remove.disabled = true;
+        status.textContent = '';
+        try {
+          await inbox('/threads/' + encodeURIComponent(row.uid), 'DELETE');
+          const index = threads.findIndex(existing => existing.uid === row.uid);
+          if (index >= 0) threads.splice(index, 1);
+          if (peer === row.uid) {
+            window.history.pushState(null, '', url('chat'));
+            syncRoute();
+            renderCenter(true);
+          } else {
+            renderThreads();
+            refreshUnread();
+          }
+        } catch (error) {
+          status.textContent = error.message;
+          remove.disabled = false;
+        }
+      }, 'mc-thread-delete');
+      remove.setAttribute('aria-label', '删除聊天');
+      remove.title = '删除聊天';
+      wrapper.append(remove, item);
+      return wrapper;
     }
 
     function renderThreads() {
       const scrollTop = entries.scrollTop;
       entries.replaceChildren();
       const displayed = [...threads];
-      if (peer && currentName && !displayed.some(row => row.uid === peer)) {
-        displayed.unshift({ uid: peer, name: currentName });
-      }
       const pinnedRows = displayed.filter(row => readChatPrefs(row.uid).pin);
       const restRows = displayed.filter(row => !readChatPrefs(row.uid).pin);
       entries.append(...pinnedRows.map(threadItem));
@@ -303,13 +376,16 @@
       loadingThreads = true;
       try {
         const nextOffset = reset ? 0 : offset;
-        const rows = await inbox('/threads?offset=' + nextOffset);
+        const result = await inbox('/threads?offset=' + nextOffset);
         if (!stillCurrent()) return;
+        const systemRows = result.some(row => row.uid === 'community') ? 1 : 0;
+        const rows = videoToForward ? result.filter(row => row.uid !== 'community') : result;
         if (reset) threads.length = 0;
         threads.push(...rows.filter(row => !threads.some(existing => existing.uid === row.uid)));
-        offset = nextOffset + rows.length;
-        moreThreads = rows.length === 50;
+        offset = nextOffset + result.length - systemRows;
+        moreThreads = result.length - systemRows === 50;
         renderThreads();
+        refreshUnread();
       } finally {
         loadingThreads = false;
       }
@@ -331,6 +407,57 @@
       const timer = setInterval(() => {
         if (!stillCurrent()) return clearInterval(timer);
         if (!document.hidden && offset <= 50) loadThreads(true).catch(() => {});
+      }, 8000);
+      return;
+    }
+
+    if (peer === 'community') {
+      const heading = node('div', 'mc-chat-title mc-community-head');
+      heading.append(link(url('chat'), '会话列表', 'mc-chat-back'), node('span', 'mc-community-title', '社区中心'));
+      const history = node('div', 'mc-history mc-community-history');
+      const feed = node('div', 'mc-community-notices');
+      history.append(feed);
+      main.append(heading, history);
+      let loaded = false;
+      let signature = '';
+      async function loadNotices() {
+        const notices = await inbox('/community');
+        if (!stillCurrent()) return;
+        const next = notices.map(item => item.id + ':' + item.state).join(',');
+        if (loaded && next === signature) return;
+        loaded = true;
+        signature = next;
+        feed.replaceChildren(...notices.map(noticeCard));
+        if (!notices.length) feed.append(empty('暂无举报进展反馈', 'notice'));
+        history.scrollTop = history.scrollHeight;
+        refreshUnread();
+      }
+      function noticeCard(item) {
+        const block = node('div', 'mc-community-item');
+        block.append(node('time', 'mc-community-time', chatTime(item.sentAt)));
+        const card = node('article', 'mc-community-card');
+        card.append(node('h3', '', '举报进展反馈'));
+        const fields = node('dl', 'mc-community-fields');
+        const entries = [['受理状态', item.state], ['举报对象', item.target], ['举报理由', item.reason]];
+        if (item.result) entries.push(['受理结果', item.result]);
+        for (const [label, value] of entries) {
+          const row = node('div', 'mc-community-field');
+          row.append(node('dt', '', label), node('dd', '', value));
+          fields.append(row);
+        }
+        card.append(fields);
+        const detail = link('/reports/' + encodeURIComponent(item.reportId), null, 'mc-community-detail');
+        detail.append(node('span', '', '查看详情'), node('b', '', '›'));
+        card.append(detail);
+        block.append(card);
+        return block;
+      }
+      try { await loadNotices(); } catch (error) { status.textContent = error.message; }
+      requestAnimationFrame(() => { if (stillCurrent()) history.scrollTop = history.scrollHeight; });
+      loadThreads(true).catch(() => {});
+      const timer = setInterval(() => {
+        if (!stillCurrent()) return clearInterval(timer);
+        if (!document.hidden) loadNotices().catch(() => {});
       }, 8000);
       return;
     }
@@ -404,7 +531,7 @@
     const bubbles = node('div', 'mc-bubbles');
     const note = node('p', 'mc-chat-note');
     note.hidden = true;
-    history.append(older, bubbles, note);
+    history.append(older, bubbles);
     const form = node('form', 'mc-composer');
     const toolbar = node('div', 'mc-compose-tools');
     const text = node('textarea');
@@ -455,6 +582,9 @@
     }
     let issue = '';
     let canSend = true;
+    let limited = false;
+    const locked = () => !canSend && Boolean(issue);
+    const failedMessages = [];
     let busy = false;
     let latestIds;
     let loadedPages = 1;
@@ -464,26 +594,38 @@
     let oldest;
     let hasMore;
     let polling = false;
-    const recalls = [];
 
-
-    function recallRow(sentAt) {
+    function recallRow(sentAt, mine = true) {
       const entry = node('div', 'mc-recall');
       entry.dataset.sentAt = sentAt;
-      entry.append(node('time', '', chatTime(sentAt)), node('span', '', '你撤回了一条消息'));
+      entry.append(node('time', '', chatTime(sentAt)), node('span', '', mine ? '你撤回了一条消息' : '对方撤回了一条消息'));
       return entry;
     }
 
+    function dedupeTimes() {
+      let last = '';
+      for (const entry of bubbles.children) {
+        if (!entry.matches('.mc-message,.mc-recall')) continue;
+        const time = entry.querySelector(':scope > time');
+        if (!time) continue;
+        const key = time.textContent;
+        time.hidden = key === last;
+        if (!time.hidden) last = key;
+      }
+    }
+
     function updateNote() {
-      note.textContent = canSend ? '' : issue || (bubbles.querySelector('.mc-mine') ? '对方主动回复或关注你前，最多发送 1 条消息' : '');
+      note.textContent = issue || (limited ? '对方主动回复或关注你前，最多发送1条消息' : '');
       note.hidden = !note.textContent;
+      if (!note.textContent) return;
+      if (bubbles.firstElementChild !== note) bubbles.prepend(note);
     }
 
     function updateComposer() {
       const length = [...text.value].length;
       count.textContent = length + '/500';
-      text.disabled = picture.disabled = emoji.disabled = Boolean(!canSend || busy);
-      send.disabled = Boolean(!canSend || busy || length > 500 || !text.value.trim());
+      text.disabled = picture.disabled = emoji.disabled = Boolean(locked() || busy);
+      send.disabled = Boolean(locked() || busy || length > 500 || !text.value.trim());
     }
 
     function videoCard(row) {
@@ -504,6 +646,12 @@
 
     function bubble(row) {
       const mine = row.sender === currentAccount?.uid;
+      if (row.type === 3) {
+        const entry = recallRow(row.sentAt, mine);
+        entry.dataset.messageId = row.id + 'r';
+        entry.dataset.sentAt = row.sentAt;
+        return entry;
+      }
       const entry = node('div', mine ? 'mc-message mc-mine' : 'mc-message');
       const body = node('div', 'mc-message-body');
       if (row.type === 1) {
@@ -539,7 +687,20 @@
       entry.dataset.messageId = row.id;
       entry.dataset.sentAt = row.sentAt;
       detail.append(body);
-      entry.append(node('time', '', chatTime(row.sentAt)), avatar(row.sender), detail);
+      entry.append(node('time', '', chatTime(row.sentAt)), avatarLink(row.sender), detail);
+      return entry;
+    }
+
+    function failedBubble(textValue, sentAt) {
+      const entry = node('div', 'mc-message mc-mine mc-message-failed');
+      const detail = node('div', 'mc-message-detail mc-failed-detail');
+      const mark = node('span', 'mc-failed-mark', '!');
+      mark.setAttribute('aria-label', '发送失败');
+      mark.title = '发送失败';
+      const body = node('div', 'mc-message-body');
+      body.textContent = textValue;
+      detail.append(mark, body);
+      entry.append(node('time', '', chatTime(sentAt)), avatarLink(currentAccount.uid), detail);
       return entry;
     }
 
@@ -554,6 +715,8 @@
         if (!stillCurrent() || version !== historyVersion) return;
         const ordered = [...olderPage.messages].reverse();
         bubbles.prepend(...ordered.map(bubble));
+        updateNote();
+        dedupeTimes();
         loadedPages++;
         latestIds = Array.from(bubbles.children, entry => entry.dataset.messageId).filter(Boolean).reverse().join(',');
         oldest = ordered[0]?.id || oldest;
@@ -581,19 +744,17 @@
       nameLink.textContent = result.name;
       issue = result.issue;
       canSend = result.canSend;
+      limited = Boolean(result.limited);
       updateComposer();
-      const ids = messages.map(row => row.id).join(',');
+      const ids = messages.map(row => row.id + (row.type === 3 ? 'r' : '')).join(',');
       if (force || ids !== latestIds) {
         const currentTop = history.scrollTop;
         const showLatest = latestIds === undefined || ids.split(',')[0] !== latestIds.split(',')[0];
         const ordered = messages.reverse();
         const nodes = ordered.map(bubble);
-        for (const recall of recalls) {
-          const at = nodes.findIndex(entry => Date.parse(entry.dataset.sentAt) > Date.parse(recall.sentAt));
-          const row = recallRow(recall.sentAt);
-          if (at < 0) nodes.push(row); else nodes.splice(at, 0, row);
-        }
+        nodes.push(...failedMessages.map(item => failedBubble(item.text, item.sentAt)));
         bubbles.replaceChildren(...nodes);
+        dedupeTimes();
         oldest = ordered[0]?.id;
         hasMore = more;
         older.hidden = !hasMore;
@@ -616,11 +777,7 @@
       status.textContent = '';
       try {
         await inbox('/messages/' + encodeURIComponent(id) + (recall ? '/recall' : ''), 'DELETE');
-        if (recall) {
-          const entry = bubbles.querySelector('[data-message-id="' + id + '"]');
-          recalls.push({ sentAt: entry?.dataset.sentAt || new Date().toISOString() });
-          notice('撤回成功');
-        }
+        if (recall) notice('撤回成功');
         await loadLatest(true);
       } catch (error) {
         if (recall) notice(error.message);
@@ -635,7 +792,7 @@
       const response = await fetch('/api/interactions/authors/' + encodeURIComponent(uid) + '/messages/image', {
         method: 'POST', headers: { 'X-CSRF-Token': token }, body: data
       });
-      if (!response.ok) throw new Error((await response.json().catch(() => ({}))).message || '发送图片失败');
+      if (!response.ok) throw Object.assign(new Error((await response.json().catch(() => ({}))).message || '发送图片失败'), { status: response.status });
     }
 
     async function forwardTo(uid, row) {
@@ -654,7 +811,7 @@
 
     function forwardMessage(row) {
       mcDialog('转发给', async (content, actions, status, close) => {
-        const friends = await inbox('/threads?offset=0');
+        const friends = (await inbox('/threads?offset=0')).filter(friend => friend.uid !== 'community');
         const list = node('div', 'mc-forward-list');
         if (!friends.length) list.append(empty('暂无可转发的聊天'));
         for (const friend of friends) {
@@ -679,8 +836,8 @@
       }, 'mc-dialog-forward');
     }
 
-    async function sendMessage(action, sent) {
-      if (busy || !canSend || !stillCurrent()) return;
+    async function sendMessage(action, sent, failedText) {
+      if (busy || locked() || !stillCurrent()) return;
       busy = true;
       status.textContent = '';
       updateComposer();
@@ -690,8 +847,19 @@
         sent();
         await loadLatest(true);
       } catch (error) {
-        status.textContent = error.message;
-        await loadLatest().catch(() => {});
+        if (error.status === 409 && error.message.includes('最多发送')) {
+          const sentAt = new Date().toISOString();
+          failedMessages.push({ text: failedText, sentAt });
+          if (failedText !== undefined) { text.value = ''; updateComposer(); }
+          bubbles.append(failedBubble(failedText, sentAt));
+          dedupeTimes();
+          history.scrollTop = history.scrollHeight;
+          notice('对方主动回复或关注你前，最多发送1条消息~');
+          updateNote();
+        } else {
+          status.textContent = error.message;
+          await loadLatest().catch(() => {});
+        }
       } finally {
         busy = false;
         updateComposer();
@@ -702,8 +870,9 @@
     form.onsubmit = event => {
       event.preventDefault();
       if (send.disabled) return;
-      sendMessage(() => interaction('/authors/' + encodeURIComponent(peer) + '/messages', 'POST', { value: text.value }),
-        () => { text.value = ''; });
+      const value = text.value;
+      sendMessage(() => interaction('/authors/' + encodeURIComponent(peer) + '/messages', 'POST', { value }),
+        () => { text.value = ''; }, value);
     };
     text.onkeydown = event => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
@@ -719,11 +888,12 @@
         status.textContent = '图片大小不能超过 4 MB';
         return;
       }
-      sendMessage(() => uploadImage(peer, image), () => {});
+      sendMessage(() => uploadImage(peer, image), () => {}, '[图片]');
     };
 
     updateComposer();
     await loadLatest(true);
+    requestAnimationFrame(() => { if (stillCurrent()) history.scrollTop = history.scrollHeight; });
     const timer = setInterval(async () => {
       if (!stillCurrent()) return clearInterval(timer);
       if (document.hidden || busy || polling) return;
@@ -736,17 +906,55 @@
     const category = tab;
     section.classList.add('mc-notification-content');
     const list = node('div', category === 'system' ? 'mc-system-list' : 'mc-event-list');
+    const groups = category === 'likes' ? {
+      latest: { header: node('div', 'mc-event-section', '最新'), box: node('div', 'mc-event-group') },
+      older: { header: node('div', 'mc-event-section', '累计'), box: node('div', 'mc-event-group') }
+    } : null;
+    const pruneGroups = () => {
+      if (!groups) return;
+      for (const group of Object.values(groups)) {
+        if (group.box.isConnected && !group.box.childElementCount) {
+          group.header.remove();
+          group.box.remove();
+        }
+      }
+    };
     const loadingNote = node('p', 'mc-auto-load', '正在加载…');
     loadingNote.setAttribute('role', 'status');
     loadingNote.hidden = true;
     let offset = 0;
     let loading = false;
     let hasMore = true;
+    let muted = false;
     section.append(list, loadingNote);
     const loadNearBottom = () => {
       if (section.isConnected && section.scrollHeight - section.scrollTop - section.clientHeight < 160) loadNext();
     };
     section.addEventListener('scroll', loadNearBottom, { passive: true });
+
+    const showMuted = () => {
+      hasMore = false;
+      loadingNote.hidden = true;
+      list.replaceChildren();
+      pruneGroups();
+      const note = node('p', 'mc-auto-load', '已不再接收收到的赞通知');
+      const resume = button('恢复通知', async () => {
+        resume.disabled = true;
+        try {
+          await inbox('/events/' + category + '/mute', 'DELETE');
+          muted = false;
+          note.remove();
+          offset = 0;
+          hasMore = true;
+          await loadNext();
+        } catch (error) {
+          status.textContent = error.message;
+          resume.disabled = false;
+        }
+      }, 'mc-text-button');
+      note.append(' ', resume);
+      list.append(note);
+    };
 
     function eventRow(event) {
       const item = node('article', category === 'system' ? 'mc-system' : 'mc-event');
@@ -756,7 +964,8 @@
         item.append(heading, node('p', 'mc-event-body', event.body));
         return item;
       }
-      const profile = link('/space/' + event.actor, event.name || '账号已注销');
+      const profile = link('/space/' + event.actor,
+        (event.name || '账号已注销') + (category === 'likes' && event.likers > 1 ? '等' + event.likers + '人' : ''));
       const actor = link('/space/' + event.actor);
       actor.setAttribute('aria-label', event.name || '账号已注销');
       actor.append(avatar(event.actor));
@@ -806,6 +1015,38 @@
         actions.append(reply, like);
         body.append(form);
       }
+      if (category === 'likes' || category === 'replies') {
+        const remove = button('删除该通知', async () => {
+          remove.disabled = true;
+          status.textContent = '';
+          try {
+            await inbox('/events/' + category + '/' + encodeURIComponent(event.id), 'DELETE');
+            item.remove();
+            pruneGroups();
+            refreshUnread();
+          } catch (error) {
+            status.textContent = error.message;
+            remove.disabled = false;
+          }
+        }, 'mc-text-button mc-event-delete');
+        actions.append(remove);
+      }
+      if (category === 'likes') {
+        const mute = button('不再通知', async () => {
+          mute.disabled = true;
+          status.textContent = '';
+          try {
+            await inbox('/events/' + category + '/mute', 'POST', {});
+            muted = true;
+            showMuted();
+            refreshUnread();
+          } catch (error) {
+            status.textContent = error.message;
+            mute.disabled = false;
+          }
+        }, 'mc-text-button mc-event-delete');
+        actions.append(mute);
+      }
       const destination = new URL('/video/' + event.video, location.origin);
       if (['comment', 'reply'].includes(event.contextKind) && event.contextTarget) {
         destination.searchParams.set(event.contextKind, event.contextTarget);
@@ -815,15 +1056,23 @@
     }
 
     async function loadNext() {
-      if (loading || !hasMore || !stillCurrent()) return;
+      if (loading || !hasMore || muted || !stillCurrent()) return;
       loading = true;
       loadingNote.hidden = false;
       try {
         const events = await inbox('/events/' + category + '?offset=' + offset);
         if (!stillCurrent()) return;
-        const rows = events.map(eventRow);
         offset += events.length;
-        list.append(...rows);
+        if (groups) {
+          const cutoff = Date.now() - 30 * 86400000;
+          for (const event of events) {
+            const group = Date.parse(event.sentAt) >= cutoff ? groups.latest : groups.older;
+            if (!group.box.isConnected) list.append(group.header, group.box);
+            group.box.append(eventRow(event));
+          }
+        } else {
+          list.append(...events.map(eventRow));
+        }
         if (!offset) list.append(empty('暂无' + tabs[category], 'notice'));
         hasMore = events.length === 40;
         status.textContent = '';
@@ -831,7 +1080,14 @@
       } catch (error) { if (stillCurrent()) status.textContent = error.message; }
       finally { loading = false; loadingNote.hidden = true; }
     }
-    await loadNext();
+    if (category === 'likes') {
+      try { muted = await inbox('/events/' + category + '/muted'); } catch {}
+      if (!stillCurrent()) return;
+    }
+    if (muted) showMuted(); else await loadNext();
+    if (stillCurrent() && !muted && !status.textContent) {
+      inbox('/events/' + category + '/read', 'POST', {}).then(refreshUnread).catch(() => {});
+    }
   }
 
   let loginVersion = 0;
@@ -843,8 +1099,10 @@
     const threadScroll = currentFrame?.querySelector('.mc-thread-list')?.scrollTop || 0;
     const replaceFrame = nextFrame => {
       const nextThreads = nextFrame.querySelector('.mc-thread-list');
+      const nextHistory = nextFrame.querySelector('.mc-history');
       currentFrame.replaceWith(nextFrame);
       if (nextThreads) nextThreads.scrollTop = threadScroll;
+      if (nextHistory) requestAnimationFrame(() => { nextHistory.scrollTop = nextHistory.scrollHeight; });
     };
     if (smooth && tab === 'chat' && !forwardVideo && currentAccount && currentFrame && !currentFrame.classList.contains('mc-forward')) {
       const status = root.querySelector('.mc-status');
@@ -876,11 +1134,17 @@
     const brand = node('div', 'mc-brand');
     brand.append(icon('plane'), node('span', '', '消息中心'));
     aside.append(brand);
+    for (const key of unreadKeys) delete sidebarBadges[key];
     for (const [key, label] of Object.entries(tabs)) {
       const item = link(url(key), label);
       if (key === tab) item.setAttribute('aria-current', 'page');
+      const badge = node('span', 'mc-badge');
+      badge.hidden = true;
+      item.append(badge);
+      sidebarBadges[key] = badge;
       aside.append(item);
     }
+    paintUnread();
     const panel = node('div', 'mc-panel');
     const header = node('div', 'mc-header');
     const status = node('p', 'mc-status');
@@ -908,7 +1172,7 @@
     if (target.origin !== location.origin || target.pathname !== '/messages' || tab !== 'chat') return;
     if (new URLSearchParams(target.search).get('tab') !== 'chat') return;
     event.preventDefault();
-    if (target.href !== location.href) history.pushState(null, '', target.href);
+    if (target.href !== location.href) window.history.pushState(null, '', target.href);
     syncRoute();
     renderCenter(true);
   });
@@ -916,7 +1180,9 @@
     syncRoute();
     renderCenter(true);
   });
-  window.addEventListener('accountchange', () => renderCenter());
+  window.addEventListener('accountchange', () => { refreshUnread(); renderCenter(); });
+  refreshUnread();
+  setInterval(() => { if (!document.hidden) refreshUnread(); }, 15000);
   if (path === '/messages') renderCenter();
 })();
 
