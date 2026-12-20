@@ -221,7 +221,25 @@ class AdminController {
         String projection=section.equals("logs")
                 ?"OperationLogID,OperatorUID,OperatorName,OperationType,TargetType,OperationResult,OperationDescription,DATE_FORMAT(OperationTime,'%Y-%m-%d %H:%i:%s') OperationTime"
                 :"*";
-        var result=db.queryForList("SELECT "+projection+filtered+(section.equals("logs")?" ORDER BY records.OperationTime DESC,CAST(OperationLogID AS UNSIGNED) DESC":Set.of("profiles","videos").contains(section)?" ORDER BY (records.AuditStatus=0) DESC,CASE WHEN records.AuditStatus=0 THEN records.SubmitTime END DESC,records.AuditTime DESC,CAST(records.AuditID AS UNSIGNED) DESC":TARGETS.containsKey(section)?" ORDER BY records.Status ASC,records.UrgencyLevel DESC,records.ReportTime ASC,CAST(records.ReportID AS UNSIGNED) ASC":section.equals("report-types")?" ORDER BY ReportTypeID":"")+" LIMIT 20 OFFSET "+offset,args.toArray());
+        String orderBy=switch(section){
+            case "logs" -> "ORDER BY records.OperationTime DESC,CAST(OperationLogID AS UNSIGNED) DESC";
+            case "profiles", "videos" -> """
+                    ORDER BY (records.AuditStatus=0) DESC,
+                             CASE WHEN records.AuditStatus=0 THEN records.SubmitTime END DESC,
+                             records.AuditTime DESC, CAST(records.AuditID AS UNSIGNED) DESC
+                    """;
+            // 中文排序默认把“重”读作 zhòng，仅在排序时用同音字“崇”匹配“重复”的 chóng 读音。
+            case "report-types" -> """
+                    ORDER BY CASE WHEN records.ReportTypeName LIKE '重复%'
+                                 THEN CONCAT('崇', SUBSTRING(records.ReportTypeName, 2))
+                                 ELSE records.ReportTypeName
+                            END COLLATE utf8mb4_zh_0900_as_cs, records.ReportTypeID
+                    """;
+            default -> TARGETS.containsKey(section)
+                    ? "ORDER BY records.TotalCount DESC,records.ReportCount DESC,CAST(records.TargetID AS UNSIGNED) ASC"
+                    : "";
+        };
+        var result=db.queryForList("SELECT "+projection+filtered+" "+orderBy+" LIMIT 20 OFFSET "+offset,args.toArray());
         if(TARGETS.containsKey(section)){
             // The alert covers the entire queue even when the table is filtered or paged.
             var urgent=db.queryForMap("""

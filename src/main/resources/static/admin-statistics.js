@@ -429,7 +429,7 @@
     root.replaceChildren(profile);
   }
 
-  window.AdminStatistics = function (root, api, pendingSection) {
+  window.AdminStatistics = function (root, api, pendingSection, updateReportAlert) {
     const form = element('form', null, 'statistics-filters');
     const now = new Date();
     const today = date.format(now);
@@ -645,6 +645,7 @@
         const current = await api('statistics/live');
         if (!grid.isConnected) return;
         const {pending,reports,waits} = current;
+        updateReportAlert?.(reports);
         function pendingMetric(key,label,count) {
           const cell = metric(label,count);
           const section = pendingSection(key,reports);
