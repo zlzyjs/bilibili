@@ -59,7 +59,7 @@ const metrics = {
   favorites: '收藏', coins: '投币', followers: '新增粉丝', visitors: '空间访客',
   total: '总收入', custom: '自定义充电', monthly: '包月充电',
 };
-const states = { all: '全部稿件', draft: '草稿', pending: '进行中', published: '已发布', rejected: '未通过' };
+const states = { all: '全部稿件', draft: '草稿', pending: '进行中', published: '已发布', rejected: '未通过', removed: '已下架' };
 const overviewMetrics = {
   plays: 'play', comments: 'comment', danmaku: 'danmaku', likes: 'like',
   shares: 'share', favorites: 'favorite', coins: 'coin',
@@ -303,7 +303,7 @@ async function videos() {
   const submit = node('button', 'studio-btn', '搜索');
   search.append(input, submit);
   search.onsubmit = (event) => { event.preventDefault(); change({ q: input.value.trim() }); };
-  const total = ['pending', 'published', 'rejected'].reduce((sum, key) => sum + (data.counts[key] || 0), 0);
+  const total = ['pending', 'published', 'rejected', 'removed'].reduce((sum, key) => sum + (data.counts[key] || 0), 0);
   const filters = group('manuscript-filters');
   const primaryFilters = group('manuscript-primary-filters');
   const secondaryFilters = group('manuscript-secondary-filters');
@@ -331,7 +331,7 @@ async function videos() {
     heading.append(video.playable ? link('/video/' + encodeURIComponent(video.id), video.title) : video.title);
     const date = video.uploadTime ? iso(video.uploadTime).replace(/^(\d{4})-(\d{2})-(\d{2}) /, '$1年$2月$3日 ') : '—';
     const metadata = group('manuscript-metadata', node('time', '', date));
-    if (['pending', 'rejected', 'draft'].includes(video.state)) metadata.append(node('span', 'manuscript-state',
+    if (['pending', 'rejected', 'draft', 'removed'].includes(video.state)) metadata.append(node('span', 'manuscript-state',
       video.state === 'pending' ? '等待管理员审核' : states[video.state]));
     const counters = group('manuscript-counters', ...Object.entries(overviewMetrics).map(([key, symbol]) => {
       const counter = group('manuscript-counter', overviewIcon(symbol, 'manuscript-icon'), node('span', '', number.format(video.metrics[key] || 0)));
@@ -350,9 +350,9 @@ async function videos() {
       checkProgress.classList.add('manuscript-check-progress');
       tools.append(checkProgress);
     }
-    if (account.level === 'Lv2' && video.state !== 'pending') tools.append(action('编辑', () => editVideo(video)));
+    if (account.level === 'Lv2' && !['pending','removed'].includes(video.state)) tools.append(action('编辑', () => editVideo(video)));
     const cover = studioCover(video, true);
-    if (video.visibility === 'private') cover.append(node('small', 'manuscript-private', '仅自己可见'));
+    if (video.visibility === 'private' && video.state !== 'removed') cover.append(node('small', 'manuscript-private', '仅自己可见'));
     row.append(cover, details, tools);
     list.append(row);
   }
@@ -715,7 +715,7 @@ function createStudioCollectionPage(item) {
         for(const [index,video] of episodeDraft.entries()){
           const row=node('tr'),titleCell=node('td'),tools=node('td');
           titleCell.append(video.playable?link('/video/'+encodeURIComponent(video.id),video.title):node('span','',video.title));
-          const edit=action('编辑稿件',()=>editVideo(video));edit.disabled=video.state==='pending';
+          const edit=action('编辑稿件',()=>editVideo(video));edit.disabled=['pending','removed'].includes(video.state);
           const remove=action('移出合集',()=>{
             const {dialog,error,close}=collectionDialog('移出合集');
             const confirm=action('确定',async()=>{

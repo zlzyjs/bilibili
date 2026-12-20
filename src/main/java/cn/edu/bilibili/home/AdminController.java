@@ -18,13 +18,14 @@ class AdminController {
     private final AuthController auth;
     private final AdminAccess access;
     private final TransactionTemplate tx;
+    private final ReportModeration moderation;
     private final VideoController media;
     private final OssMedia oss;
     private final BCryptPasswordEncoder passwords = new BCryptPasswordEncoder();
     private final String dummy = passwords.encode(UUID.randomUUID().toString());
     private static final String FIELDS="CAST(UID AS CHAR) UID,Name,AccountStatus,RegistrationTime,LastLoginTime";
     private static final Map<String,Integer> TARGETS=Map.of("report-users",5,"report-videos",0,"report-danmaku",1,"report-comments",2,"report-replies",3);
-    AdminController(JdbcTemplate db, AuthController auth, AdminAccess access, org.springframework.transaction.PlatformTransactionManager manager, VideoController media, OssMedia oss){this.db=db;this.auth=auth;this.access=access;this.tx=new TransactionTemplate(manager);this.media=media;this.oss=oss;}
+    AdminController(JdbcTemplate db, AuthController auth, AdminAccess access, org.springframework.transaction.PlatformTransactionManager manager, VideoController media, OssMedia oss){this.db=db;this.auth=auth;this.access=access;this.tx=new TransactionTemplate(manager);this.moderation=new ReportModeration(db,tx);this.media=media;this.oss=oss;}
     @ModelAttribute void noCache(jakarta.servlet.http.HttpServletResponse response){response.setHeader("Cache-Control","no-store");}
     @ExceptionHandler(ResponseStatusException.class)
     org.springframework.http.ResponseEntity<Map<String,String>> error(ResponseStatusException e){return org.springframework.http.ResponseEntity.status(e.getStatusCode()).body(Map.of("message",Objects.requireNonNullElse(e.getReason(),"请求失败")));}
@@ -124,13 +125,14 @@ class AdminController {
         return media.image(path,kind.equals("avatar")?"avatars/":"covers/");
     }
     @GetMapping("/{section}") Map<String,Object> list(@PathVariable String section,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="") String q,@RequestParam(defaultValue="") String state,@RequestParam(defaultValue="") String operator,@RequestParam(defaultValue="") String type,
+            @RequestParam(defaultValue="") String urgency,
             @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate endDate,HttpServletRequest r){
         var a=current(r);allowed(a,section);String sql;
         switch(section){
             case "profile": sql="SELECT "+FIELDS+","+a.get("IsSuperAdmin")+" IsSuperAdmin,CONCAT(LEFT(Phone,3),'****',RIGHT(Phone,4)) Phone FROM usertable WHERE UID="+a.get("UID");break;
             case "logs":sql="SELECT CAST(l.OperationLogID AS CHAR) OperationLogID,CAST(l.OperatorUID AS CHAR) OperatorUID,u.Name OperatorName,l.OperationType,l.TargetType,l.OperationResult,l.OperationDescription,l.OperationTime FROM operationlogtable l JOIN usertable u ON u.UID=l.OperatorUID WHERE "+(Integer.valueOf(1).equals(a.get("IsSuperAdmin"))?"1=1":"l.OperatorUID="+a.get("UID"));break;
-            case "users":sql="SELECT CAST(u.UID AS CHAR) UID,u.Name,u.Phone,u.AccountStatus,u.LevelID,u.RegistrationTime,EXISTS(SELECT 1 FROM userroletable ur WHERE ur.UID=u.UID) IsAdmin FROM usertable u";break;
+            case "users":sql="SELECT CAST(u.UID AS CHAR) UID,u.Name,u.Phone,u.AccountStatus,u.LevelID,u.RegistrationTime,CASE WHEN u.AccountStatus='banned' THEN (SELECT h.HandleReason FROM reporttable r JOIN reporthandletable h USING(ReportID) WHERE r.TargetType=5 AND r.TargetID=u.UID AND h.HandleResult=3 ORDER BY h.HandleTime DESC,r.ReportID DESC LIMIT 1) END BanReason,EXISTS(SELECT 1 FROM userroletable ur WHERE ur.UID=u.UID) IsAdmin FROM usertable u";break;
             case "profiles":sql="SELECT CAST(a.AuditID AS CHAR) AuditID,a.AuditStatus,a.AuditReason,a.AuditTime,p.* FROM audittable a JOIN userprofileaudittable p ON p.UserProfileAuditID=a.TargetID WHERE a.TargetType=0";break;
             case "videos":sql="SELECT CAST(a.AuditID AS CHAR) AuditID,a.AuditStatus,a.AuditReason,a.AuditTime,p.* FROM audittable a JOIN videopendingaudittable p ON p.PendingAuditID=a.TargetID WHERE a.TargetType=1";break;
             case "categories":sql="SELECT * FROM videocategorytable";break;
@@ -138,17 +140,70 @@ class AdminController {
             default:
                 Integer target=TARGETS.get(section);if(target==null)throw fail(HttpStatus.NOT_FOUND,"模块不存在");
                 String content=switch(target){case 0->"SELECT VideoTitle FROM videotable WHERE VideoID=r.TargetID";case 1->"SELECT Content FROM danmakutable WHERE DanmakuID=r.TargetID";case 2->"SELECT Content FROM commenttable WHERE CommentID=r.TargetID";case 3->"SELECT Content FROM replytable WHERE ReplyID=r.TargetID";default->"SELECT Name FROM usertable WHERE UID=r.TargetID";};
-                sql="SELECT CAST(r.ReportID AS CHAR) ReportID,r.TargetID,r.TargetType,r.UID,u.Name ReporterName,("+content+") TargetContent,t.ReportTypeName,r.DetailedDescription,r.UrgencyLevel,r.Status,r.ReportTime,h.HandleResult,h.HandleReason,h.HandleTime FROM reporttable r JOIN usertable u ON u.UID=r.UID JOIN reporttypetable t USING(ReportTypeID) LEFT JOIN reporthandletable h USING(ReportID) WHERE r.TargetType="+target;
+                String source = switch(target) {
+                    case 1 -> "SELECT CONCAT('/video/',VideoID,'?danmaku=',DanmakuID,'&at=',VideoTimestamp) FROM danmakutable WHERE DanmakuID=r.TargetID";
+                    case 2 -> "SELECT CONCAT('/video/',VideoID,'?comment=',CommentID) FROM commenttable WHERE CommentID=r.TargetID";
+                    case 3 -> "SELECT CONCAT('/video/',c.VideoID,'?reply=',a.rootID) FROM ancestors a JOIN commenttable c ON c.CommentID=a.ReplyTargetID WHERE a.rootID=r.TargetID AND a.ReplyTargetType=1 LIMIT 1";
+                    case 5 -> "CONCAT('/space/',r.TargetID)";
+                    default -> "CONCAT('/video/',r.TargetID)";
+                };
+                String ancestors = target==3 ? """
+                        WITH RECURSIVE ancestors AS (
+                          SELECT DISTINCT b.ReplyID rootID,b.ReplyTargetID,b.ReplyTargetType,1 depth
+                          FROM replytable b JOIN reporttable p ON p.TargetType=3 AND p.TargetID=b.ReplyID
+                          UNION ALL
+                          SELECT a.rootID,b.ReplyTargetID,b.ReplyTargetType,a.depth+1
+                          FROM ancestors a JOIN replytable b ON a.ReplyTargetType=0 AND b.ReplyID=a.ReplyTargetID
+                          WHERE a.depth<100
+                        )
+                        """ : "";
+                // Classify the object after counting its complete history. A new report reopens it.
+                String statusFilter = switch(state) {
+                    case "" -> "";
+                    case "0" -> "HAVING SUM(Pending)>0";
+                    case "1" -> "HAVING SUM(Pending)=0";
+                    default -> throw fail(HttpStatus.BAD_REQUEST,"无效的举报状态");
+                };
+                sql=ancestors+"""
+                        SELECT CAST(COALESCE(MAX(PendingID), MAX(LastID)) AS CHAR) ReportID,
+                               CAST(r.TargetID AS CHAR) TargetID, r.TargetType, (%s) TargetContent, (%s) ContentUrl, (%s) TargetState,
+                               SUM(Amount) TotalCount, SUM(Pending) PendingCount,
+                               CASE WHEN SUM(Pending)=0 THEN MAX(LastHandled) END HandleTime,
+                               %s ReportCount,
+                               JSON_ARRAYAGG(JSON_OBJECT('name',ReportTypeName,'count',Amount,'pending',Pending)) TypeCounts,
+                               MIN(FirstTime) ReportTime, IF(SUM(Pending)>0,0,1) Status
+                        FROM (
+                            SELECT p.TargetID,p.TargetType,t.ReportTypeName,COUNT(*) Amount,
+                                   SUM(p.Status=0) Pending, MAX(IF(p.Status=1,h.HandleTime,NULL)) LastHandled,
+                                   MAX(IF(p.Status=0,p.ReportID,NULL)) PendingID, MAX(p.ReportID) LastID,
+                                   MIN(p.ReportTime) FirstTime
+                            FROM reporttable p JOIN reporttypetable t USING(ReportTypeID)
+                            LEFT JOIN reporthandletable h USING(ReportID)
+                            WHERE p.TargetType=%d
+                            GROUP BY p.TargetType,p.TargetID,t.ReportTypeName
+                        ) r
+                        GROUP BY r.TargetType,r.TargetID %s
+                        """.formatted(content,source,ReportModeration.target(target).selectState("r.TargetID"),
+                                state.equals("0")?"SUM(Pending)":"SUM(Amount)",target,statusFilter);
         }
         // Get trusted column names from the fixed query; bind all user search values.
         var names=db.query("SELECT * FROM ("+sql+") records LIMIT 0",(org.springframework.jdbc.core.ResultSetExtractor<List<String>>) rs->{
             List<String> result=new ArrayList<>();var metadata=rs.getMetaData();
             for(int i=1;i<=metadata.getColumnCount();i++)result.add("`"+metadata.getColumnLabel(i).replace("`","``")+"`");return result;
         });
-        String stateKey=Set.of("profiles","videos").contains(section)?"AuditStatus":TARGETS.containsKey(section)?"Status":section.equals("report-types")?"ReportTypeStatus":section.equals("admins")?"AccountStatus":section.equals("users")?"AccountStatus":"";
+        String stateKey=Set.of("profiles","videos").contains(section)?"AuditStatus":section.equals("report-types")?"ReportTypeStatus":section.equals("admins")?"AccountStatus":section.equals("users")?"AccountStatus":"";
         String filtered=" FROM ("+sql+") records WHERE LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',"+(section.equals("logs")?"`OperatorName`,`OperationType`":String.join(",",names))+")))>0";
         List<Object> args=new ArrayList<>();args.add(q.strip());
         if(!state.isEmpty()&&!stateKey.isEmpty()){filtered+=" AND `"+stateKey+"`=?";args.add(state);}
+        if(TARGETS.containsKey(section)){
+            filtered+=switch(urgency){
+                case "" -> "";
+                case "normal" -> " AND records.TotalCount BETWEEN 1 AND 50";
+                case "medium" -> " AND records.TotalCount BETWEEN 51 AND 100";
+                case "high" -> " AND records.TotalCount>100";
+                default -> throw fail(HttpStatus.BAD_REQUEST,"无效的紧急程度");
+            };
+        }
         Map<String,Object> filters=new HashMap<>();
         if(section.equals("logs")){
             if(startDate!=null&&endDate!=null&&startDate.isAfter(endDate))throw fail(HttpStatus.BAD_REQUEST,"开始日期不能晚于结束日期");
@@ -165,9 +220,61 @@ class AdminController {
         String projection=section.equals("logs")
                 ?"OperationLogID,OperatorUID,OperatorName,OperationType,TargetType,OperationResult,OperationDescription,DATE_FORMAT(OperationTime,'%Y-%m-%d %H:%i:%s') OperationTime"
                 :"*";
-        var result=db.queryForList("SELECT "+projection+filtered+(section.equals("logs")?" ORDER BY records.OperationTime DESC,CAST(OperationLogID AS UNSIGNED) DESC":TARGETS.containsKey(section)?" ORDER BY records.Status ASC,records.UrgencyLevel DESC,records.ReportTime ASC,CAST(records.ReportID AS UNSIGNED) ASC":section.equals("report-types")?" ORDER BY ReportTypeID":"")+" LIMIT 20 OFFSET "+offset,args.toArray());
+        var result=db.queryForList("SELECT "+projection+filtered+(section.equals("logs")?" ORDER BY records.OperationTime DESC,CAST(OperationLogID AS UNSIGNED) DESC":TARGETS.containsKey(section)?" ORDER BY records.TotalCount DESC,records.ReportCount DESC,CAST(records.TargetID AS UNSIGNED) ASC":section.equals("report-types")?" ORDER BY ReportTypeID":"")+" LIMIT 20 OFFSET "+offset,args.toArray());
+        if(TARGETS.containsKey(section)){
+            // The alert covers the entire queue even when the table is filtered or paged.
+            var urgent=db.queryForMap("""
+                    SELECT COUNT(*) objects, COALESCE(SUM(waiting),0) pendingReports
+                    FROM (
+                        SELECT SUM(Status=0) waiting FROM reporttable
+                        WHERE TargetType=? GROUP BY TargetID
+                        HAVING COUNT(*)>100 AND SUM(Status=0)>0
+                    ) queue
+                    """,TARGETS.get(section));
+            return Map.of("rows",result,"total",count,"page",page,"filters",filters,"urgent",urgent);
+        }
         return Map.of("rows",result,"total",count,"page",page,"filters",filters);
     }
+    @GetMapping("/{section}/reports/{targetId}")
+    Map<String,Object> reportDetails(@PathVariable String section, @PathVariable String targetId,
+            @RequestParam(defaultValue="") String state, @RequestParam(defaultValue="1") int page,
+            @RequestParam(defaultValue="") String reasonName, HttpServletRequest request) {
+        Integer type = TARGETS.get(section);
+        if (type == null || !AuthController.validUid(targetId) || !Set.of("","0","1").contains(state))
+            throw fail(HttpStatus.BAD_REQUEST,"无效的举报对象或状态");
+        allowed(current(request),section);
+        String filter = state.isEmpty() ? "" : " AND r.Status="+state;
+        var rows = db.queryForList("""
+                SELECT CAST(r.ReportID AS CHAR) ReportID,CAST(r.UID AS CHAR) ReporterUID,u.Name ReporterName,t.ReportTypeName,
+                       r.DetailedDescription,r.ReportTime,r.Status
+                FROM reporttable r JOIN reporttypetable t USING(ReportTypeID)
+                JOIN usertable u ON u.UID=r.UID
+                WHERE r.TargetType=? AND r.TargetID=CAST(? AS UNSIGNED) AND (?='' OR t.ReportTypeName=?)
+                """+filter+" ORDER BY r.ReportTime DESC,r.ReportID DESC LIMIT 11 OFFSET ?",
+                type,targetId,reasonName,reasonName,Math.max(0L,(long)page-1)*10);
+        return Map.of("rows",rows.subList(0,Math.min(10,rows.size())),"hasMore",rows.size()>10);
+    }
+
+    @GetMapping("/{section}/decisions/{targetId}")
+    Map<String,Object> reportDecisions(@PathVariable String section, @PathVariable String targetId,
+            @RequestParam(defaultValue="1") int page, HttpServletRequest request) {
+        Integer type=TARGETS.get(section);
+        if(type==null || !AuthController.validUid(targetId)) throw fail(HttpStatus.BAD_REQUEST,"无效的举报对象");
+        allowed(current(request),section);
+        // No batch ID is stored. Summarize matching decisions per day before pagination.
+        var rows=db.queryForList("""
+                SELECT CAST(h.HandlerUID AS CHAR) HandlerUID,MAX(u.Name) HandlerName,h.HandleResult,
+                       MAX(h.HandleReason) HandleReason,COUNT(*) ReportCount,
+                       MIN(h.HandleTime) FirstHandleTime,MAX(h.HandleTime) HandleTime
+                FROM reporttable r JOIN reporthandletable h USING(ReportID)
+                LEFT JOIN usertable u ON u.UID=h.HandlerUID
+                WHERE r.TargetType=? AND r.TargetID=CAST(? AS UNSIGNED) AND r.Status=1
+                GROUP BY DATE(h.HandleTime),h.HandlerUID,h.HandleResult,CAST(h.HandleReason AS BINARY)
+                ORDER BY MAX(h.HandleTime) DESC,MAX(r.ReportID) DESC LIMIT 11 OFFSET ?
+                """,type,targetId,Math.max(0L,(long)page-1)*10);
+        return Map.of("rows",rows.subList(0,Math.min(10,rows.size())),"hasMore",rows.size()>10);
+    }
+
     private String text(Map<String,String>b,String key,int max){String v=b.getOrDefault(key,"").strip();if(v.isEmpty()||v.codePointCount(0,v.length())>max)throw fail(HttpStatus.BAD_REQUEST,"请正确填写"+key);return v;}
     @PostMapping("/{section}") Map<String,String> change(@PathVariable String section,@RequestBody Map<String,String>b,HttpServletRequest r){
         csrf(r);var a=current(r);allowed(a,section);String id=b.getOrDefault("id","");String action=b.getOrDefault("action","save");
@@ -176,7 +283,7 @@ class AdminController {
         String operation;
         if(section.equals("profile"))operation="";
         else if(Set.of("profiles","videos").contains(section)){operation=switch(b.getOrDefault("result","")){case "1"->"approve";case "2"->"reject";default->throw fail(HttpStatus.BAD_REQUEST,"Invalid review result");};}
-        else if(TARGETS.containsKey(section)){String result=b.getOrDefault("result","");String removal=section.equals("report-users")?"3":section.equals("report-videos")?"2":"1";if(!result.equals("0")&&!result.equals(removal))throw fail(HttpStatus.BAD_REQUEST,"Invalid handling result");operation=result.equals("0")?"keep":"remove";}
+        else if(TARGETS.containsKey(section)){String result=b.getOrDefault("result","");String removal=String.valueOf(ReportModeration.target(TARGETS.get(section)).result());if(!result.equals("0")&&!result.equals(removal))throw fail(HttpStatus.BAD_REQUEST,"Invalid handling result");operation=result.equals("0")?"keep":"remove";}
         else if(section.equals("report-types")){
             if(action.equals("enable")||action.equals("delete")){
                 if(id.isEmpty())throw fail(HttpStatus.BAD_REQUEST,"请选择举报类型");
@@ -189,23 +296,13 @@ class AdminController {
 
         try{
             if(section.equals("profiles")||section.equals("videos")||TARGETS.containsKey(section)){
-                String routine=TARGETS.containsKey(section)?"sp_admin_handle_report":section.equals("profiles")?"sp_admin_review_profile_audit":"sp_admin_review_video_audit";
-                if(db.queryForObject("SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema=DATABASE() AND routine_type='PROCEDURE' AND routine_name=?",Integer.class,routine)!=1)throw fail(HttpStatus.SERVICE_UNAVAILABLE,"审核与举报数据库过程尚未完成升级");
+                String routine=section.equals("profiles")?"sp_admin_review_profile_audit":"sp_admin_review_video_audit";
+                if(!TARGETS.containsKey(section) && db.queryForObject("SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema=DATABASE() AND routine_type='PROCEDURE' AND routine_name=?",Integer.class,routine)!=1)throw fail(HttpStatus.SERVICE_UNAVAILABLE,"审核与举报数据库过程尚未完成升级");
                 String reason=text(b,"reason",255);int result=Integer.parseInt(b.getOrDefault("result","-1"));
                 if(TARGETS.containsKey(section)){
-                    if(db.queryForObject("SELECT COUNT(*) FROM reporttable WHERE ReportID=? AND TargetType=?",Integer.class,id,TARGETS.get(section))!=1)throw fail(HttpStatus.BAD_REQUEST,"举报不属于当前模块");
-                    boolean keep="keep".equals(operation);
-                    switch(section){
-                        case "report-users"->AdminOperationLogs.describe(r,"处理用户举报：{}用户「{}」，处理意见：{}",keep?"保留":"禁用",
-                                scalar("SELECT COALESCE(u.Name,'未知用户') FROM reporttable r LEFT JOIN usertable u ON u.UID=r.TargetID WHERE r.ReportID=?",id),reason);
-                        case "report-videos"->AdminOperationLogs.describe(r,"处理视频举报：{}视频《{}》，处理意见：{}",keep?"保留":"下架",
-                                scalar("SELECT COALESCE(v.VideoTitle,'未知视频') FROM reporttable r LEFT JOIN videotable v ON v.VideoID=r.TargetID WHERE r.ReportID=?",id),reason);
-                        default->{
-                            String subject=switch(section){case "report-danmaku"->"弹幕";case "report-comments"->"评论";default->"回复";};
-                            AdminOperationLogs.describe(r,"处理{}举报：{}，处理意见：{}",subject,(keep?"保留":"删除")+subject,reason);
-                        }
-                    }
-                    db.update("CALL sp_admin_handle_report(?,?,?,?)",id,admin,result,reason);
+                    var decision=moderation.decide(TARGETS.get(section),b,admin,result,reason);
+                    AdminOperationLogs.describe(r,"{}。处理意见为{}",decision.message(),decision.reason());
+                    return Map.of("message",decision.message(),"closedCount",String.valueOf(decision.count()));
                 }else if(section.equals("profiles")){
                     String oldName=scalar("SELECT u.Name FROM audittable a JOIN userprofileaudittable p ON p.UserProfileAuditID=a.TargetID JOIN usertable u ON u.UID=p.UID WHERE a.TargetType=0 AND a.AuditID=?",id);
                     String newName=scalar("SELECT p.Name FROM audittable a JOIN userprofileaudittable p ON p.UserProfileAuditID=a.TargetID WHERE a.TargetType=0 AND a.AuditID=?",id);

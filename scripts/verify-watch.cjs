@@ -35,7 +35,7 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   const pushState = (_,__,href) => { const url = new URL(href, location.origin); Object.assign(location, {search:url.search, pathname:url.pathname, href:url.href}); navigations.push(href); };
   const documentEvents={}, windowEvents={}, interactionCalls=[], navigations=[];
   const context = { startViewerPresence(id){presence.push(id);return () => disposed.push(id);}, el, path:'/video/10001', duration:n=>`${Math.floor(n/60)}`.padStart(2,'0')+':'+`${n%60}`.padStart(2,'0'), shortCount:String,
-    AbortController, currentAccount:playlist.account,
+    AbortController, currentAccount:playlist.account, accountResolved:playlist.account !== undefined,
     localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)}, performance:{now:()=>now},
     setInterval:fn=>(tick=fn,1),clearInterval(){},setTimeout(){return 1;},clearTimeout(){},
     getComputedStyle:() => ({ lineHeight:'25.2px', getPropertyValue:() => '3' }),
@@ -416,7 +416,27 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   assert.equal(reports.el('video-subscribe').hidden, false);
   assert.equal(list.children[0].children.length, 4);
   console.log('PASS: collection ownership, database report reasons, report confirmation and duplicate feedback, blocked rows');
-  t.el('dm-area').oninput({target:{value:50}});assert.ok(t.el('danmaku-overlay').attributes.style.includes('height:42.5%'));
+  const areaOverlay = t.el('danmaku-overlay');
+  Object.assign(areaOverlay, {clientHeight:400});
+  const areaTracks = createTracks(areaOverlay);
+  for (const area of [25, 50, 75, 100]) {
+    t.el('dm-area').oninput({target:{value:area}});
+    assert.ok(!areaOverlay.attributes.style.includes('height:'));
+    assert.ok(areaOverlay.attributes.style.includes('bottom:2%'));
+    const fixedBottom = new Element(), fixedTop = new Element();
+    assert.ok(areaTracks.add(fixedTop, 'top', 8));
+    assert.ok(areaTracks.add(fixedBottom, 'bottom', 8));
+    assert.equal(fixedTop.style.top, '0px');
+    assert.equal(fixedBottom.style.top, '376px');
+    areaTracks.clear();
+  }
+  t.el('dm-area').oninput({target:{value:25}});
+  assert.ok(Number(areaOverlay.dataset.trackRatio) < 0.3);
+  t.el('dm-subtitle-safe').onchange({target:{checked:true}});
+  assert.ok(areaOverlay.attributes.style.includes('bottom:26%'));
+  t.el('dm-subtitle-safe').onchange({target:{checked:false}});
+  t.el('dm-smart').onchange({target:{checked:false}});
+  assert.ok(areaOverlay.attributes.style.includes('bottom:2%'));
   t.el('dm-opacity').oninput({target:{value:40}});assert.ok(t.el('danmaku-overlay').attributes.style.includes('opacity:0.4'));
   t.el('ratio-4').onclick();assert.equal(t.p.dataset.ratio,'4');
   t.el('mode-pause').onclick();assert.equal(t.el('autoplay-next').checked,false);
@@ -523,7 +543,15 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   const unpinned=await setup(pinned.storage);
   assert.equal(unpinned.el('heatmap-display').hidden,true,'unpinned graph starts disabled next visit');
   hover.p.pause();await hover.el('mini-play-toggle').onclick();assert.equal(hover.p.paused,false);assert.equal(hover.el('player-shell').dataset.playing,'true');await hover.el('mini-play-toggle').onclick();assert.equal(hover.p.paused,true);assert.equal(hover.el('player-shell').dataset.playing,'false');
+  assert.equal(feedback.el('trial-tip').hidden, true, 'account resolved before player setup');
+  const guest = await setup(new Map(), undefined, {}, {account:null});
+  assert.equal(guest.el('trial-tip').hidden, false, 'confirmed guest sees trial');
+  guest.pageEvent('accountchange', {detail:{uid:'7'}});
+  assert.equal(guest.el('trial-tip').hidden, true, 'login hides trial');
+  guest.pageEvent('accountchange', {detail:null});
+  assert.equal(guest.el('trial-tip').hidden, false, 'logout restores guest tip');
   const member = await setup();
+  assert.equal(member.el('trial-tip').hidden, true, 'pending account lookup hides trial');
   await member.p.play();
   for (let i = 0; i < 30; i++) member.advance(1000);
   assert.equal(member.p.paused, true);

@@ -850,34 +850,12 @@ function setupPersonalSpace() {
         }
         section.append(people.items.length ? list : node('p', 'space-empty',
           peopleQuery ? '没有找到匹配的用户' : { following: '暂无关注', followers: '暂无粉丝', mutual: '暂无相互关注' }[mode]));
-        const totalPages = Math.ceil(people.total / people.size);
-        if (totalPages > 1) {
-          const pager = node('nav', 'pagination space-relations-pagination');
-          pager.setAttribute('aria-label', '用户列表分页');
-          if (people.page) pager.append(link(listUrl(people.page - 1), '上一页', 'secondary'));
-          for (let index = Math.max(0, people.page - 2); index < Math.min(totalPages, people.page + 3); index++) {
-            const entry = link(listUrl(index), String(index + 1), 'secondary');
-            if (index === people.page) entry.setAttribute('aria-current', 'page');
-            pager.append(entry);
-          }
-          if (people.page + 1 < totalPages) pager.append(link(listUrl(people.page + 1), '下一页', 'secondary'));
-          const jump = node('form', 'space-relations-jump');
-          const input = node('input');
-          input.type = 'number';
-          input.min = 1;
-          input.max = totalPages;
-          input.required = true;
-          input.setAttribute('aria-label', '跳转页码');
-          const go = node('button', 'secondary', '跳转');
-          go.type = 'submit';
-          jump.append(node('span', '', '共 ' + totalPages + ' 页 / ' + people.total + ' 个'), input, go);
-          jump.addEventListener('submit', event => {
-            event.preventDefault();
-            navigate(listUrl(input.valueAsNumber - 1));
-          });
-          pager.append(jump);
-          section.append(pager);
-        }
+        const pager = node('nav', 'pagination space-video-pagination');
+        pager.setAttribute('aria-label', '用户列表分页');
+        section.append(renderSpaceVideoPagination(pager, {
+          total: people.total, pageSize: people.size, currentPage: people.page,
+          pageUrl: listUrl, navigate, hideSinglePage: true,
+        }));
         if (page !== people.page) history.replaceState(history.state, '', listUrl(people.page));
         layout.append(nav, section);
         content.append(layout);

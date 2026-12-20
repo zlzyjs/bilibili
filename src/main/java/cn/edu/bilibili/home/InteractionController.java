@@ -1228,13 +1228,27 @@ class InteractionController {
     }
 
     @PostMapping("/reports/{kind}/{id}")
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     ResponseEntity<Void> report(@PathVariable String kind, @PathVariable String id, @RequestBody Report input,
                                 HttpServletRequest request) {
         var member = write(request, "举报", "Lv1");
         var target = target(kind);
-        requireTarget(target, id, member.uid());
+        requireId(id);
         requireId(input.reason());
+        // Serialize retries per reporter. Lock both accounts in UID order for reciprocal reports.
+        if (target == Target.ACCOUNT) {
+            jdbc.sql("SELECT UID FROM usertable WHERE UID IN (CAST(:uid AS UNSIGNED),CAST(:id AS UNSIGNED)) ORDER BY UID FOR UPDATE")
+                    .param("uid",member.uid()).param("id",id).query(String.class).list();
+        } else {
+            jdbc.sql("SELECT UID FROM usertable WHERE UID=CAST(:uid AS UNSIGNED) FOR UPDATE")
+                    .param("uid",member.uid()).query(String.class).single();
+        }
+        // Hold the same object as moderation until insert commits. Recheck visibility after any wait.
+        if (target != Target.MESSAGE && target != Target.ACCOUNT) {
+            jdbc.sql(ReportModeration.target(target.code).selectState("CAST(:id AS UNSIGNED)")+" FOR SHARE")
+                    .param("id",id).query(String.class).optional();
+        }
+        requireTarget(target, id, member.uid());
         String description = target != Target.VIDEO && (input.description() == null || input.description().isBlank())
                 ? "" : content(input.description(), 200);
         if (Boolean.TRUE.equals(input.blockAuthor())) {
@@ -1248,8 +1262,6 @@ class InteractionController {
             String author = jdbc.sql(query).param("id", id).query(String.class).single();
             relation(author, "block", new Toggle(true), request);
         }
-        // Serialize repeat reports by the same user so retries cannot open duplicates.
-        jdbc.sql("SELECT UID FROM usertable WHERE UID=CAST(:uid AS UNSIGNED) FOR UPDATE").param("uid", member.uid()).query(String.class).single();
         if (jdbc.sql("""
                 SELECT ReportID FROM reporttable
                 WHERE UID=CAST(:uid AS UNSIGNED) AND TargetID=CAST(:id AS UNSIGNED) AND TargetType=:type

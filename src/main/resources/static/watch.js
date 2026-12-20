@@ -37,6 +37,8 @@ async function loadWatchPage() {
   // Each visit gets its own trial budget; previous visits never lock this one.
   let watched = 0;
   let signedIn = typeof currentAccount !== 'undefined' && Boolean(currentAccount);
+  // Account lookup may finish before the player subscribes to accountchange.
+  el('trial-tip').hidden = signedIn || typeof accountResolved === 'undefined' || !accountResolved;
   let viewerId = signedIn ? currentAccount.uid : null;
   let viewerName = signedIn ? currentAccount.name : '';
   let videoAuthor, collectionOwner;
@@ -421,7 +423,7 @@ async function loadWatchPage() {
     watched = 0; lastTick = performance.now(); lastVideoTime = 0;
     player.currentTime = 0;
     el('trial-ended').hidden = true;
-    el('trial-tip').hidden = signedIn;
+    el('trial-tip').hidden = true; // Wait for the pageshow account refresh.
     timer = setInterval(countTrial, 100);
   });
   player.addEventListener('timeupdate', () => {
@@ -1187,7 +1189,8 @@ function setupDanmakuTracks(overlay) {
     const step = lineHeight + gap;
     const scrolling = mode === 'scroll';
     const occupied = [...active];
-    for (let offset = 0; offset + lineHeight <= height; offset += step) {
+    const laneDepth = Math.min(height, Math.max(lineHeight, height * Number(overlay.dataset.trackRatio || 1)));
+    for (let offset = 0; offset + lineHeight <= laneDepth; offset += step) {
       const top = mode === 'bottom' ? height - lineHeight - offset : offset;
       const overlaps = occupied.some(([other, track]) => {
         if (top >= track.bottom + gap || top + lineHeight + gap <= track.top) return false;
