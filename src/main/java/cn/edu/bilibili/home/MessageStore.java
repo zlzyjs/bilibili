@@ -58,13 +58,14 @@ class MessageStore {
 
     private boolean sentBefore(String uid, String peer) {
         return jdbc.sql("""
-                SELECT EXISTS(SELECT 1 FROM privatemessagetable WHERE SenderUID=CAST(:uid AS UNSIGNED) AND ReceiverUID=CAST(:peer AS UNSIGNED))
+                SELECT EXISTS(SELECT 1 FROM privatemessagetable
+                  WHERE SenderUID=CAST(:uid AS UNSIGNED) AND ReceiverUID=CAST(:peer AS UNSIGNED))
                 """).param("uid", uid).param("peer", peer).query(Boolean.class).single();
     }
 
     void send(String uid, String peer, int type, String value, Image image) {
         if (restricted(uid, peer) && sentBefore(uid, peer)) {
-            throw new ResponseStatusException(CONFLICT, "对方回复或关注你前，最多发送 1 条消息");
+            throw new ResponseStatusException(CONFLICT, "对方主动回复或关注你前，最多发送1条消息");
         }
         if (type == 2) {
             value = jdbc.sql("""
@@ -82,6 +83,16 @@ class MessageStore {
                 """).param("uid", uid).param("peer", peer).param("type", type).param("value", value).update();
     }
 
+    void deleteThread(String uid, String peer) {
+        jdbc.sql("""
+                UPDATE privatemessagetable
+                SET SenderDel=IF(SenderUID=CAST(:uid AS UNSIGNED),1,SenderDel),
+                    ReceiverDel=IF(ReceiverUID=CAST(:uid AS UNSIGNED),1,ReceiverDel)
+                WHERE (SenderUID=CAST(:uid AS UNSIGNED) AND ReceiverUID=CAST(:peer AS UNSIGNED) AND SenderDel=0)
+                   OR (SenderUID=CAST(:peer AS UNSIGNED) AND ReceiverUID=CAST(:uid AS UNSIGNED) AND ReceiverDel=0)
+                """).param("uid", uid).param("peer", peer).update();
+    }
+
     void deleteForViewer(String uid, String id) {
         int updated = jdbc.sql("""
                 UPDATE privatemessagetable
@@ -95,26 +106,28 @@ class MessageStore {
     }
 
     void recall(String uid, String id) {
-        int deleted = jdbc.sql("""
-                DELETE FROM privatemessagetable
+        int updated = jdbc.sql("""
+                UPDATE privatemessagetable SET IsRecalled=1
                 WHERE MessageID=CAST(:id AS UNSIGNED) AND SenderUID=CAST(:uid AS UNSIGNED) AND SenderDel=0
+                  AND IsRecalled=0
                   AND SendTime BETWEEN CURRENT_TIMESTAMP - INTERVAL 180 SECOND AND CURRENT_TIMESTAMP
                 """).param("uid", uid).param("id", id).update();
-        if (deleted == 0) throw new ResponseStatusException(CONFLICT, "发送时间超过3分钟不能撤回");
+        if (updated == 0) throw new ResponseStatusException(CONFLICT, "发送时间超过3分钟不能撤回");
     }
 
     List<Conversation> conversations(String uid, int offset) {
         return jdbc.sql("""
                 WITH ranked AS (
                   SELECT m.*, IF(m.SenderUID=CAST(:uid AS UNSIGNED),m.ReceiverUID,m.SenderUID) AS peer,
-                    SUM(CASE WHEN m.ReceiverUID=CAST(:uid AS UNSIGNED) AND m.IsRead=0 THEN 1 ELSE 0 END)
+                    SUM(CASE WHEN m.ReceiverUID=CAST(:uid AS UNSIGNED) AND m.IsRead=0 AND m.IsRecalled=0 THEN 1 ELSE 0 END)
                       OVER(PARTITION BY IF(m.SenderUID=CAST(:uid AS UNSIGNED),m.ReceiverUID,m.SenderUID)) AS unread,
                     ROW_NUMBER() OVER(PARTITION BY IF(m.SenderUID=CAST(:uid AS UNSIGNED),m.ReceiverUID,m.SenderUID)
                                       ORDER BY m.MessageID DESC) AS position
                   FROM privatemessagetable m
                   WHERE %s
                 )
-                SELECT m.peer,u.Name,m.MessageType,IF(m.MessageType=0,m.MessageContent,NULL),m.unread
+                SELECT m.peer,u.Name,IF(m.IsRecalled=1,3,m.MessageType),
+                       IF(m.IsRecalled=0 AND m.MessageType=0,m.MessageContent,NULL),m.unread
                 FROM ranked m LEFT JOIN usertable u ON u.UID=m.peer
                 WHERE m.position=1 ORDER BY m.MessageID DESC LIMIT 50 OFFSET :offset
                 """.formatted(VISIBLE)).param("uid", uid).param("offset", offset)
@@ -137,32 +150,34 @@ class MessageStore {
                   ((UID=CAST(:uid AS UNSIGNED) AND TargetUID=CAST(:peer AS UNSIGNED)) OR (UID=CAST(:peer AS UNSIGNED) AND TargetUID=CAST(:uid AS UNSIGNED))))
                 """).param("uid", uid).param("peer", peer).query(Boolean.class).single();
         String issue = blocked ? "双方存在黑名单关系，无法发送" : null;
-        boolean canSend = !blocked && !(restricted(uid, peer) && sentBefore(uid, peer));
+        boolean limited = restricted(uid, peer);
+        boolean canSend = !blocked && !(limited && sentBefore(uid, peer));
         List<Chat> rows = jdbc.sql("""
-                SELECT m.MessageID,m.SenderUID,m.MessageType,IF(m.MessageType=0,m.MessageContent,NULL),m.SendTime,v.VideoID,u.Name,v.UID
+                SELECT m.MessageID,m.SenderUID,IF(m.IsRecalled=1,3,m.MessageType),
+                       IF(m.IsRecalled=0 AND m.MessageType=0,m.MessageContent,NULL),m.SendTime,v.VideoID,u.Name,v.UID
                 FROM privatemessagetable m
                 LEFT JOIN LATERAL (
                     SELECT VideoID,UID FROM videotable WHERE VideoContent=m.MessageContent
                       AND VideoStatus='published' AND VisibleStatus='public' ORDER BY VideoID LIMIT 1
-                ) v ON m.MessageType=2
+                ) v ON m.MessageType=2 AND m.IsRecalled=0
                 LEFT JOIN usertable u ON u.UID=v.UID
                 WHERE %s AND %s AND (:before IS NULL OR m.MessageID<CAST(:before AS UNSIGNED))
                 ORDER BY m.MessageID DESC LIMIT 41
                 """.formatted(PAIR, VISIBLE)).param("uid", uid).param("peer", peer).param("before", before)
                 .query((rs, row) -> new Chat(rs.getString(1), rs.getString(2), rs.getInt(3), rs.getString(4),
                         rs.getObject(5, LocalDateTime.class), rs.getString(6), rs.getString(7), rs.getString(8))).list();
-        return new ThreadView(name, canSend, issue, rows.stream().limit(40).toList(), rows.size() > 40);
+        return new ThreadView(name, canSend, issue, limited, rows.stream().limit(40).toList(), rows.size() > 40);
     }
 
     int unreadCount(String uid) {
-        return jdbc.sql("SELECT COUNT(*) FROM privatemessagetable m WHERE m.ReceiverUID=CAST(:uid AS UNSIGNED) AND m.IsRead=0 AND %s"
+        return jdbc.sql("SELECT COUNT(*) FROM privatemessagetable m WHERE m.ReceiverUID=CAST(:uid AS UNSIGNED) AND m.IsRead=0 AND m.IsRecalled=0 AND %s"
                 .formatted(VISIBLE)).param("uid", uid).query(Integer.class).single();
     }
 
     Image privateImage(String uid, String id) {
         String path = jdbc.sql("""
                 SELECT m.MessageContent FROM privatemessagetable m
-                WHERE m.MessageID=CAST(:id AS UNSIGNED) AND m.MessageType=1 AND %s
+                WHERE m.MessageID=CAST(:id AS UNSIGNED) AND m.MessageType=1 AND m.IsRecalled=0 AND %s
                 """.formatted(VISIBLE)).param("uid", uid).param("id", id).query(String.class)
                 .optional().orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "图片不可用"));
         if (!path.startsWith(oss.reference("media/message/"))) {
@@ -215,6 +230,7 @@ class MessageStore {
     record Conversation(String uid, String name, int type, String preview, int unread) {}
     record Chat(String id, String sender, int type, String text, LocalDateTime sentAt, String videoId,
                 String author, String authorId) {}
-    record ThreadView(String name, boolean canSend, String issue, List<Chat> messages, boolean hasMore) {}
+    record ThreadView(String name, boolean canSend, String issue, boolean limited, List<Chat> messages,
+                      boolean hasMore) {}
 }
 
