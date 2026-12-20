@@ -342,6 +342,8 @@ html:has(#admin-dialog.review-drawer[open]) { overflow:hidden }
 .admin-body .report-actions button.report-action:not(:disabled):hover{background:transparent;color:#006b93;text-decoration:underline;text-underline-offset:3px}
 .target-state{margin-left:10px;padding-left:10px;border-left:1px solid #e3e5e7;color:#61666d;white-space:nowrap}
 .target-state.resolved{color:#bb3654;font-weight:500}
+.target-state.deleted{display:inline-block;margin-left:8px;padding:1px 6px;border:0;border-radius:4px;background:#fff0f3;color:#bb3654;font-size:12px;line-height:18px}
+.admin-body .report-object .deleted-content{color:#61666d}
 .review-preview{display:inline-block;margin-right:8px;font-size:12px;color:#007da8}
 .report-actions small{color:#838995;font-size:12px}
 .report-time{color:#61666d;white-space:nowrap;font-size:12px;font-variant-numeric:tabular-nums}

@@ -9,10 +9,10 @@
     ['report-danmaku','举报弹幕管理','互动管理','举报弹幕管理'],['report-comments','举报评论管理','互动管理','举报评论管理'],['report-replies','举报回复管理','互动管理','举报回复管理'],
     ['roles','\u89d2\u8272\u7ba1\u7406','\u7cfb\u7edf\u7ba1\u7406','roles'],['grants','\u7528\u6237\u6388\u6743','\u7cfb\u7edf\u7ba1\u7406','grants'],['report-types','\u4e3e\u62a5\u7c7b\u578b','\u7cfb\u7edf\u7ba1\u7406','report-types'],['logs','\u64cd\u4f5c\u65e5\u5fd7',null]
   ];
-  const labels = {UID:'管理员编号',Name:'管理员名称',IsSuperAdmin:'身份',AccountStatus:'账号状态',RegistrationTime:'创建时间',LastLoginTime:'最后登录',Phone:'手机号',PermissionID:'权限编号',PermissionName:'权限名称',PermissionType:'所属模块',PermissionDescription:'权限说明',GrantUID:'授权人',GrantTime:'授权时间',UID:'用户编号',Name:'昵称',AccountStatus:'账号状态',LevelID:'等级编号',RegistrationTime:'注册时间',AuditID:'审核编号',AuditStatus:'审核状态',AuditReason:'审核意见',AuditTime:'审核时间',UserProfileAuditID:'申请编号',HeadUrl:'头像',Signature:'简介',SubmitTime:'提交时间',VideoTitle:'视频标题',VideoID:'视频编号',VideoDescription:'视频简介',CoverUrl:'封面',VideoContent:'视频内容',CategoryID:'分区编号',CategoryName:'分区名称',CategoryDescription:'分区描述',ReportID:'举报编号',ReportTypeID:'类型编号',TargetID:'目标编号',TargetType:'适用对象',TargetContent:'被举报内容',ReporterName:'举报人',ReportTypeName:'举报类型',ReportTypeDescription:'类型说明',ReportTypeStatus:'类型状态',DetailedDescription:'举报说明',Status:'处理状态',ReportTime:'举报时间',HandleResult:'处理结果',HandleReason:'处理意见',HandleTime:'处理时间',CreationTime:'创建时间',UsageCount:'使用次数',OperationLogID:'日志编号',OperationType:'原始操作类型',OperationResult:'操作结果',OperationDescription:'原始操作说明',OperationTime:'操作时间'};
+  const labels = {UID:'管理员编号',Name:'管理员名称',IsSuperAdmin:'身份',AccountStatus:'账号状态',RegistrationTime:'创建时间',LastLoginTime:'最后登录',Phone:'手机号',PermissionID:'权限编号',PermissionName:'权限名称',PermissionType:'所属模块',PermissionDescription:'权限说明',GrantUID:'授权人',GrantTime:'授权时间',UID:'用户编号',Name:'昵称',AccountStatus:'账号状态',LevelName:'等级',RegistrationTime:'注册时间',AuditID:'审核编号',AuditStatus:'审核状态',AuditReason:'审核意见',AuditTime:'审核时间',UserProfileAuditID:'申请编号',HeadUrl:'头像',Signature:'简介',SubmitTime:'提交时间',VideoTitle:'视频标题',VideoID:'视频编号',VideoDescription:'视频简介',CoverUrl:'封面',VideoContent:'视频内容',CategoryID:'分区编号',CategoryName:'分区名称',CategoryDescription:'分区描述',ReportID:'举报编号',ReportTypeID:'类型编号',TargetID:'目标编号',TargetType:'适用对象',TargetContent:'被举报内容',ReporterName:'举报人',ReportTypeName:'举报类型',ReportTypeDescription:'类型说明',ReportTypeStatus:'类型状态',DetailedDescription:'举报说明',Status:'处理状态',ReportTime:'举报时间',HandleResult:'处理结果',HandleReason:'处理意见',HandleTime:'处理时间',CreationTime:'创建时间',UsageCount:'使用次数',OperationLogID:'日志编号',OperationType:'原始操作类型',OperationResult:'操作结果',OperationDescription:'原始操作说明',OperationTime:'操作时间'};
   Object.assign(labels,{UrgencyLevel:'\u7d27\u6025\u7a0b\u5ea6',IsAdmin:'管理身份',OperationIntroduction:'操作描述',OperatorName:'\u64cd\u4f5c\u4eba',OperatorUID:'\u64cd\u4f5c\u4eba UID'});
   Object.assign(labels,{ReportCount:'举报次数',PendingCount:'待处理',TypeCounts:'举报类型统计'});
-  const columns={logs:['OperationTime','OperatorName','OperationIntroduction','OperationResult'],users:['UID','Name','Phone','AccountStatus','LevelID'],profiles:['AuditID','UID','Name','Signature','AuditTime','SubmitTime','AuditStatus'],videos:['AuditID','VideoID','VideoTitle','UID','AuditTime','SubmitTime','AuditStatus'],categories:['CategoryID','CategoryName','CategoryDescription'], 'report-types':['ReportTypeName','TargetType','ReportTypeStatus','UsageCount','CreationTime']};
+  const columns={logs:['OperationTime','OperatorName','OperationIntroduction','OperationResult'],users:['UID','Name','Phone','AccountStatus','LevelName'],profiles:['AuditID','UID','Name','Signature','AuditTime','SubmitTime','AuditStatus'],videos:['AuditID','VideoID','VideoTitle','UID','AuditTime','SubmitTime','AuditStatus'],categories:['CategoryID','CategoryName','CategoryDescription'], 'report-types':['ReportTypeName','TargetType','ReportTypeStatus','UsageCount','CreationTime']};
   const editFields={profile:['Name'],categories:['CategoryName','CategoryDescription'],'report-types':['ReportTypeName','ReportTypeDescription','TargetType','ReportTypeStatus']};
   Object.assign(labels,{PendingAuditID:'申请编号',VideoDuration:'视频时长（秒）',CompilationID:'所属合集',CategoryTitle:'所属分区',CompilationTitle:'所属合集',Statement:'创作声明',PendingTags:'申请标签',GrantedCount:'已授权管理员数',VideoStatus:'视频状态',VisibleStatus:'可见范围'});
   const listTitles = {roles:'\u89d2\u8272\u4e0e\u6743\u9650',profile:'账号信息',admins:'管理员列表',permissions:'权限类型',grants:'授权明细',users:'用户列表',profiles:'资料审核列表',videos:'视频审核列表',categories:'分区列表','report-types':'举报类型列表',logs:'操作记录'};
@@ -614,14 +614,19 @@
       else reason.append('—');
       const actions=node('div',null,'row-actions');
       if(manage&&!banned)actions.append(button(Number(row.IsAdmin)?'配置授权':'设为管理员',()=>navigate('grants',{uid:row.UID})));
-      cells(body,row.UID,name,row.Phone,'Lv'+row.LevelID,reason,...(manage?[actions]:[]));
+      cells(body,row.UID,name,row.Phone,row.LevelName || '—',reason,...(manage?[actions]:[]));
     }
   }
   function resolvedReport(row){
     return row.TargetState==='removed'||row.TargetState==='banned';
   }
+  function deletedTarget(row){
+    return row.TargetState===null || (row.TargetState==='removed'&&section!=='report-videos');
+  }
   function targetLabel(row){
-    if(row.TargetState==='removed')return section==='report-videos'?'已下架':'已删除';
+    if(deletedTarget(row))return '已删除';
+    if(row.TargetState==='removed')return '已下架';
+    if(row.TargetState==='active'&&!row.ContentUrl&&['report-comments','report-replies'].includes(section))return '前台暂不可见';
     return ({banned:'已禁用',private:'仅自己可见',draft:'草稿',public:'公开中',active:''})[row.TargetState]??'对象不可用';
   }
   function canDecide(row){
@@ -629,6 +634,7 @@
   }
   function reportTitle(row){
     const title=row.TargetContent||'原内容不可用';
+    if(deletedTarget(row))return node('span',title,'admin-content-link deleted-content');
     // A removed video is not publicly playable. The protected media endpoint is for review only.
     if(section==='report-videos'&&row.TargetState&&row.TargetState!=='public'){
       const preview=contentLink(title,'/api/admin/report-videos/'+row.ReportID+'/media/stream');
@@ -648,7 +654,7 @@
     const total=Number(row.TotalCount),waiting=Number(row.PendingCount);
     $('admin-dialog-title').append(node('small','共 '+total.toLocaleString('zh-CN')+' 条'));
     const fields=$('admin-fields'),title=node('div',null,'report-full-title');
-    title.append(reportTitle(row),node('small','#'+row.TargetID));
+    title.append(reportTitle(row),reportTargetMeta(row,'#'+row.TargetID));
     const tabs=node('div',null,'report-review-tabs');
     tabs.setAttribute('role','group');
     tabs.setAttribute('aria-label','举报记录范围');
@@ -722,13 +728,21 @@
     }
     return box;
   }
+  function reportTargetMeta(row,subject){
+    const meta=node('small',subject);
+    const state=targetLabel(row);
+    if(state){
+      const label=node('span',state,'target-state');
+      if(deletedTarget(row))label.classList.add('deleted');
+      else if(resolvedReport(row))label.classList.add('resolved');
+      meta.append(label);
+    }
+    return meta;
+  }
   function reportObject(row){
     const box=node('div',null,'report-object');
     const subject=section==='report-users'?'UID '+row.TargetID:reportSubjects[section]+' #'+row.TargetID;
-    const meta=node('small',subject);
-    const state=targetLabel(row);
-    if(state)meta.append(node('span',state,resolvedReport(row)?'target-state resolved':'target-state'));
-    box.append(reportTitle(row),meta);
+    box.append(reportTitle(row),reportTargetMeta(row,subject));
     return box;
   }
   function renderReports(root){
@@ -958,7 +972,7 @@
     pending={id:id(row),section,targetId:String(row.TargetID),targetState:row.TargetState,scope:'group',pendingCount:String(row.PendingCount)};
     const fields=$('admin-fields');
     const target=node('div',null,'decision-target');
-    target.append(reportTitle(row),node('small',subject+' #'+row.TargetID+(targetLabel(row)?' · '+targetLabel(row):'')));
+    target.append(reportTitle(row),reportTargetMeta(row,subject+' #'+row.TargetID));
     const summary=node('section',null,'decision-summary');
     const types=reportTypes(row.TypeCounts).filter(t=>t.pending>0).sort((a,b)=>b.pending-a.pending);
     const onlyOne=Number(row.PendingCount)===1;

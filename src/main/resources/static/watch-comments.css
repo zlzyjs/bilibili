@@ -254,7 +254,8 @@ body:has(> .player-shell.scroll-mini) .watch-layout.has-short-comment-column:not
 .scroll-mini[data-playing="true"] .mini-play-toggle .mini-when-playing { display:block; }
 @media(max-width:800px){.comment-compose{width:100%;}}
 
-.watch-mini-toggle { position:fixed;right:12px;bottom:88px;z-index:90;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:42px;height:56px;padding:6px;border:1px solid #e3e5e7;border-radius:9px;background:#fff;color:#18191c;font-size:12px;cursor:pointer; }
+.floating-actions:has(.watch-mini-toggle:not([hidden])) { z-index:90; }
+.watch-mini-toggle { display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:42px;height:56px;padding:6px;border:1px solid #e3e5e7;border-radius:9px;background:#fff;color:#18191c;font-size:12px;cursor:pointer; }
 .watch-mini-toggle svg { width:25px;height:25px; }
 .watch-mini-toggle:hover { background:#f6fbfd; }
 #episodes-control .fullscreen-collection { bottom:100%;left:50%;right:auto;max-height:min(55vh,400px);width:260px;font-size:12px; }
