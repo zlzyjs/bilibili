@@ -83,6 +83,24 @@ class MessageEvents {
                 """);
     }
 
+    int unread(String uid, String category) {
+        return jdbc.sql(events(category) + """
+                SELECT COUNT(*) FROM events e
+                WHERE e.sentAt > COALESCE(
+                  (SELECT r.ReadUntil FROM notificationreadtable r
+                   WHERE r.UID=CAST(:uid AS UNSIGNED) AND r.Category=:category),
+                  (SELECT u.RegistrationTime FROM usertable u WHERE u.UID=CAST(:uid AS UNSIGNED)))
+                """).param("uid", uid).param("category", category).query(Integer.class).single();
+    }
+
+    void markRead(String uid, String category) {
+        jdbc.sql("""
+                INSERT INTO notificationreadtable(UID,Category,ReadUntil)
+                VALUES(CAST(:uid AS UNSIGNED),:category,NOW())
+                ON DUPLICATE KEY UPDATE ReadUntil=NOW()
+                """).param("uid", uid).param("category", category).update();
+    }
+
     List<Event> list(String uid, String category, int offset) {
         return jdbc.sql(events(category) + """
                 SELECT e.*, EXISTS(SELECT 1 FROM liketable l WHERE l.UID=CAST(:uid AS UNSIGNED)
