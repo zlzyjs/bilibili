@@ -77,8 +77,8 @@ class MessageStore {
             value = oss.putImage("media/message/" + uid + "/" + peer + "/", image.mime(), image.bytes());
         }
         jdbc.sql("""
-                INSERT INTO privatemessagetable(SenderUID,ReceiverUID,MessageType,MessageContent)
-                VALUES (CAST(:uid AS UNSIGNED),CAST(:peer AS UNSIGNED),:type,:value)
+                INSERT INTO privatemessagetable(SenderUID,ReceiverUID,MessageType,MessageContent,IsRead)
+                VALUES (CAST(:uid AS UNSIGNED),CAST(:peer AS UNSIGNED),:type,:value,0)
                 """).param("uid", uid).param("peer", peer).param("type", type).param("value", value).update();
     }
 
@@ -107,20 +107,29 @@ class MessageStore {
         return jdbc.sql("""
                 WITH ranked AS (
                   SELECT m.*, IF(m.SenderUID=CAST(:uid AS UNSIGNED),m.ReceiverUID,m.SenderUID) AS peer,
+                    SUM(CASE WHEN m.ReceiverUID=CAST(:uid AS UNSIGNED) AND m.IsRead=0 THEN 1 ELSE 0 END)
+                      OVER(PARTITION BY IF(m.SenderUID=CAST(:uid AS UNSIGNED),m.ReceiverUID,m.SenderUID)) AS unread,
                     ROW_NUMBER() OVER(PARTITION BY IF(m.SenderUID=CAST(:uid AS UNSIGNED),m.ReceiverUID,m.SenderUID)
                                       ORDER BY m.MessageID DESC) AS position
                   FROM privatemessagetable m
                   WHERE %s
                 )
-                SELECT m.peer,u.Name,m.MessageType,IF(m.MessageType=0,m.MessageContent,NULL)
+                SELECT m.peer,u.Name,m.MessageType,IF(m.MessageType=0,m.MessageContent,NULL),m.unread
                 FROM ranked m LEFT JOIN usertable u ON u.UID=m.peer
                 WHERE m.position=1 ORDER BY m.MessageID DESC LIMIT 50 OFFSET :offset
                 """.formatted(VISIBLE)).param("uid", uid).param("offset", offset)
                 .query((rs, row) -> new Conversation(rs.getString(1), rs.getString(2), rs.getInt(3),
-                        rs.getString(4))).list();
+                        rs.getString(4), rs.getInt(5))).list();
     }
 
     ThreadView thread(String uid, String peer, String before) {
+        if (before == null) {
+            jdbc.sql("""
+                    UPDATE privatemessagetable SET IsRead=1
+                    WHERE ReceiverUID=CAST(:uid AS UNSIGNED) AND SenderUID=CAST(:peer AS UNSIGNED)
+                      AND ReceiverDel=0 AND IsRead=0
+                    """).param("uid", uid).param("peer", peer).update();
+        }
         String name = jdbc.sql("SELECT Name FROM usertable WHERE UID=CAST(:peer AS UNSIGNED)").param("peer", peer)
                 .query(String.class).optional().orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "该账号不存在"));
         boolean blocked = jdbc.sql("""
@@ -143,6 +152,11 @@ class MessageStore {
                 .query((rs, row) -> new Chat(rs.getString(1), rs.getString(2), rs.getInt(3), rs.getString(4),
                         rs.getObject(5, LocalDateTime.class), rs.getString(6), rs.getString(7), rs.getString(8))).list();
         return new ThreadView(name, canSend, issue, rows.stream().limit(40).toList(), rows.size() > 40);
+    }
+
+    int unreadCount(String uid) {
+        return jdbc.sql("SELECT COUNT(*) FROM privatemessagetable m WHERE m.ReceiverUID=CAST(:uid AS UNSIGNED) AND m.IsRead=0 AND %s"
+                .formatted(VISIBLE)).param("uid", uid).query(Integer.class).single();
     }
 
     Image privateImage(String uid, String id) {
@@ -198,7 +212,7 @@ class MessageStore {
     }
 
     record Image(String mime, byte[] bytes) {}
-    record Conversation(String uid, String name, int type, String preview) {}
+    record Conversation(String uid, String name, int type, String preview, int unread) {}
     record Chat(String id, String sender, int type, String text, LocalDateTime sentAt, String videoId,
                 String author, String authorId) {}
     record ThreadView(String name, boolean canSend, String issue, List<Chat> messages, boolean hasMore) {}

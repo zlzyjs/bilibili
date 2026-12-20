@@ -12,6 +12,41 @@
   }
   syncRoute();
   const url = (key, extra = {}) => '/messages?' + new URLSearchParams({ tab: key, ...extra });
+  const unreadKeys = ['chat', 'replies', 'mentions', 'likes', 'system'];
+  const unread = Object.fromEntries(unreadKeys.map(key => [key, 0]));
+  const sidebarBadges = {};
+  const unreadText = count => count > 99 ? '99+' : String(count);
+  const navBadge = node('span', 'mc-badge');
+  navBadge.hidden = true;
+  document.querySelector('.nav-item[data-interaction="messages"]')?.append(navBadge);
+  function paintUnread() {
+    const total = unreadKeys.reduce((sum, key) => sum + unread[key], 0);
+    navBadge.hidden = !total;
+    navBadge.textContent = unreadText(total);
+    for (const [key, badge] of Object.entries(sidebarBadges)) {
+      badge.hidden = !unread[key];
+      badge.textContent = unreadText(unread[key]);
+    }
+    document.querySelectorAll('.dd-message .dd-menu-item[data-unread]').forEach(item => {
+      const badge = item.querySelector('.mc-badge');
+      if (!badge) return;
+      const count = unread[item.dataset.unread] || 0;
+      badge.hidden = !count;
+      badge.textContent = unreadText(count);
+    });
+  }
+  async function refreshUnread() {
+    if (!currentAccount) {
+      for (const key of unreadKeys) unread[key] = 0;
+      paintUnread();
+      return;
+    }
+    try {
+      const counts = await inbox('/unread');
+      for (const key of unreadKeys) unread[key] = Number(counts?.[key]) || 0;
+      paintUnread();
+    } catch {}
+  }
   const button = (label, action, css = 'mc-button') => {
     const element = node('button', css, label);
     element.type = 'button';
@@ -260,6 +295,7 @@
       const preview = [row.preview || '', '[图片]', '[视频]'][row.type] || '';
       if (preview) words.append(node('small', '', preview));
       item.append(avatar(row.uid), words);
+      if (!videoToForward && Number(row.unread) > 0) item.append(node('span', 'mc-badge', unreadText(Number(row.unread))));
       if (videoToForward) {
         const checkbox = node('input', 'mc-forward-check');
         checkbox.type = 'checkbox';
@@ -310,6 +346,7 @@
         offset = nextOffset + rows.length;
         moreThreads = rows.length === 50;
         renderThreads();
+        refreshUnread();
       } finally {
         loadingThreads = false;
       }
@@ -832,6 +869,9 @@
       finally { loading = false; loadingNote.hidden = true; }
     }
     await loadNext();
+    if (stillCurrent() && !status.textContent) {
+      inbox('/events/' + category + '/read', 'POST', {}).then(refreshUnread).catch(() => {});
+    }
   }
 
   let loginVersion = 0;
@@ -876,11 +916,17 @@
     const brand = node('div', 'mc-brand');
     brand.append(icon('plane'), node('span', '', '消息中心'));
     aside.append(brand);
+    for (const key of unreadKeys) delete sidebarBadges[key];
     for (const [key, label] of Object.entries(tabs)) {
       const item = link(url(key), label);
       if (key === tab) item.setAttribute('aria-current', 'page');
+      const badge = node('span', 'mc-badge');
+      badge.hidden = true;
+      item.append(badge);
+      sidebarBadges[key] = badge;
       aside.append(item);
     }
+    paintUnread();
     const panel = node('div', 'mc-panel');
     const header = node('div', 'mc-header');
     const status = node('p', 'mc-status');
@@ -916,7 +962,9 @@
     syncRoute();
     renderCenter(true);
   });
-  window.addEventListener('accountchange', () => renderCenter());
+  window.addEventListener('accountchange', () => { refreshUnread(); renderCenter(); });
+  refreshUnread();
+  setInterval(() => { if (!document.hidden) refreshUnread(); }, 15000);
   if (path === '/messages') renderCenter();
 })();
 

@@ -44,6 +44,21 @@ class MessageController {
         return store.conversations(user(request, false), offset(offset));
     }
 
+    @GetMapping("/unread")
+    Map<String, Integer> unread(HttpServletRequest request) {
+        String uid = user(request, false);
+        return Map.of("chat", store.unreadCount(uid), "replies", events.unread(uid, "replies"),
+                "mentions", events.unread(uid, "mentions"), "likes", events.unread(uid, "likes"),
+                "system", events.unread(uid, "system"));
+    }
+
+    @PostMapping("/events/{category}/read")
+    @ResponseStatus(NO_CONTENT)
+    void readEvents(@PathVariable String category, HttpServletRequest request) {
+        checkCategory(category);
+        events.markRead(user(request, true), category);
+    }
+
     @GetMapping("/threads/{peer}")
     MessageStore.ThreadView thread(@PathVariable String peer, @RequestParam(required = false) String before,
                                   HttpServletRequest request) {

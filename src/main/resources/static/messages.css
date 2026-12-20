@@ -5,6 +5,11 @@
 .message-center-page .back-top,.message-center-page>footer{display:none}
 html:has(body.message-center-page){scrollbar-gutter:auto}
 .nav-item[data-interaction="messages"]{position:relative;font-size:14px}
+.mc-badge{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:16px;height:16px;padding:0 5px;border-radius:8px;background:#fa5a57;color:#fff;font-size:12px;font-weight:400;line-height:16px}
+.mc-badge[hidden]{display:none}
+.nav-item[data-interaction="messages"]>.mc-badge{position:absolute;top:-2px;right:-4px}
+.mc-sidebar a>.mc-badge{position:absolute;right:8px;top:50%;transform:translateY(-50%)}
+.mc-thread>.mc-badge{flex:none}
 .nav-item[data-interaction="messages"]:hover{opacity:1}
 #message-center{display:grid;grid-template-columns:140px minmax(0,1fr);align-items:stretch;width:100%;height:100%;min-height:0;padding:0;gap:0}
 .mc-sidebar{display:flex;flex-direction:column;align-content:start;height:100%;min-height:0;padding:0;background:rgba(255,255,255,.8);border-radius:0;box-shadow:none}
