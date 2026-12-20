@@ -135,6 +135,14 @@ html{scrollbar-gutter:stable}
 #admin-search [hidden]{display:none}
 #admin-search .log-date:not([hidden]){display:flex;align-items:center;gap:6px;font-size:13px;color:#61666d}
 #admin-search .log-date input{width:auto;padding:0 8px}
+#admin-search .log-operator{position:relative;width:240px;max-width:100%}
+#admin-records:has(.log-operator:not([hidden])){overflow:visible}
+#admin-search #admin-log-operator{width:100%;padding:0 36px 0 12px}
+#admin-search .log-operator-toggle{position:absolute;right:1px;top:1px;bottom:1px;min-height:0;width:30px;padding:0;border:0;background:transparent;color:#61666d}
+#admin-search .log-operator-options{position:absolute;top:calc(100% + 6px);left:0;z-index:30;width:100%;max-height:260px;overflow-y:auto;padding:5px;background:#fff;border:1px solid #e3e5e7;border-radius:7px;box-shadow:0 6px 20px #18191c1a}
+#admin-search .log-operator-options button{display:block;width:100%;padding:9px 10px;text-align:left;border:0;border-radius:4px;background:#fff;color:#18191c;font-size:13px;overflow-wrap:anywhere}
+#admin-search .log-operator-options button:hover,#admin-search .log-operator-options button:focus{background:#f1f8fc;outline:none}
+#admin-search .log-operator-options button[aria-selected=true]{color:var(--accent);background:#edf8fd}
 
 .admin-profile-hero { flex-wrap:wrap }
 .admin-profile-actions { display:flex; gap:10px; flex-wrap:wrap; margin-left:auto }

@@ -125,7 +125,7 @@ class AdminController {
         return media.image(path,kind.equals("avatar")?"avatars/":"covers/");
     }
     @GetMapping("/{section}") Map<String,Object> list(@PathVariable String section,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="") String q,@RequestParam(defaultValue="") String state,@RequestParam(defaultValue="") String operator,@RequestParam(defaultValue="") String type,
-            @RequestParam(defaultValue="") String urgency,
+            @RequestParam(defaultValue="") String urgency,@RequestParam(defaultValue="") String operatorName,
             @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate endDate,HttpServletRequest r){
         var a=current(r);allowed(a,section);String sql;
@@ -210,6 +210,7 @@ class AdminController {
             if(startDate!=null){filtered+=" AND OperationTime>=?";args.add(startDate);}
             if(endDate!=null){filtered+=" AND OperationTime<DATE_ADD(?,INTERVAL 1 DAY)";args.add(endDate);}
             if(!operator.isBlank()){filtered+=" AND OperatorUID=?";args.add(operator.strip());}
+            if(!operatorName.isBlank()){filtered+=" AND LOCATE(LOWER(?),LOWER(OperatorName))>0";args.add(operatorName.strip());}
             if(!type.isBlank()){filtered+=" AND OperationType=?";args.add(type.strip());}
             filters.put("operator",db.queryForList("SELECT DISTINCT OperatorUID value,OperatorName label FROM ("+sql+") records ORDER BY OperatorName,OperatorUID"));
             filters.put("type",db.queryForList("SELECT DISTINCT OperationType value,OperationType label FROM ("+sql+") records ORDER BY OperationType"));

@@ -128,13 +128,81 @@
     }syncTabs();
     setupLogFilters();
   }
+  let logOperators=[];
+  function renderLogOperators(){
+    const input=$('admin-log-operator'),list=$('admin-log-operators');
+    const query=input.value.trim().toLowerCase();
+    list.replaceChildren();
+    const items=[{label:'全部操作人',value:''},...logOperators.filter(item=>
+      (item.label+' (UID '+item.value+')').toLowerCase().includes(query))];
+    for(const item of items){
+      const option=button(item.value?item.label+' (UID '+item.value+')':item.label,()=>{
+        input.value=item.value?item.label+' (UID '+item.value+')':'';
+        input.focus();
+        list.hidden=true;
+        input.setAttribute('aria-expanded','false');
+        page=1;load();
+      });
+      option.setAttribute('role','option');
+      option.setAttribute('aria-selected',String(input.value===(item.value?item.label+' (UID '+item.value+')':'')));
+      option.tabIndex=-1;
+      list.append(option);
+    }
+  }
   function setupLogFilters(){
     const form=$('admin-search');
     form.elements.q.parentElement.hidden=section==='logs';
     for(const [key,title] of [['operator','操作人'],['type','操作类型']]){
       let select=$('admin-log-'+key);
-      if(!select){select=node('select');select.id='admin-log-'+key;select.name=key;select.setAttribute('aria-label','筛选'+title);select.append(new Option('全部'+title,''));select.onchange=()=>{page=1;load();};$('admin-search').insertBefore(select,$('admin-state'));}
+      if(!select){
+        select=node(key==='operator'?'input':'select');
+        select.id='admin-log-'+key;
+        select.name=key;
+        select.setAttribute('aria-label','筛选'+title);
+        if(key==='operator'){
+          select.type='search';
+          select.placeholder='选择操作人或输入姓名';
+          select.autocomplete='off';
+          const wrapper=node('div',null,'log-operator');
+          const options=node('div',null,'log-operator-options');
+          options.id='admin-log-operators';
+          options.hidden=true;
+          options.setAttribute('role','listbox');
+          options.setAttribute('aria-label','操作人');
+          select.setAttribute('role','combobox');
+          select.setAttribute('aria-autocomplete','list');
+          select.setAttribute('aria-controls',options.id);
+          select.setAttribute('aria-expanded','false');
+          const show=()=>{renderLogOperators();options.hidden=false;select.setAttribute('aria-expanded','true');};
+          const close=()=>{options.hidden=true;select.setAttribute('aria-expanded','false');};
+          const toggle=button('▾',()=>{if(options.hidden){select.focus();show();}else close();},'log-operator-toggle');
+          toggle.setAttribute('aria-label','展开操作人列表');
+          select.onfocus=show;
+          select.oninput=show;
+          select.onsearch=()=>{if(!select.value){close();page=1;load();}};
+          wrapper.onfocusout=event=>{if(!wrapper.contains(event.relatedTarget))close();};
+          wrapper.onkeydown=event=>{
+            if(event.key==='Escape'){close();select.focus();close();event.preventDefault();}
+            if(event.key==='Enter'&&event.target===select)close();
+            if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+              event.preventDefault();
+              if(options.hidden)show();
+              const buttons=Array.from(options.children);
+              const index=buttons.indexOf(document.activeElement);
+              const next=event.key==='ArrowDown'?index+1:index<0?buttons.length-1:index-1;
+              buttons[(next+buttons.length)%buttons.length]?.focus();
+            }
+          };
+          wrapper.append(select,toggle,options);
+          form.insertBefore(wrapper,$('admin-state'));
+        }else select.append(new Option('全部'+title,''));
+        if(key!=='operator'){
+          select.onchange=()=>{page=1;load();};
+          form.insertBefore(select,$('admin-state'));
+        }
+      }
       select.hidden=section!=='logs';
+      if(key==='operator')select.parentElement.hidden=section!=='logs';
     }
     for(const [name,title] of [['startDate','开始日期'],['endDate','结束日期']]){
       let input=form.elements[name];
@@ -153,6 +221,11 @@
   function updateLogFilters(filters){
     for(const [key,title] of [['operator','操作人'],['type','操作类型']]){
       const select=$('admin-log-'+key),value=select.value;
+      if(key==='operator'){
+        logOperators=filters.operator||[];
+        renderLogOperators();
+        continue;
+      }
       select.replaceChildren(new Option('全部'+title,''));
       for(const item of filters[key]||[]){
         const label=key==='type'?logTypeLabel(item.label):item.label;
@@ -304,6 +377,10 @@
       if(reports&&urgencyFilter)params.set('urgency',urgencyFilter);
       if(section==='logs'){
         for(const name of ['operator','type','startDate','endDate'])params.set(name,fields[name].value);
+        const operator=fields.operator.value.trim();
+        const selected=logOperators.find(item=>item.label+' (UID '+item.value+')'===operator);
+        params.set('operator',selected?selected.value:'');
+        if(!selected)params.set('operatorName',operator);
         if(fields.startDate.value && fields.endDate.value && fields.startDate.value>fields.endDate.value)
           throw new Error('开始日期不能晚于结束日期');
       }else params.set('q',fields.q.value);
