@@ -4,11 +4,42 @@ function setupStudioInbox() {
   const wrap = document.querySelector('.studio-inbox-wrap');
   const trigger = wrap.querySelector('.studio-inbox');
   const menu = document.getElementById('studio-inbox-menu');
+  const triggerBadge = node('span', 'mc-badge');
+  triggerBadge.hidden = true;
+  trigger.append(triggerBadge);
+  const badges = new Map();
+  for (const link of menu.querySelectorAll('a')) {
+    const key = new URL(link.href, location.href).searchParams.get('tab');
+    const badge = node('span', 'mc-badge');
+    badge.hidden = true;
+    link.append(badge);
+    badges.set(key, badge);
+  }
+  const paint = (badge, count) => {
+    badge.hidden = !count;
+    badge.textContent = count > 99 ? '99+' : String(count);
+  };
+  let countsTicket = 0;
+  const loadCounts = async () => {
+    const ticket = ++countsTicket;
+    try {
+      const counts = await api('/api/message-center/unread');
+      if (ticket !== countsTicket) return;
+      let total = 0;
+      for (const [key, badge] of badges) {
+        const count = Number(counts[key]) || 0;
+        total += count;
+        paint(badge, count);
+      }
+      paint(triggerBadge, total);
+    } catch {}
+  };
   let hideTimer;
   const show = () => {
     clearTimeout(hideTimer);
     menu.hidden = false;
     trigger.setAttribute('aria-expanded', 'true');
+    loadCounts();
   };
   const hide = () => {
     clearTimeout(hideTimer);
@@ -17,12 +48,10 @@ function setupStudioInbox() {
   };
   wrap.addEventListener('mouseenter', show);
   wrap.addEventListener('mouseleave', () => { hideTimer = setTimeout(hide, 150); });
-  trigger.addEventListener('click', event => {
-    if (!menu.hidden) hide();
-    else {
-      show();
-      if (event.detail === 0) menu.querySelector('a').focus();
-    }
+  trigger.addEventListener('focus', show);
+  trigger.addEventListener('click', () => {
+    hide();
+    location.assign('/messages');
   });
   trigger.addEventListener('keydown', event => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -43,6 +72,8 @@ function setupStudioInbox() {
   menu.addEventListener('click', event => { if (event.target.closest('a')) hide(); });
   document.addEventListener('click', event => { if (!wrap.contains(event.target)) hide(); });
   window.addEventListener('pagehide', hide);
+  loadCounts();
+  setInterval(() => { if (!document.hidden) loadCounts(); }, 15000);
 }
 
 setupStudioInbox();

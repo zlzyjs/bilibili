@@ -12,13 +12,16 @@ button,select{cursor:pointer}
 .studio-brand .nav-brand-mark{--nav-brand-width:clamp(60px,3.5vw,90px)}
 .main-site{display:flex;flex:none;align-items:center;gap:6px;color:var(--muted);font-size:clamp(14px,.83vw,21px);line-height:20px;white-space:nowrap}
 .studio-header-tools{display:flex;align-items:center;gap:28px;margin-left:auto;min-width:0;color:var(--muted)}
-.studio-inbox{display:grid;place-items:center;flex:none;width:36px;height:36px;padding:0;border:0;background:transparent;color:inherit;border-radius:8px}
+.studio-inbox{position:relative;display:grid;place-items:center;flex:none;width:36px;height:36px;padding:0;border:0;background:transparent;color:inherit;border-radius:8px}
 .studio-inbox-wrap{position:relative;display:flex;align-items:center;flex:none;height:36px}
 .studio-header .studio-inbox .studio-icon{display:block;width:24px;height:24px}
-.studio-inbox-menu{position:absolute;top:calc(100% + 10px);left:50%;transform:translateX(-50%);width:172px;padding:10px 0;border-radius:2px;background:#fff;box-shadow:0 2px 7px #0003;color:#18191c;z-index:5}
-.studio-inbox-menu::before{content:"";position:absolute;top:-5px;left:calc(50% - 5px);width:10px;height:10px;transform:rotate(45deg);background:#fff;box-shadow:-1px -1px 2px #0000000a}
-.studio-inbox-menu a{position:relative;display:flex;align-items:center;min-height:36px;padding:0 20px;font-size:14px;font-weight:400;white-space:nowrap}
-.studio-inbox-menu a:hover,.studio-inbox-menu a:focus-visible{color:var(--accent);background:#f6f7f8}
+.mc-badge{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:16px;height:16px;padding:0 5px;border-radius:8px;background:#fa5a57;color:#fff;font-size:12px;font-weight:400;line-height:16px}
+.studio-inbox>.mc-badge{position:absolute;top:-2px;right:-4px}
+.studio-inbox-menu{position:absolute;top:calc(100% + 16px);left:50%;transform:translateX(-50%);min-width:142px;max-width:calc(100vw - 24px);padding:12px 0;overflow:hidden;border:1px solid #e3e5e7;border-radius:8px;background:#fff;box-shadow:0 0 30px rgba(0,0,0,.1);color:#18191c;white-space:normal;z-index:5}
+.studio-inbox-menu::before{content:"";position:absolute;left:0;right:0;bottom:100%;height:16px}
+.studio-inbox-menu a{position:relative;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 27px;color:#61666d;font-size:14px;font-weight:400;line-height:22px;white-space:nowrap}
+.studio-inbox-menu a:hover,.studio-inbox-menu a:focus-visible{background:#e3e5e7;color:#61666d}
+.studio-inbox-menu .mc-badge{min-width:0;margin-left:10px}
 .studio-inbox:hover,.main-site:hover{color:var(--accent)}
 .studio-inbox:hover{background:var(--accent-soft)}
 .studio-header .studio-icon,.studio-nav svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
