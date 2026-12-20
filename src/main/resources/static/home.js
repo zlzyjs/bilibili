@@ -63,8 +63,8 @@ function node(tag, className, label) {
   return result;
 }
 
-async function api(path) {
-  const response = await fetch('/api' + path);
+async function api(path, options) {
+  const response = await fetch('/api' + path, options);
   if (!response.ok) throw new Error(String(response.status));
   return response.json();
 }
@@ -220,6 +220,26 @@ function pageUrl(changes) {
   return path + '?' + next;
 }
 
+function slidePopularTab(tabs) {
+  const active = tabs.querySelector('[aria-current="page"]');
+  const line = node('span', 'popular-tab-line');
+  active.append(line);
+  if (!document.referrer || !line.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (performance.getEntriesByType('navigation')[0]?.type !== 'navigate') return;
+  const from = new URL(document.referrer);
+  if (from.origin !== location.origin) return;
+  const previous = Array.from(tabs.children).find(tab => tab.pathname === from.pathname);
+  if (!previous || previous === active) return;
+
+  const start = previous.getBoundingClientRect();
+  const end = active.getBoundingClientRect();
+  if (!end.width) return;
+  line.animate([
+    { transform: `translate(${start.left - end.left}px, ${start.bottom - end.bottom}px) scaleX(${start.width / end.width})` },
+    { transform: 'none' }
+  ], { duration: 280, easing: 'cubic-bezier(.22,.8,.3,1)' });
+}
+
 async function loadPopular(categoriesRequest) {
   const mustWatch = path === '/popular/must-watch';
   const tabs = node('nav', 'popular-tabs');
@@ -240,18 +260,42 @@ async function loadPopular(categoriesRequest) {
   grid.classList.add('popular-grid');
   grid.hidden = false;
   grid.before(tabs);
-  const categoryId = params.get('categoryId') || '';
+  slidePopularTab(tabs);
+  let categoryId = params.get('categoryId') || '';
+  let controller;
   if (rank) {
     const filters = node('nav', 'popular-filters');
     filters.setAttribute('aria-label', '排行榜分区');
     grid.before(filters);
+    function highlightCategory() {
+      for (const item of filters.children) {
+        if (item.dataset.categoryId === categoryId) item.setAttribute('aria-current', 'page');
+        else item.removeAttribute('aria-current');
+      }
+    }
+    function selectCategory(id) {
+      categoryId = id;
+      highlightCategory();
+      loadVideos();
+    }
     categoriesRequest.then((categories) => {
       for (const { id, name } of [{ id: '', name: '全部' }, ...categories]) {
         const item = link(id ? path + '?categoryId=' + encodeURIComponent(id) : path, name);
-        if (id === categoryId) item.setAttribute('aria-current', 'page');
+        item.dataset.categoryId = String(id);
+        item.addEventListener('click', event => {
+          if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          if (item.dataset.categoryId !== categoryId) history.pushState(null, '', item.href);
+          selectCategory(item.dataset.categoryId);
+        });
         filters.append(item);
       }
+      highlightCategory();
     }).catch(() => { filters.textContent = '分区暂时无法加载'; });
+    window.addEventListener('popstate', () => {
+      const id = new URLSearchParams(location.search).get('categoryId') || '';
+      if (id !== categoryId) selectCategory(id);
+    });
   }
   const info = node('div', 'popular-info');
   const description = node('p', 'popular-description', rank ? '按上一完整周期的有效播放排名，每周五 18:00 更新'
@@ -283,19 +327,27 @@ async function loadPopular(categoriesRequest) {
     info.append(trigger, dialog);
   }
   grid.before(info);
-  status('正在加载…');
-  try {
-    const endpoint = rank ? '/popular/week' + (categoryId ? '?categoryId=' + encodeURIComponent(categoryId) : '')
-      : mustWatch ? '/popular/must-watch' : '/popular/heat';
-    const result = await api(endpoint);
-    if (result.cutoff) cutoff.textContent = '本期结算：' + result.cutoff.slice(0, 16).replace('T', ' ');
-    const emptyMessage = rank
-      ? (result.cutoff ? '此分区本期暂无上榜视频' : '排行榜尚未发布')
-      : (mustWatch ? '暂无入选视频' : '暂无上榜视频');
-    startListScroll(grid, result.items, popularCard, emptyMessage);
-  } catch {
-    status('热门加载失败，请刷新重试');
+  async function loadVideos() {
+    controller?.abort();
+    controller = new AbortController();
+    const { signal } = controller;
+    grid.replaceChildren();
+    status('正在加载…');
+    try {
+      const endpoint = rank ? '/popular/week' + (categoryId ? '?categoryId=' + encodeURIComponent(categoryId) : '')
+        : mustWatch ? '/popular/must-watch' : '/popular/heat';
+      const result = await api(endpoint, { signal });
+      if (signal.aborted) return;
+      cutoff.textContent = result.cutoff ? '本期结算：' + result.cutoff.slice(0, 16).replace('T', ' ') : '';
+      const emptyMessage = rank
+        ? (result.cutoff ? '此分区本期暂无上榜视频' : '排行榜尚未发布')
+        : (mustWatch ? '暂无入选视频' : '暂无上榜视频');
+      startListScroll(grid, result.items, popularCard, emptyMessage, signal);
+    } catch {
+      if (!signal.aborted) status(rank ? '排行榜加载失败，请重新选择分区' : '热门加载失败，请刷新重试');
+    }
   }
+  return loadVideos();
 }
 
 function popularCard({ video, score, position, reason }) {
@@ -548,11 +600,17 @@ function observeMore(load) {
   }
 }
 
-function startListScroll(grid, entries, render, emptyMessage) {
+function startListScroll(grid, entries, render, emptyMessage, signal) {
   const more = el('feed-more');
   let offset = 0;
   const observer = observeMore(appendBatch);
+  signal?.addEventListener('abort', () => {
+    observer?.disconnect();
+    more.onclick = null;
+    more.hidden = true;
+  }, { once: true });
   function appendBatch() {
+    if (signal?.aborted) return;
     observer?.unobserve(more);
     const batch = entries.slice(offset, offset + feedPageSize);
     grid.append(...batch.map(render));

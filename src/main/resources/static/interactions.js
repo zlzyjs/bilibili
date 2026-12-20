@@ -939,6 +939,16 @@ function setupVideoInteractions(id, author, player, duration, onDanmaku, authorN
 
   let viewer, progressToken, lastSaved, saving = false, progressReady = false, played = false;
   let soughtBeforeResume = false;
+  const sourceQuery = new URLSearchParams(location.search);
+  if (sourceQuery.has('danmaku') && sourceQuery.has('at') && location.pathname === '/video/' + id) {
+    const at = Number(sourceQuery.get('at'));
+    if (Number.isFinite(at) && at >= 0 && at < duration) {
+      soughtBeforeResume = true;
+      const locate = () => { player.currentTime = at; };
+      if (player.readyState >= 1) locate();
+      else listen(player, 'loadedmetadata', locate, { once: true });
+    }
+  }
   listen(player, 'seeking', () => {
     if (!progressReady) soughtBeforeResume = true;
   });

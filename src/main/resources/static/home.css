@@ -160,12 +160,14 @@ body.popular-page main.layout{width:min(1286px,calc(100% - var(--page-gutter) * 
 .popular-tabs{gap:0 clamp(24px,2.8vw,44px);border-bottom:1px solid var(--line)}
 .popular-tabs a{display:flex;align-items:center;gap:10px;padding:22px 4px 22px 0;border-bottom:2px solid transparent;font-size:16px;white-space:nowrap}
 .popular-tabs a:hover{color:#0078a3}
-.popular-tabs a[aria-current="page"]{border-color:var(--blue)}
+.popular-tabs a[aria-current="page"]{position:relative}
+.popular-tab-line{position:absolute;left:0;bottom:-2px;width:100%;height:2px;background:var(--blue);transform-origin:left center}
 .popular-tab-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;color:#fff;flex:none}
 .popular-tab-icon svg{width:18px;height:18px}
 .popular-tab-icon.popular-flame{background:#ff6767}
 .popular-tab-icon.popular-medal{background:#f58c00}
 .popular-tab-icon.popular-podium{background:#fb6698}
+.feed:has(.popular-filters){min-height:100vh}
 .popular-filters{gap:6px 9px;padding:18px 0 12px}
 .popular-filters a{padding:5px 10px;border-radius:16px;font-size:14px}
 .popular-filters a[aria-current="page"]{background:#e5f7fd;color:#006b92}

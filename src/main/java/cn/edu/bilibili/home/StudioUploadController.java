@@ -57,7 +57,7 @@ class StudioUploadController {
         var body = WebUtils.getNativeRequest(request, MultipartHttpServletRequest.class);
         if (body == null) throw invalid("请选择视频和封面");
         String editId = field(body, "editId");
-        var original = editId.isEmpty() ? null : studio.ownVideo(account.uid(), editId);
+        var original = editId.isEmpty() ? null : studio.editableVideo(account.uid(), editId);
         String title = field(body, "title");
         String description = field(body, "description");
         String category = field(body, "category");

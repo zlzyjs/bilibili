@@ -475,10 +475,6 @@
 .space-relations-person-menu .personal-favorite-menu::before{content:"";position:absolute;inset:-5px 0 auto;height:5px}
 @media(hover:none){.space-relations-person-menu .personal-favorite-menu-trigger{opacity:1;pointer-events:auto}}
 .space-relations-panel>.space-empty{padding-block:38px}
-.space-relations-pagination{flex-wrap:wrap;row-gap:8px;margin-top:40px}
-.space-relations-pagination [aria-current]{background:var(--blue);border-color:var(--blue);color:white}
-.space-relations-jump{display:flex;align-items:center;gap:8px;color:#61666d;font-size:13px}
-.space-relations-jump input{width:52px;height:32px;padding:4px;border:1px solid var(--line);border-radius:6px;font:inherit;text-align:center}
 @media(max-width:1080px){.space-relations-people{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:660px){
   .space-relations-layout{grid-template-columns:minmax(0,1fr);gap:12px}

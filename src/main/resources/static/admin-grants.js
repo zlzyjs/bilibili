@@ -15,7 +15,8 @@ window.AdminGrantList=async function({root,catalog,roles,api,notice,isCurrent,el
   addRoleOptions(roleFilter,'全部角色');
   query.placeholder='输入手机号 / UID / 昵称查找用户';query.setAttribute('aria-label','搜索用户');search.type='submit';
   toolbar.append(roleFilter,query,search,btn('重置',()=>{roleFilter.value='';query.value='';return loadMembers();}),btn('+ 添加管理员',()=>addAdmin(),'primary'));
-  const hint=el('p',null,'grant-hint'),results=el('div',null,'grant-results'),pagination=el('div',null,'grant-pagination');
+  const hint=el('p',null,'grant-hint'),results=el('div',null,'grant-results'),pagination=el('nav',null,'admin-pagination');
+  pagination.setAttribute('aria-label','用户授权分页');
   hint.setAttribute('role','status');
   root.append(toolbar,hint,results,pagination);
   let rows=[],page=1,ticket=0,drawer=null;
@@ -74,8 +75,7 @@ window.AdminGrantList=async function({root,catalog,roles,api,notice,isCurrent,el
       const state=el('td');state.append(el('span',user.AccountStatus==='active'?'正常':'已禁用','admin-status '+(user.AccountStatus==='active'?'is-positive':'is-negative')));tr.append(state);
       const action=el('td');action.append(btn('配置授权',()=>openUser(user),'grant-configure'));tr.append(action);body.append(tr);
     }table.append(body);results.append(table);if(!rows.length)results.append(el('p',emptyText,'grant-empty'));
-    const count=el('span','共 '+rows.length+' 位 · 每页 8 位'),prev=btn('上一页',()=>{page--;render();}),next=btn('下一页',()=>{page++;render();});prev.disabled=page===1;next.disabled=page*8>=rows.length;
-    pagination.append(count,prev,el('span',page+' / '+Math.max(1,Math.ceil(rows.length/8))),next);
+    window.AdminPagination(pagination, page, rows.length, 8, target => { page=target; render(); });
   }
   async function openUser(user){
     try{

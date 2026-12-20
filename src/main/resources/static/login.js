@@ -8,6 +8,7 @@ const accountNav = document.getElementById('nav-account');
 let popupTimer;
 let loginTrigger;
 let currentAccount = null;
+let accountResolved = false;
 let accountNoticeTimer;
 let cardTimer;
 let registrationSubmitted = false;
@@ -98,6 +99,7 @@ function renderCardLevel(value) {
 
 function renderAccount(account) {
   currentAccount = account;
+  accountResolved = true;
   el('nav-login').hidden = Boolean(account);
   el('nav-account').hidden = !account;
   el('nav-admin-return').hidden = account?.adminSession !== true;

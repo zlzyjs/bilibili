@@ -62,9 +62,6 @@
   font-size: 11px; line-height: 18px; color: #007c9f; background: white; text-decoration: none;
 }
 #admin-statistics .statistics-go:is(:hover, :focus-visible) { background: #007c9f; color: white; }
-.admin-report-queues { padding: 14px 22px 0; font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px 14px; }
-.admin-report-queues a { color: #61666d; text-decoration: none; }
-.admin-report-queues a:is(:hover, [aria-current]) { color: var(--accent); }
 .statistics-metric-cell { position: relative; min-width: 0; }
 #admin-statistics .statistics-metric {
   display: grid;
@@ -306,7 +303,7 @@
 .statistics-overview + .statistics-overview { margin-top:16px; }
 .statistics-overview-heading { gap:10px; }
 .stats-actions { display:flex; align-items:center; flex-wrap:wrap; gap:5px; }
-#admin-statistics > .stats-actions { padding:8px 0; margin-bottom:6px; background:#f5f7fa; position:sticky; top:var(--studio-header-height,60px); z-index:4; }
+#admin-statistics > .stats-actions { padding:8px 0; margin-bottom:6px; background:#f5f7fa; position:sticky; top:calc(var(--studio-header-height,60px) + var(--workspace-tabs-height,0px)); z-index:4; }
 #admin-statistics .stats-button { cursor:pointer; padding:6px 10px; border:1px solid #dfe6eb; color:#425365; background:white; border-radius:7px; font:inherit; font-size:13px; min-height:32px; }
 #admin-statistics .stats-button:is(:hover,:focus-visible,[aria-pressed=true]) { color:#006d92; background:#e6f7ff; border-color:#80cfe9; }
 #admin-statistics .stats-button:disabled { opacity:.55; cursor:wait; }

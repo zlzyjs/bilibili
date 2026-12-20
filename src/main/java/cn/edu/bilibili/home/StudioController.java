@@ -27,11 +27,12 @@ class StudioController {
             CASE WHEN v.VideoStatus='draft' THEN COALESCE(pending.VideoTitle,v.VideoTitle) ELSE v.VideoTitle END AS display_title,
             CASE WHEN v.VideoStatus='draft' THEN COALESCE(pending.VideoDescription,v.VideoDescription) ELSE v.VideoDescription END AS display_description,
             COALESCE(v.UploadTime,pending.SubmitTime) AS display_time,
+            CASE WHEN v.VideoStatus='removed' THEN 'removed' ELSE
             CASE (SELECT a.AuditStatus FROM videopendingaudittable p JOIN audittable a
                   ON a.TargetType=1 AND a.TargetID=p.PendingAuditID
                   WHERE p.VideoID=v.VideoID ORDER BY a.AuditID DESC LIMIT 1)
               WHEN 0 THEN 'pending' WHEN 2 THEN 'rejected'
-              ELSE CASE WHEN v.VideoStatus='published' THEN 'published' ELSE 'draft' END END AS state
+              ELSE CASE WHEN v.VideoStatus='published' THEN 'published' ELSE 'draft' END END END AS state
           FROM videotable v LEFT JOIN videopendingaudittable pending
             ON pending.PendingAuditID=(SELECT MAX(p.PendingAuditID) FROM videopendingaudittable p WHERE p.VideoID=v.VideoID)
           WHERE v.UID=CAST(:uid AS UNSIGNED)
@@ -139,7 +140,7 @@ class StudioController {
         String uid = member(request).uid();
         int offset = offset(page);
         String term = q.strip();
-        if (term.length() > 80 || !List.of("all", "draft", "pending", "published", "rejected").contains(state)) {
+        if (term.length() > 80 || !List.of("all", "draft", "pending", "published", "rejected", "removed").contains(state)) {
             throw new ResponseStatusException(BAD_REQUEST);
         }
         String order = switch (sort) {
@@ -239,7 +240,7 @@ class StudioController {
     @GetMapping("/videos/{id}/edit")
     Map<String, Object> editDetails(@PathVariable String id, HttpServletRequest request) {
         String uid = member(request).uid();
-        var original = ownVideo(uid, id);
+        var original = editableVideo(uid, id);
         var result = new java.util.HashMap<String, Object>(jdbc.sql(VIDEOS +
                 "SELECT display_title AS title,display_description AS description,VisibleStatus AS visibility,state FROM own WHERE VideoID=CAST(:id AS UNSIGNED)")
                 .param("uid", uid).param("id", id).query((rs, row) -> {
@@ -268,7 +269,7 @@ class StudioController {
         if (title.isEmpty() || title.codePointCount(0,title.length()) > 80 || description.length() > 5000) {
             throw new ResponseStatusException(BAD_REQUEST, "标题须为 1–80 字，简介最多 5000 字");
         }
-        var video = ownVideo(member.uid(), id);
+        var video = editableVideo(member.uid(), id);
         if (video.cover() == null || video.content() == null) {
             throw new ResponseStatusException(CONFLICT, "该稿件缺少视频或封面，暂时无法提交审核");
         }
@@ -354,7 +355,13 @@ class StudioController {
         return jdbc.sql("SELECT COUNT(*) " + FANS).param("uid", uid).query(Long.class).single();
     }
 
-    OwnedVideo ownVideo(String uid, String id) {
+    OwnedVideo editableVideo(String uid, String id) {
+        var video = ownVideo(uid, id);
+        if (video.removed()) throw new ResponseStatusException(CONFLICT, "稿件已下架，无法编辑或重新提交");
+        return video;
+    }
+
+    private OwnedVideo ownVideo(String uid, String id) {
         if (!AuthController.validUid(id)) throw new ResponseStatusException(NOT_FOUND);
         return jdbc.sql("""
             SELECT CASE WHEN v.VideoStatus='draft' THEN COALESCE(p.CoverUrl,v.CoverUrl) ELSE v.CoverUrl END,
@@ -362,12 +369,13 @@ class StudioController {
                    CASE WHEN v.VideoStatus='draft' THEN COALESCE(p.Statement,v.Statement) ELSE v.Statement END,
                    CASE WHEN v.VideoStatus='draft' THEN COALESCE(p.CategoryID,v.CategoryID) ELSE v.CategoryID END,
                    CASE WHEN v.VideoStatus='draft' AND p.PendingAuditID IS NOT NULL THEN p.CompilationID ELSE v.CompilationID END,
-                   CASE WHEN v.VideoStatus='draft' THEN COALESCE(p.VideoDuration,v.VideoDuration) ELSE v.VideoDuration END
+                   CASE WHEN v.VideoStatus='draft' THEN COALESCE(p.VideoDuration,v.VideoDuration) ELSE v.VideoDuration END,
+                   v.VideoStatus='removed'
             FROM videotable v LEFT JOIN videopendingaudittable p
                 ON p.PendingAuditID=(SELECT MAX(h.PendingAuditID) FROM videopendingaudittable h WHERE h.VideoID=v.VideoID)
             WHERE v.UID=CAST(:uid AS UNSIGNED) AND v.VideoID=CAST(:id AS UNSIGNED)
             """).param("uid", uid).param("id", id).query((rs, row) -> new OwnedVideo(rs.getString(1),
-                rs.getString(2),rs.getInt(3),rs.getString(4),rs.getString(5),rs.getInt(6)))
+                rs.getString(2),rs.getInt(3),rs.getString(4),rs.getString(5),rs.getInt(6),rs.getBoolean(7)))
             .optional().orElseThrow(() -> new ResponseStatusException(NOT_FOUND));
     }
 
@@ -388,6 +396,6 @@ class StudioController {
     record Charge(LocalDateTime date,String name,BigDecimal amount,int type,String message) {}
     record ChargePage(List<Charge> items,long total) {}
     record Edit(String title,String description) {}
-    record OwnedVideo(String cover,String content,int statement,String category,String collection,int duration) {}
+    record OwnedVideo(String cover,String content,int statement,String category,String collection,int duration,boolean removed) {}
 }
 
