@@ -12,7 +12,7 @@
   const labels = {UID:'管理员编号',Name:'管理员名称',IsSuperAdmin:'身份',AccountStatus:'账号状态',RegistrationTime:'创建时间',LastLoginTime:'最后登录',Phone:'手机号',PermissionID:'权限编号',PermissionName:'权限名称',PermissionType:'所属模块',PermissionDescription:'权限说明',GrantUID:'授权人',GrantTime:'授权时间',UID:'用户编号',Name:'昵称',AccountStatus:'账号状态',LevelID:'等级编号',RegistrationTime:'注册时间',AuditID:'审核编号',AuditStatus:'审核状态',AuditReason:'审核意见',AuditTime:'审核时间',UserProfileAuditID:'申请编号',HeadUrl:'头像',Signature:'简介',SubmitTime:'提交时间',VideoTitle:'视频标题',VideoID:'视频编号',VideoDescription:'视频简介',CoverUrl:'封面',VideoContent:'视频内容',CategoryID:'分区编号',CategoryName:'分区名称',CategoryDescription:'分区描述',ReportID:'举报编号',ReportTypeID:'类型编号',TargetID:'目标编号',TargetType:'适用对象',TargetContent:'被举报内容',ReporterName:'举报人',ReportTypeName:'举报类型',ReportTypeDescription:'类型说明',ReportTypeStatus:'类型状态',DetailedDescription:'举报说明',Status:'处理状态',ReportTime:'举报时间',HandleResult:'处理结果',HandleReason:'处理意见',HandleTime:'处理时间',CreationTime:'创建时间',UsageCount:'使用次数',OperationLogID:'日志编号',OperationType:'原始操作类型',OperationResult:'操作结果',OperationDescription:'原始操作说明',OperationTime:'操作时间'};
   Object.assign(labels,{UrgencyLevel:'\u7d27\u6025\u7a0b\u5ea6',IsAdmin:'管理身份',OperationIntroduction:'操作描述',OperatorName:'\u64cd\u4f5c\u4eba',OperatorUID:'\u64cd\u4f5c\u4eba UID'});
   Object.assign(labels,{ReportCount:'举报次数',PendingCount:'待处理',TypeCounts:'举报类型统计'});
-  const columns={logs:['OperationTime','OperatorName','OperationIntroduction','OperationResult'],users:['UID','Name','Phone','AccountStatus','LevelID'],profiles:['AuditID','UID','Name','Signature','AuditTime','SubmitTime','AuditStatus'],videos:['AuditID','VideoID','VideoTitle','UID','AuditTime','SubmitTime','AuditStatus'],categories:['CategoryID','CategoryName','CategoryDescription'], 'report-types':['ReportTypeID','ReportTypeName','TargetType','ReportTypeStatus','UsageCount','CreationTime']};
+  const columns={logs:['OperationTime','OperatorName','OperationIntroduction','OperationResult'],users:['UID','Name','Phone','AccountStatus','LevelID'],profiles:['AuditID','UID','Name','Signature','AuditTime','SubmitTime','AuditStatus'],videos:['AuditID','VideoID','VideoTitle','UID','AuditTime','SubmitTime','AuditStatus'],categories:['CategoryID','CategoryName','CategoryDescription','VideoCount'], 'report-types':['ReportTypeID','ReportTypeName','TargetType','ReportTypeStatus','UsageCount','CreationTime']};
   const editFields={profile:['Name'],categories:['CategoryName','CategoryDescription'],'report-types':['ReportTypeName','ReportTypeDescription','TargetType','ReportTypeStatus']};
   Object.assign(labels,{PendingAuditID:'申请编号',VideoDuration:'视频时长（秒）',CompilationID:'所属合集',CategoryTitle:'所属分区',CompilationTitle:'所属合集',Statement:'创作声明',PendingTags:'申请标签',GrantedCount:'已授权管理员数',VideoStatus:'视频状态',VisibleStatus:'可见范围'});
   const listTitles = {roles:'\u89d2\u8272\u4e0e\u6743\u9650',profile:'账号信息',admins:'管理员列表',permissions:'权限类型',grants:'授权明细',users:'用户列表',profiles:'资料审核列表',videos:'视频审核列表',categories:'分区列表','report-types':'举报类型列表',logs:'操作记录'};
@@ -129,6 +129,7 @@
     setupLogFilters();
   }
   let logOperators=[];
+  Object.assign(labels,{VideoCount:'视频数量'});
   function renderLogOperators(){
     const input=$('admin-log-operator'),list=$('admin-log-operators');
     const query=input.value.trim().toLowerCase();
@@ -299,7 +300,8 @@
     }
     if (current < pages) numbers.append(step('下一页', current + 1));
 
-    const jump = node('form', null, 'admin-page-jump');
+    const withinForm = Boolean(nav.closest('form'));
+    const jump = node(withinForm?'div':'form', null, 'admin-page-jump');
     const field = node('input');
     Object.assign(field, { type: 'number', min: '1', max: String(pages), required: true });
     field.setAttribute('aria-label', '跳至页码');
@@ -308,6 +310,12 @@
       event.preventDefault();
       if (field.checkValidity() && field.valueAsNumber !== current) go(field.valueAsNumber);
     };
+    if(withinForm){
+      field.onkeydown=event=>{
+        if(event.key==='Enter'){event.stopPropagation();jump.onsubmit(event);}
+      };
+      jump.append(button('跳转',()=>jump.onsubmit({preventDefault(){}})));
+    }
     nav.append(numbers, jump);
   }
   window.AdminPagination = renderPagination;
@@ -429,6 +437,7 @@
     }
     if(reportSubjects[section])return renderReports(root);
     if(section==='users')return renderUsers(root);
+    if(section==='categories')return renderCategories(root);
     const cols=section==='report-types' && $('admin-state').value!==''
       ? columns[section].filter(key=>key!=='ReportTypeStatus')
       : columns[section];
@@ -440,6 +449,7 @@
     rows.forEach(row=>{const tr=node('tr');cols.forEach(k=>{const td=node('td');const titleKey=section==='videos'?k==='VideoTitle':section==='profiles'&&k==='Name';if(titleKey){const title=node('a',format(k,row[k]),'admin-title-link');title.href='/admin/'+section+'?audit='+encodeURIComponent(row.AuditID||'');title.onclick=event=>{event.preventDefault();detail(row);};td.append(title);}else{const text=/Status|Result/.test(k)?badge(k,row[k]):node('span',format(k,row[k]),'cell'+(/ID$|Time$/.test(k)?' cell-number':''));text.title=format(k,row[k]);td.append(text);}tr.append(td);});
       const td=node('td'),actions=node('div',null,'row-actions');if(section!=='report-types'&&!auditSection)actions.append(button('查看详情',()=>detail(row)));
       if(editFields[section]&&section!=='grants'&&can('edit'))actions.append(button('编辑',()=>edit(row)));
+      if(section==='categories')actions.append(button('分区视频',()=>categoryVideos(row)));
       if(section==='categories'&&can('delete'))actions.append(button('删除',()=>confirmAction(row,'delete'),'destructive'));
       if(section==='report-types'){
         if(Number(row.ReportTypeStatus)===1&&can('disable'))actions.append(button('禁用',()=>confirmAction(row,'delete'),'destructive'));
@@ -451,12 +461,227 @@
     });table.append(body);root.append(table);
   }
   function id(row){return String(row[({profile:'UID',admins:'UID',permissions:'PermissionID',grants:'UID',categories:'CategoryID','report-types':'ReportTypeID',profiles:'AuditID',videos:'AuditID'}[section])||'ReportID']||'');}
+  function renderCategories(root){
+    const grid=node('div',null,'category-grid');
+    for(const category of rows){
+      const card=node('article',null,'category-card');
+      const heading=node('div',null,'category-card-heading');
+      const title=button(category.CategoryName,()=>categoryVideos(category),'category-card-title');
+      heading.append(title,node('span','分区 #'+category.CategoryID,'category-card-id'));
+      const count=node('div',null,'category-card-count');
+      count.append(node('strong',Number(category.VideoCount||0).toLocaleString('zh-CN')),node('span','个视频'));
+      const description=node('p',category.CategoryDescription||'暂无分区描述','category-card-description');
+      const actions=node('div',null,'category-card-actions');
+      actions.append(button('查看视频',()=>categoryVideos(category),'primary'));
+      if(can('edit'))actions.append(button('编辑',()=>edit(category)));
+      if(can('delete'))actions.append(button('删除',()=>confirmAction(category,'delete'),'destructive'));
+      card.append(heading,description,count,actions);grid.append(card);
+    }
+    root.append(grid);
+  }
+  function confirmCategoryMove(count,target){
+    return new Promise(resolve=>{
+      const dialog=node('dialog',null,'category-move-confirm');
+      dialog.setAttribute('aria-labelledby','category-move-confirm-title');
+      dialog.setAttribute('aria-describedby','category-move-confirm-message');
+      const heading=node('div',null,'admin-dialog-heading');
+      const title=node('h2','确认移动视频');title.id='category-move-confirm-title';
+      const close=button('×',()=>dialog.close());close.setAttribute('aria-label','关闭确认窗口');
+      heading.append(title,close);
+      const message=node('p','将选中的 '+count+' 个视频从当前分区移到「'+target+'」，确定继续吗？','category-move-confirm-message');
+      message.id='category-move-confirm-message';
+      const footer=node('div',null,'admin-dialog-footer'),actions=node('div');
+      const cancel=button('取消',()=>dialog.close());cancel.autofocus=true;
+      actions.append(cancel,button('确认移动',()=>dialog.close('confirmed'),'primary'));
+      footer.append(actions);dialog.append(heading,message,footer);
+      dialog.addEventListener('close',()=>{
+        const confirmed=dialog.returnValue==='confirmed';
+        dialog.remove();resolve(confirmed);
+      },{once:true});
+      document.body.append(dialog);dialog.showModal();
+    });
+  }
+  async function categoryVideos(category){
+    open(category.CategoryName+' · 分区视频','保存');
+    pending=null;
+    $('admin-save').hidden=true;
+    $('admin-cancel').textContent='关闭';
+    $('admin-dialog').classList.add('category-videos-dialog');
+    const root=node('div',null,'category-videos-workspace');
+    const toolbar=node('div',null,'category-video-toolbar');
+    const query=node('input');
+    query.type='search';query.placeholder='搜索视频编号、标题或投稿人编号';
+    query.setAttribute('aria-label','搜索分区视频');
+    const destination=node('select');
+    destination.setAttribute('aria-label','目标分区');
+    const status=node('p',null,'grant-hint');status.setAttribute('role','status');
+    const content=node('div',null,'category-video-content'),pagination=node('nav',null,'admin-pagination category-video-pagination');
+    pagination.setAttribute('aria-label','分区视频分页');
+    let currentPage=1,totalRecords=0,request=0;
+    const editable=can('edit');
+    let selectionMode=false;
+    const selectedIds=new Set(),pageChecks=new Map();
+    const selectionBar=node('div',null,'category-video-selection');
+    const selectAll=node('input');selectAll.type='checkbox';
+    const selectAllLabel=node('label');selectAllLabel.append(selectAll,node('span','全选当前页'));
+    const selectedCount=node('span',null,'category-video-selected-count');selectedCount.setAttribute('aria-live','polite');
+    const syncSelection=()=>{
+      selectionBar.hidden=destination.hidden=moveSelected.hidden=!selectionMode;
+      modeButton.textContent=selectionMode?'取消移动':'移动视频';
+      modeButton.setAttribute('aria-pressed',String(selectionMode));
+      status.hidden=!selectionMode||!status.textContent;
+      for(const [videoId,{checkbox,card,label,link,title}] of pageChecks){
+        label.hidden=!selectionMode;
+        checkbox.checked=selectedIds.has(videoId);
+        card.classList.toggle('is-selected',checkbox.checked);
+        if(selectionMode){
+          link.removeAttribute('href');
+          link.setAttribute('role','checkbox');
+          link.setAttribute('aria-checked',String(checkbox.checked));
+          link.setAttribute('tabindex','0');
+          link.setAttribute('aria-label','选择视频：'+title);
+        }else{
+          link.href='/video/'+encodeURIComponent(videoId);
+          link.removeAttribute('role');link.removeAttribute('aria-checked');link.removeAttribute('tabindex');
+          link.setAttribute('aria-label','查看视频详情：'+title);
+        }
+      }
+      const checked=Array.from(pageChecks.keys()).filter(videoId=>selectedIds.has(videoId)).length;
+      selectAll.checked=pageChecks.size>0&&checked===pageChecks.size;
+      selectAll.indeterminate=checked>0&&checked<pageChecks.size;
+      selectAll.disabled=!pageChecks.size;
+      selectedCount.textContent='已选 '+selectedIds.size+' 个视频';
+      moveSelected.disabled=!selectedIds.size||destination.options.length<2;
+      clearSelection.disabled=!selectedIds.size;
+    };
+    const setSelectionMode=value=>{
+      selectionMode=value;
+      selectedIds.clear();
+      destination.value='';
+      $('admin-editor-error').textContent='';
+      syncSelection();
+    };
+    selectAll.onchange=()=>{
+      for(const videoId of pageChecks.keys()){
+        if(selectAll.checked)selectedIds.add(videoId);else selectedIds.delete(videoId);
+      }
+      syncSelection();
+    };
+    const clearSelection=button('清空选择',()=>{selectedIds.clear();syncSelection();});
+    selectionBar.append(selectAllLabel,selectedCount,clearSelection);
+    const refresh=async()=>{
+      const ticket=++request;
+      content.setAttribute('aria-busy','true');
+      pagination.inert=true;
+      selectionBar.inert=content.inert=true;
+      try{
+        const params=new URLSearchParams({page:currentPage,q:query.value.trim()});
+        const result=await api('categories/'+category.CategoryID+'/videos?'+params);
+        if(ticket!==request||!root.isConnected)return;
+        totalRecords=result.total;
+        const pageSize=result.pageSize||15;
+        const last=Math.max(1,Math.ceil(totalRecords/pageSize));
+        if(currentPage>last){currentPage=last;return refresh();}
+        const previous=destination.value;
+        destination.replaceChildren(new Option('选择目标分区',''));
+        for(const item of result.categories)destination.append(new Option(item.CategoryName,item.CategoryID));
+        destination.value=previous;
+        if(!destination.value)destination.value='';
+        status.textContent=!result.categories.length?'请先新增其他分区，再移动此分区的视频。':'';
+        status.hidden=!status.textContent;
+        content.replaceChildren();
+        pageChecks.clear();
+        content.scrollTop=0;
+        if(!result.rows.length)content.append(empty('暂无匹配的视频',query.value?'可以调整搜索条件。':'此分区当前没有视频。'));
+        else{
+          const grid=node('div',null,'category-video-grid');
+          const states={draft:'草稿',published:'已发布',removed:'已下架'};
+          for(const item of result.rows){
+            const card=node('article',null,'category-video-card');
+            const link=node('a',null,'category-video-link');
+            if(editable){
+              const label=node('label',null,'category-video-check');
+              const checkbox=node('input');checkbox.type='checkbox';
+              checkbox.setAttribute('aria-label','选择视频：'+(item.VideoTitle||'未命名视频'));
+              const videoId=String(item.VideoID);
+              checkbox.onchange=()=>{
+                if(checkbox.checked)selectedIds.add(videoId);else selectedIds.delete(videoId);
+                syncSelection();
+              };
+              label.append(checkbox,node('span','选择'));card.append(label);
+              label.hidden=!selectionMode;
+              pageChecks.set(videoId,{checkbox,card,label,link,title:item.VideoTitle||'未命名视频'});
+            }
+            link.href='/video/'+encodeURIComponent(item.VideoID);
+            link.setAttribute('aria-label','查看视频详情：'+(item.VideoTitle||'未命名视频'));
+            link.onclick=event=>{
+              if(!selectionMode)return;
+              event.preventDefault();
+              const {checkbox}=pageChecks.get(String(item.VideoID));
+              checkbox.checked=!checkbox.checked;
+              checkbox.onchange();
+            };
+            link.onkeydown=event=>{
+              if(selectionMode&&(event.key===' '||event.key==='Enter'))link.onclick(event);
+            };
+            const cover=node('div',null,'category-video-cover');
+            const image=node('img');image.alt=item.VideoTitle+'的封面';image.loading='lazy';
+            image.src='/api/admin/categories/'+encodeURIComponent(category.CategoryID)+'/records/'+item.Source+'/'+encodeURIComponent(item.EntryID)+'/cover';
+            const fallback=node('span','暂无封面','category-video-fallback');fallback.hidden=true;
+            image.onerror=()=>{image.hidden=true;fallback.hidden=false;};
+            cover.append(image,fallback,node('span',states[item.RecordStatus]||item.RecordStatus||'待提交','category-video-state'));
+            const info=node('div',null,'category-video-info');
+            const title=node('h3',item.VideoTitle||'未命名视频');title.title=item.VideoTitle||'';
+            info.append(title,node('p',item.UploaderName||'用户 '+item.UID,'category-video-author'),node('p','视频 #'+item.VideoID,'category-video-id'));
+            link.append(cover,info);card.append(link);
+            grid.append(card);
+          }
+          content.append(grid);
+        }
+        syncSelection();
+        renderPagination(pagination,currentPage,totalRecords,pageSize,next=>{currentPage=next;refresh();},'个视频');
+      }catch(error){if(ticket===request&&root.isConnected)$('admin-editor-error').textContent=error.message;}
+      finally{if(ticket===request){content.setAttribute('aria-busy','false');pagination.inert=false;selectionBar.inert=content.inert=false;}}
+    };
+    const move=async()=>{
+      if(!selectionMode)return;
+      if(!selectedIds.size){$('admin-editor-error').textContent='请先勾选需要移动的视频';return;}
+      if(!destination.value){$('admin-editor-error').textContent='请先选择目标分区';destination.focus();return;}
+      const target=destination.selectedOptions[0].textContent;
+      const videoIds=Array.from(selectedIds),destinationId=destination.value;
+      moveSelected.disabled=true;
+      if(!await confirmCategoryMove(videoIds.length,target)){syncSelection();return;}
+      root.inert=true;
+      $('admin-save').disabled=true;
+      $('admin-cancel').disabled=$('admin-close').disabled=true;
+      $('admin-editor-error').textContent='';
+      try{
+        const result=await api('categories/'+category.CategoryID+'/move',{destination:destinationId,source:'selected',videoIds});
+        setSelectionMode(false);
+        await load();
+        await refresh();
+        notice(result.message,'success');
+      }catch(error){$('admin-editor-error').textContent=error.message;await refresh();}
+      finally{root.inert=false;$('admin-save').disabled=false;$('admin-cancel').disabled=$('admin-close').disabled=false;}
+    };
+    const search=()=>{selectedIds.clear();currentPage=1;refresh();};
+    query.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();search();}};
+    const moveSelected=button('移动所选视频',move,'primary');moveSelected.disabled=true;
+    const modeButton=button('移动视频',()=>setSelectionMode(!selectionMode));
+    toolbar.append(query,button('查询',search));
+    if(editable)toolbar.append(modeButton,destination,moveSelected);
+    root.append(toolbar);
+    if(editable)root.append(selectionBar);
+    root.append(status,content,pagination);$('admin-fields').append(root);
+    setSelectionMode(false);
+    await refresh();
+  }
   function isReviewSection(){
     return ['profiles','videos'].includes(section)||(section.startsWith('report-')&&section!=='report-types');
   }
   function open(title,save='保存修改',danger=false,decision=false){
     const dialog=$('admin-dialog');
-    dialog.classList.remove('report-drawer');
+    dialog.classList.remove('report-drawer','category-videos-dialog');
     dialog.classList.toggle('review-drawer',isReviewSection()&&!decision);
     dialog.classList.toggle('decision-dialog',decision);
     $('admin-fields').replaceChildren();
@@ -860,6 +1085,16 @@
     });
   }
   function confirmAction(row,action){
+    if(section==='categories'&&action==='delete'){
+      open('删除分区','确认删除',true);
+      pending={id:id(row),action,section};
+      const count=Number(row.VideoCount||0);
+      const message=count>0
+        ?'这个分区里还有 '+count+' 个视频。请先把它们移到其他分区，再删除这个分区。'
+        :'删除后，这个分区将从分区列表中移除，且无法恢复。';
+      context('确定删除「'+row.CategoryName+'」分区吗？',message,true);
+      return;
+    }
     if(section==='report-types'&&action==='enable'){
       open('启用举报类型','确认启用');
       pending={id:id(row),action,section};

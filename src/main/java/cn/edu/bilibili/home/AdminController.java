@@ -135,7 +135,7 @@ class AdminController {
             case "users":sql="SELECT CAST(u.UID AS CHAR) UID,u.Name,u.Phone,u.AccountStatus,u.LevelID,u.RegistrationTime,CASE WHEN u.AccountStatus='banned' THEN (SELECT h.HandleReason FROM reporttable r JOIN reporthandletable h USING(ReportID) WHERE r.TargetType=5 AND r.TargetID=u.UID AND h.HandleResult=3 ORDER BY h.HandleTime DESC,r.ReportID DESC LIMIT 1) END BanReason,EXISTS(SELECT 1 FROM userroletable ur WHERE ur.UID=u.UID) IsAdmin FROM usertable u";break;
             case "profiles":sql="SELECT CAST(a.AuditID AS CHAR) AuditID,a.AuditStatus,a.AuditReason,a.AuditTime,p.* FROM audittable a JOIN userprofileaudittable p ON p.UserProfileAuditID=a.TargetID WHERE a.TargetType=0";break;
             case "videos":sql="SELECT CAST(a.AuditID AS CHAR) AuditID,a.AuditStatus,a.AuditReason,a.AuditTime,c.CategoryName CategoryTitle,co.CompilationTitle CompilationTitle,p.* FROM audittable a JOIN videopendingaudittable p ON p.PendingAuditID=a.TargetID LEFT JOIN videocategorytable c ON c.CategoryID=p.CategoryID LEFT JOIN compilationtable co ON co.CompilationID=p.CompilationID WHERE a.TargetType=1";break;
-            case "categories":sql="SELECT * FROM videocategorytable";break;
+            case "categories":sql="SELECT c.*,(SELECT COUNT(*) FROM videotable v WHERE v.CategoryID=c.CategoryID) VideoCount FROM videocategorytable c";break;
             case "report-types":sql=REPORT_TYPES;break;
             default:
                 Integer target=TARGETS.get(section);if(target==null)throw fail(HttpStatus.NOT_FOUND,"模块不存在");
@@ -236,6 +236,88 @@ class AdminController {
         }
         return Map.of("rows",result,"total",count,"page",page,"filters",filters);
     }
+    @GetMapping("/categories/{categoryId}/videos")
+    Map<String,Object> categoryVideos(@PathVariable String categoryId,@RequestParam(defaultValue="1") int page,
+            @RequestParam(defaultValue="") String q,HttpServletRequest r){
+        allowed(current(r),"categories");
+        if(!AuthController.validUid(categoryId))throw fail(HttpStatus.BAD_REQUEST,"分区编号无效");
+        if(db.queryForList("SELECT CategoryID FROM videocategorytable WHERE CategoryID=?",categoryId).isEmpty())
+            throw fail(HttpStatus.NOT_FOUND,"分区已不存在，请刷新列表");
+        String records="""
+                FROM (
+                  SELECT CAST(v.VideoID AS CHAR) EntryID,CAST(v.VideoID AS CHAR) VideoID,
+                    'video' Source,v.VideoTitle,CAST(v.UID AS CHAR) UID,v.VideoStatus RecordStatus
+                  FROM videotable v WHERE v.CategoryID=?
+                ) records WHERE LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',VideoID,VideoTitle,UID)))>0
+                """;
+        Object[] values={categoryId,q.strip()};
+        long count=db.queryForObject("SELECT COUNT(*) "+records,Long.class,values);
+        int pageSize=15;
+        long offset=(Math.max(1L,page)-1)*pageSize;
+        var items=db.queryForList("SELECT records.*,(SELECT u.Name FROM usertable u WHERE u.UID=records.UID) UploaderName "+records+" ORDER BY Source,CAST(EntryID AS UNSIGNED) DESC LIMIT "+pageSize+" OFFSET "+offset,values);
+        var destinations=db.queryForList("SELECT CAST(CategoryID AS CHAR) CategoryID,CategoryName FROM videocategorytable WHERE CategoryID<>? ORDER BY CategoryID",categoryId);
+        return Map.of("rows",items,"total",count,"categories",destinations,"pageSize",pageSize);
+    }
+
+    @GetMapping("/categories/{categoryId}/records/{source}/{entryId}/cover")
+    org.springframework.http.ResponseEntity<org.springframework.core.io.Resource> categoryVideoCover(
+            @PathVariable String categoryId,@PathVariable String source,@PathVariable String entryId,
+            HttpServletRequest r) throws java.io.IOException {
+        allowed(current(r),"categories");
+        if(!AuthController.validUid(categoryId)||!AuthController.validUid(entryId))throw fail(HttpStatus.BAD_REQUEST,"记录编号无效");
+        String sql=switch(source){
+            case "video"->"SELECT CoverUrl FROM videotable WHERE CategoryID=? AND VideoID=?";
+            case "pending"->"SELECT CoverUrl FROM videopendingaudittable WHERE CategoryID=? AND PendingAuditID=?";
+            default->throw fail(HttpStatus.BAD_REQUEST,"记录类型无效");
+        };
+        String path=scalar(sql,categoryId,entryId);
+        if(path.isBlank())throw fail(HttpStatus.NOT_FOUND,"封面不存在");
+        return media.image(path,"covers/");
+    }
+
+    @PostMapping("/categories/{categoryId}/move")
+    Map<String,Object> moveCategoryVideos(@PathVariable String categoryId,@RequestBody CategoryMoveInput body,HttpServletRequest r){
+        csrf(r);var admin=current(r);allowed(admin,"categories");access.require(admin.get("UID"),"categories","edit");
+        String destination=Objects.requireNonNullElse(body.destination(),"");
+        String source=Objects.requireNonNullElse(body.source(),"");
+        String entryId=Objects.requireNonNullElse(body.entryId(),"");
+        boolean all="all".equals(source);
+        boolean selected="selected".equals(source);
+        List<String> videoIds=body.videoIds()==null?List.of():new ArrayList<>(new LinkedHashSet<>(body.videoIds()));
+        if(!AuthController.validUid(categoryId)||!AuthController.validUid(destination)||categoryId.equals(destination))
+            throw fail(HttpStatus.BAD_REQUEST,"请选择其他目标分区");
+        if(!Set.of("all","video","selected").contains(source)||(!all&&!selected&&!AuthController.validUid(entryId)))
+            throw fail(HttpStatus.BAD_REQUEST,"请选择需要移动的记录");
+        if(selected&&(videoIds.isEmpty()||videoIds.stream().anyMatch(value->value==null||!AuthController.validUid(value))))
+            throw fail(HttpStatus.BAD_REQUEST,"请勾选需要移动的视频");
+        return tx.execute(status->{
+            // Lock both categories in a stable order to coordinate moves with deletion and foreign-key checks.
+            var categories=db.queryForList("SELECT CategoryID,CategoryName FROM videocategorytable WHERE CategoryID IN (?,?) ORDER BY CategoryID FOR UPDATE",categoryId,destination);
+            if(categories.size()!=2)throw fail(HttpStatus.CONFLICT,"原分区或目标分区已不存在，请刷新重试");
+            int moved=0;
+            Object[] values=all?new Object[]{destination,categoryId}:new Object[]{destination,categoryId,entryId};
+            if(selected){
+                String placeholders=String.join(",",Collections.nCopies(videoIds.size(),"?"));
+                List<Object> args=new ArrayList<>();args.add(categoryId);args.addAll(videoIds);
+                var videos=db.queryForList("SELECT VideoID FROM videotable WHERE CategoryID=? AND VideoID IN ("+placeholders+") ORDER BY VideoID FOR UPDATE",args.toArray());
+                if(videos.size()!=videoIds.size())throw fail(HttpStatus.CONFLICT,"部分所选视频的分区已变更，请重新选择后再试");
+                args.add(0,destination);
+                moved=db.update("UPDATE videotable SET CategoryID=? WHERE CategoryID=? AND VideoID IN ("+placeholders+")",args.toArray());
+                if(moved!=videoIds.size())throw fail(HttpStatus.CONFLICT,"部分视频未能移动，请刷新后重试");
+            }
+            if(all||source.equals("video")){
+                moved+=db.update("UPDATE videotable SET CategoryID=? WHERE CategoryID=?"+
+                        (all?"":" AND VideoID=?"),values);
+            }
+            if(!all&&moved==0)throw fail(HttpStatus.CONFLICT,"记录的分区已变更，请刷新重试");
+            String from=scalar("SELECT CategoryName FROM videocategorytable WHERE CategoryID=?",categoryId);
+            String to=scalar("SELECT CategoryName FROM videocategorytable WHERE CategoryID=?",destination);
+            AdminOperationLogs.describe(r,"将分区「{}」中的 {} 个视频移至「{}」",from,moved,to);
+            return Map.of("message","已移动 "+moved+" 个视频","moved",moved);
+        });
+    }
+    record CategoryMoveInput(String destination,String source,String entryId,List<String> videoIds){}
+
     @GetMapping("/{section}/reports/{targetId}")
     Map<String,Object> reportDetails(@PathVariable String section, @PathVariable String targetId,
             @RequestParam(defaultValue="") String state, @RequestParam(defaultValue="1") int page,
@@ -332,6 +414,9 @@ class AdminController {
                     }
                     case "categories"->{
                         if(action.equals("delete")){
+                            if(db.queryForList("SELECT CategoryID FROM videocategorytable WHERE CategoryID=? FOR UPDATE",id).isEmpty())throw fail(HttpStatus.CONFLICT,"分区已不存在，请刷新列表");
+                            long references=db.queryForObject("SELECT COUNT(*) FROM videotable WHERE CategoryID=?",Long.class,id);
+                            if(references>0)throw fail(HttpStatus.CONFLICT,"该分区仍有视频，请先通过「查看视频」将视频移至其他分区后再删除");
                             String name=scalar("SELECT COALESCE(CategoryName,'未知分区') FROM videocategorytable WHERE CategoryID=?",id);
                             AdminOperationLogs.describe(r,"删除视频分区「{}」",name);
                             db.update("DELETE FROM videocategorytable WHERE CategoryID=?",id);
