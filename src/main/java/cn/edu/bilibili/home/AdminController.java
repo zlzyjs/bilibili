@@ -134,7 +134,7 @@ class AdminController {
             case "logs":sql="SELECT CAST(l.OperationLogID AS CHAR) OperationLogID,CAST(l.OperatorUID AS CHAR) OperatorUID,u.Name OperatorName,l.OperationType,l.TargetType,l.OperationResult,l.OperationDescription,l.OperationTime FROM operationlogtable l JOIN usertable u ON u.UID=l.OperatorUID WHERE "+(Integer.valueOf(1).equals(a.get("IsSuperAdmin"))?"1=1":"l.OperatorUID="+a.get("UID"));break;
             case "users":sql="SELECT CAST(u.UID AS CHAR) UID,u.Name,u.Phone,u.AccountStatus,u.LevelID,u.RegistrationTime,CASE WHEN u.AccountStatus='banned' THEN (SELECT h.HandleReason FROM reporttable r JOIN reporthandletable h USING(ReportID) WHERE r.TargetType=5 AND r.TargetID=u.UID AND h.HandleResult=3 ORDER BY h.HandleTime DESC,r.ReportID DESC LIMIT 1) END BanReason,EXISTS(SELECT 1 FROM userroletable ur WHERE ur.UID=u.UID) IsAdmin FROM usertable u";break;
             case "profiles":sql="SELECT CAST(a.AuditID AS CHAR) AuditID,a.AuditStatus,a.AuditReason,a.AuditTime,p.* FROM audittable a JOIN userprofileaudittable p ON p.UserProfileAuditID=a.TargetID WHERE a.TargetType=0";break;
-            case "videos":sql="SELECT CAST(a.AuditID AS CHAR) AuditID,a.AuditStatus,a.AuditReason,a.AuditTime,p.* FROM audittable a JOIN videopendingaudittable p ON p.PendingAuditID=a.TargetID WHERE a.TargetType=1";break;
+            case "videos":sql="SELECT CAST(a.AuditID AS CHAR) AuditID,a.AuditStatus,a.AuditReason,a.AuditTime,c.CategoryName CategoryTitle,co.CompilationTitle CompilationTitle,p.* FROM audittable a JOIN videopendingaudittable p ON p.PendingAuditID=a.TargetID LEFT JOIN videocategorytable c ON c.CategoryID=p.CategoryID LEFT JOIN compilationtable co ON co.CompilationID=p.CompilationID WHERE a.TargetType=1";break;
             case "categories":sql="SELECT * FROM videocategorytable";break;
             case "report-types":sql=REPORT_TYPES;break;
             default:
@@ -221,7 +221,7 @@ class AdminController {
         String projection=section.equals("logs")
                 ?"OperationLogID,OperatorUID,OperatorName,OperationType,TargetType,OperationResult,OperationDescription,DATE_FORMAT(OperationTime,'%Y-%m-%d %H:%i:%s') OperationTime"
                 :"*";
-        var result=db.queryForList("SELECT "+projection+filtered+(section.equals("logs")?" ORDER BY records.OperationTime DESC,CAST(OperationLogID AS UNSIGNED) DESC":TARGETS.containsKey(section)?" ORDER BY records.TotalCount DESC,records.ReportCount DESC,CAST(records.TargetID AS UNSIGNED) ASC":section.equals("report-types")?" ORDER BY ReportTypeID":"")+" LIMIT 20 OFFSET "+offset,args.toArray());
+        var result=db.queryForList("SELECT "+projection+filtered+(section.equals("logs")?" ORDER BY records.OperationTime DESC,CAST(OperationLogID AS UNSIGNED) DESC":Set.of("profiles","videos").contains(section)?" ORDER BY (records.AuditStatus=0) DESC,CASE WHEN records.AuditStatus=0 THEN records.SubmitTime END DESC,records.AuditTime DESC,CAST(records.AuditID AS UNSIGNED) DESC":TARGETS.containsKey(section)?" ORDER BY records.Status ASC,records.UrgencyLevel DESC,records.ReportTime ASC,CAST(records.ReportID AS UNSIGNED) ASC":section.equals("report-types")?" ORDER BY ReportTypeID":"")+" LIMIT 20 OFFSET "+offset,args.toArray());
         if(TARGETS.containsKey(section)){
             // The alert covers the entire queue even when the table is filtered or paged.
             var urgent=db.queryForMap("""
