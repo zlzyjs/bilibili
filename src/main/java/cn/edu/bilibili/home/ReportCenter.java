@@ -1,0 +1,195 @@
+package cn.edu.bilibili.home;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+
+import static org.springframework.http.HttpStatus.BAD_REQUEST;
+import static org.springframework.http.HttpStatus.NOT_FOUND;
+
+@Service
+class ReportCenter {
+    private static final String QUERY = """
+            SELECT CAST(r.ReportID AS CHAR) AS id,r.TargetType AS targetType,
+                   CAST(r.TargetID AS CHAR) AS targetId,rt.ReportTypeName AS reason,
+                   r.DetailedDescription AS description,r.ReportTime AS reportTime,r.Status AS status,
+                   h.HandleResult AS handleResult,h.HandleReason AS handleReason,h.HandleTime AS handleTime,
+                   CASE r.TargetType
+                     WHEN 0 THEN v.VideoTitle
+                     WHEN 1 THEN d.Content
+                     WHEN 2 THEN %s
+                     WHEN 3 THEN %s
+                     WHEN 4 THEN m.MessageContent
+                     WHEN 5 THEN targetUser.Name
+                   END AS targetTitle
+            FROM reporttable r
+            JOIN reporttypetable rt ON rt.ReportTypeID=r.ReportTypeID AND rt.TargetType=r.TargetType
+            LEFT JOIN reporthandletable h ON h.ReportID=r.ReportID
+            LEFT JOIN videotable v ON r.TargetType=0 AND v.VideoID=r.TargetID
+            LEFT JOIN danmakutable d ON r.TargetType=1 AND d.DanmakuID=r.TargetID
+            LEFT JOIN commenttable c ON r.TargetType=2 AND c.CommentID=r.TargetID
+            LEFT JOIN replytable p ON r.TargetType=3 AND p.ReplyID=r.TargetID
+            LEFT JOIN privatemessagetable m ON r.TargetType=4 AND m.MessageID=r.TargetID
+            LEFT JOIN usertable targetUser ON r.TargetType=5 AND targetUser.UID=r.TargetID
+            """.formatted(CommentContent.text("c"), CommentContent.text("p"));
+    private final JdbcClient jdbc;
+
+    ReportCenter(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    List<Item> mine(String uid, String type, String status) {
+        if (!type.isEmpty() && !type.matches("[0-5]|ip|rights|enterprise"))
+            throw new ResponseStatusException(BAD_REQUEST, "无效的举报内容分类");
+        if (!status.isEmpty() && !status.matches("[01]")) throw new ResponseStatusException(BAD_REQUEST, "无效的举报状态");
+        String content = switch (type) {
+            case "" -> "";
+            case "ip" -> " AND rt.ReportTypeName LIKE '侵犯个人知识产权%'";
+            case "rights" -> " AND rt.ReportTypeName LIKE '侵犯个人人身权益%'";
+            case "enterprise" -> " AND rt.ReportTypeName='侵犯企业权益'";
+            default -> " AND r.TargetType=" + type;
+        };
+        String filter = " WHERE r.UID=CAST(:uid AS UNSIGNED)" + content
+                + (status.isEmpty() ? "" : " AND r.Status=" + status);
+        return jdbc.sql(QUERY + filter + " ORDER BY r.ReportTime DESC,r.ReportID DESC")
+                .param("uid", uid).query(this::item).list();
+    }
+
+    Item detail(String uid, String id) {
+        return jdbc.sql(QUERY + " WHERE r.UID=CAST(:uid AS UNSIGNED) AND r.ReportID=CAST(:id AS UNSIGNED)")
+                .param("uid", uid).param("id", id).query(this::item).optional()
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "举报记录不存在"));
+    }
+
+    boolean hasReports(String uid) {
+        return jdbc.sql("SELECT EXISTS(SELECT 1 FROM reporttable WHERE UID=CAST(:uid AS UNSIGNED))")
+                .param("uid", uid).query(Boolean.class).single();
+    }
+
+    boolean communityVisible(String uid) {
+        return jdbc.sql("""
+                SELECT EXISTS(
+                  SELECT 1 FROM reporttable r LEFT JOIN reporthandletable h ON h.ReportID=r.ReportID
+                  WHERE r.UID=CAST(:uid AS UNSIGNED)
+                    AND GREATEST(r.ReportTime,COALESCE(h.HandleTime,r.ReportTime)) >
+                        COALESCE((SELECT n.ReadUntil FROM notificationreadtable n
+                                  WHERE n.UID=CAST(:uid AS UNSIGNED) AND n.Category='commhide'),
+                                 TIMESTAMP('1970-01-01 00:00:00'))
+                )
+                """).param("uid", uid).query(Boolean.class).single();
+    }
+
+    void hideCommunity(String uid) {
+        markRead(uid);
+        jdbc.sql("""
+                INSERT INTO notificationreadtable(UID,Category,ReadUntil)
+                VALUES(CAST(:uid AS UNSIGNED),'commhide',NOW())
+                ON DUPLICATE KEY UPDATE ReadUntil=NOW()
+                """).param("uid", uid).update();
+    }
+
+    List<Notice> notices(String uid) {
+        List<Notice> notices = new ArrayList<>();
+        for (Item item : mine(uid, "", "")) {
+            String target = "（" + item.targetKind() + " " + item.targetId() + "）" + item.targetTitle();
+            notices.add(new Notice(item.id() + ":submit", item.id(), "受理中", target, item.reason(), null,
+                    item.reportTime()));
+            if (item.result() != null) {
+                notices.add(new Notice(item.id() + ":result", item.id(), "已受理", target, item.reason(),
+                        item.result(), item.handleTime()));
+            }
+        }
+        notices.sort(Comparator.comparing(Notice::sentAt).thenComparing(Notice::id));
+        return notices;
+    }
+
+    int unread(String uid) {
+        String readUntil = """
+                (SELECT COALESCE(
+                  (SELECT n.ReadUntil FROM notificationreadtable n WHERE n.UID=CAST(:uid AS UNSIGNED) AND n.Category='community'),
+                  (SELECT u.RegistrationTime FROM usertable u WHERE u.UID=CAST(:uid AS UNSIGNED))))""";
+        return jdbc.sql("""
+                SELECT COUNT(*) FROM reporttable r LEFT JOIN reporthandletable h ON h.ReportID=r.ReportID
+                WHERE r.UID=CAST(:uid AS UNSIGNED)
+                  AND (r.ReportTime > %s OR (r.Status=1 AND h.HandleTime IS NOT NULL AND h.HandleTime > %s))
+                """.formatted(readUntil, readUntil)).param("uid", uid).query(Integer.class).single();
+    }
+
+    void markRead(String uid) {
+        jdbc.sql("""
+                INSERT INTO notificationreadtable(UID,Category,ReadUntil)
+                VALUES(CAST(:uid AS UNSIGNED),'community',NOW())
+                ON DUPLICATE KEY UPDATE ReadUntil=NOW()
+                """).param("uid", uid).update();
+    }
+
+    private Item item(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
+        int targetType = rs.getInt("targetType");
+        String title = rs.getString("targetTitle");
+        int status = rs.getInt("status");
+        Integer result = rs.getObject("handleResult", Integer.class);
+        LocalDateTime handleTime = rs.getObject("handleTime", LocalDateTime.class);
+        return new Item(rs.getString("id"), targetType, kind(targetType), rs.getString("targetId"),
+                title == null ? "内容已不存在" : title, rs.getString("reason"), rs.getString("description"),
+                rs.getObject("reportTime", LocalDateTime.class), status, status == 1 ? "已受理" : "受理中",
+                status == 1 && handleTime != null ? resultText(targetType, result, rs.getString("handleReason")) : null,
+                titleLabel(targetType), idLabel(targetType), handleTime);
+    }
+
+    private static String resultText(int targetType, Integer result, String reason) {
+        String outcome = switch (targetType) {
+            case 0 -> Integer.valueOf(2).equals(result)
+                    ? "经核实，被举报视频存在违规，已下架" : "经核实，被举报视频未违反社区规范，视频已保留";
+            case 1, 2, 3 -> Integer.valueOf(1).equals(result)
+                    ? "经核实，被举报内容存在违规，已删除" : "经核实，被举报内容未违反社区规范，内容已保留";
+            case 5 -> Integer.valueOf(3).equals(result)
+                    ? "经核实，被举报用户存在违规，账号已禁用" : "经核实，被举报用户未违反社区规范，账号已保留";
+            default -> "举报已处理";
+        };
+        return outcome + (reason == null || reason.isBlank() ? "。" : "。处理意见：" + reason);
+    }
+
+    private static String kind(int type) {
+        return switch (type) {
+            case 0 -> "稿件";
+            case 1 -> "弹幕";
+            case 2 -> "评论";
+            case 3 -> "回复";
+            case 4 -> "私信";
+            default -> "账号";
+        };
+    }
+
+    private static String titleLabel(int type) {
+        return switch (type) {
+            case 0 -> "稿件标题";
+            case 1 -> "弹幕内容";
+            case 2 -> "评论内容";
+            case 3 -> "回复内容";
+            case 4 -> "私信内容";
+            default -> "用户昵称";
+        };
+    }
+
+    private static String idLabel(int type) {
+        return switch (type) {
+            case 0 -> "稿件ID";
+            case 1 -> "弹幕ID";
+            case 2 -> "评论ID";
+            case 3 -> "回复ID";
+            case 4 -> "私信ID";
+            default -> "UID";
+        };
+    }
+
+    record Item(String id, int targetType, String targetKind, String targetId, String targetTitle,
+                String reason, String description, LocalDateTime reportTime, int status, String statusText,
+                String result, String titleLabel, String idLabel, LocalDateTime handleTime) {}
+
+    record Notice(String id, String reportId, String state, String target, String reason, String result,
+                  LocalDateTime sentAt) {}
+}

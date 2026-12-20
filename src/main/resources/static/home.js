@@ -596,6 +596,17 @@ async function init() {
     loadCategories();
     return;
   }
+  if (path === '/reports' || path.startsWith('/reports/')) {
+    document.body.classList.add('report-center-page');
+    document.querySelector('.channels').hidden = true;
+    document.querySelector('.feed').hidden = true;
+    el('report-page').hidden = false;
+    document.title = (path === '/reports' ? '我的举报' : '举报详情') + ' - dilidili';
+    setupChannelNavigation();
+    loadCategories();
+    if (typeof initReportCenter === 'function') initReportCenter();
+    return;
+  }
   if (path === '/level') {
     document.querySelector('.channels').hidden = true;
     document.querySelector('.feed').hidden = true;
@@ -678,7 +689,7 @@ function setupChannelNavigation({ alwaysPinned = false, overCover = false } = {}
   const bar = document.querySelector('.navbar');
   const banner = document.querySelector('.banner');
   const homeLink = bar.querySelector('.home-link');
-  const inline = overCover || document.body.matches('.account-center-page,.message-center-page');
+  const inline = overCover || document.body.matches('.account-center-page,.message-center-page,.report-center-page');
   bar.classList.toggle('channel-nav-inline', inline);
   const start = node('div', 'channel-nav-start');
   const logo = link('/', null, 'channel-nav-logo');
