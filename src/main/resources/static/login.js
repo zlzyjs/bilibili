@@ -97,12 +97,44 @@ function renderCardLevel(value) {
   return level;
 }
 
+function setupAdminReturn(account) {
+  const link = el('nav-admin-return');
+  link.hidden = account?.adminSession !== true;
+  link.href = '/admin/statistics';
+  link.onclick = null;
+  if (link.hidden) return;
+  let source;
+  try { source = JSON.parse(sessionStorage.getItem('admin-return')); } catch { return; }
+  if (!source || source.uid !== String(account.uid) || !/^[a-z-]+$/.test(source.section)) return;
+  link.href = '/admin/' + source.section;
+  if (!source.channel || typeof BroadcastChannel !== 'function') return;
+  link.onclick = event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const channel = new BroadcastChannel(source.channel);
+    event.preventDefault();
+    const request = crypto.getRandomValues(new Uint32Array(4)).join('-');
+    // If the original tab was closed, open its section in this tab instead.
+    const fallback = setTimeout(() => {
+      channel.close();
+      location.assign(link.href);
+    }, 900);
+    channel.onmessage = ({data}) => {
+      if (data?.type !== 'ready' || data.request !== request) return;
+      clearTimeout(fallback);
+      channel.close();
+      window.close();
+      if (!window.closed) location.assign(link.href);
+    };
+    channel.postMessage({type:'return', section:source.section, uid:source.uid, request});
+  };
+}
+
 function renderAccount(account) {
   currentAccount = account;
   accountResolved = true;
   el('nav-login').hidden = Boolean(account);
   el('nav-account').hidden = !account;
-  el('nav-admin-return').hidden = account?.adminSession !== true;
+  setupAdminReturn(account);
   if (account) {
     el('card-name').textContent = account.name;
     renderCardLevel(account.level);
@@ -588,6 +620,11 @@ adminLoginForm.onsubmit = async event => {
       const data = await response.json().catch(() => ({}));
       throw new Error(data.message || data.detail || ({401:'手机号或密码错误',403:'管理员账号已停用或会话失效',503:'管理员手机号配置尚未完成'}[response.status]) || '登录失败，请稍后重试');
     }
+    const { UID } = await response.json();
+    try {
+      sessionStorage.removeItem('admin.tabs.' + UID);
+      sessionStorage.removeItem('admin-return');
+    } catch { /* Storage may be disabled. */ }
     location.assign('/admin/statistics');
   } catch(error) { message.textContent = error.message; }
   finally { button.disabled = false; }
