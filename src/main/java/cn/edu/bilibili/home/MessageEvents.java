@@ -92,7 +92,7 @@ class MessageEvents {
                 """;
         if (!category.equals("system")) visible = """
                 EXISTS(SELECT 1 FROM videotable v WHERE v.VideoID=e.video
-                    AND v.VideoStatus='published' AND v.VisibleStatus='public')
+                    AND v.VideoStatus='published' AND v.VisibleStatus='public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1))
                 AND %s
                 """.formatted(visible);
         return (category.equals("system") ? "WITH " : REPLY_TREE + ", ") + """

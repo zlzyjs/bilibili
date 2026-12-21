@@ -465,7 +465,7 @@ class InteractionController {
         long likes = jdbc.sql("""
                 SELECT COUNT(*) FROM liketable l JOIN videotable v ON v.VideoID=l.LikeTargetID
                 WHERE l.LikeTargetType=0 AND v.UID=CAST(:id AS UNSIGNED)
-                  AND v.VideoStatus='published' AND v.VisibleStatus='public'
+                  AND v.VideoStatus='published' AND v.VisibleStatus='public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1)
                 """).param("id", id).query(Long.class).single();
         return new MentionProfile(author, likes);
     }
@@ -665,7 +665,7 @@ class InteractionController {
                 SELECT v.VideoID,v.VideoTitle,h.LastViewingPosition,v.CoverUrl,u.Name,v.UID,v.VideoDuration,h.LatestBrowseTime
                 FROM browsinghistorytable h JOIN videotable v USING(VideoID)
                 JOIN usertable u ON u.UID=v.UID
-                WHERE h.UID=CAST(:uid AS UNSIGNED) AND v.VideoStatus='published' AND v.VisibleStatus='public'
+                WHERE h.UID=CAST(:uid AS UNSIGNED) AND v.VideoStatus='published' AND v.VisibleStatus='public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1)
                 ORDER BY h.LatestBrowseTime DESC,v.VideoID DESC LIMIT 100
                 """).param("uid", read(request).uid()).query((rs, row) -> {
             java.time.LocalDateTime viewedAt = rs.getObject(8, java.time.LocalDateTime.class);
@@ -790,7 +790,7 @@ class InteractionController {
                 SELECT f.FavouritID,f.FavoriteName,v.VideoID,v.VideoTitle,v.CoverUrl,u.Name,v.UID,v.VideoDuration
                 FROM favourittable f JOIN collectvideotable c USING(FavouritID)
                 JOIN videotable v USING(VideoID) JOIN usertable u ON u.UID=v.UID
-                WHERE f.UID=CAST(:uid AS UNSIGNED) AND v.VideoStatus='published' AND v.VisibleStatus='public'
+                WHERE f.UID=CAST(:uid AS UNSIGNED) AND v.VideoStatus='published' AND v.VisibleStatus='public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1)
                 ORDER BY c.CollectTime DESC,v.VideoID DESC LIMIT 100
                 """).param("uid", read(request).uid()).query((rs, row) -> new FavoriteLink(rs.getString(1),
                 rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6),
@@ -819,16 +819,16 @@ class InteractionController {
                        COALESCE(SUM((SELECT COUNT(*) FROM liketable l
                                     WHERE l.LikeTargetType=0 AND l.LikeTargetID=v.VideoID)),0)
                 FROM videotable v LEFT JOIN playcounttable p USING(VideoID)
-                WHERE v.UID=CAST(:uid AS UNSIGNED) AND v.VideoStatus='published' AND v.VisibleStatus='public'
+                WHERE v.UID=CAST(:uid AS UNSIGNED) AND v.VideoStatus='published' AND v.VisibleStatus='public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1)
                 """).param("uid", uid).query((rs, row) -> new SpaceStats(rs.getLong(1), rs.getLong(2))).single();
         List<SpaceFolder> folders = jdbc.sql("""
                 SELECT f.FavouritID, f.FavoriteName, COUNT(v.VideoID), f.VisibleState=0 AS IsPrivate, f.FavoriteDescription,
                        COALESCE(SUM(p.PlayCount),0) AS Plays, f.CoverUrl AS FolderCover,
                        (SELECT saved.VideoID FROM collectvideotable saved JOIN videotable cover USING(VideoID)
-                        WHERE saved.FavouritID=f.FavouritID AND cover.VideoStatus='published' AND cover.VisibleStatus='public'
+                        WHERE saved.FavouritID=f.FavouritID AND cover.VideoStatus='published' AND cover.VisibleStatus='public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=cover.VideoID AND approved_a.AuditStatus=1)
                         ORDER BY saved.CollectTime DESC, saved.VideoID DESC LIMIT 1) AS CoverVideo
                 FROM favourittable f LEFT JOIN collectvideotable c USING(FavouritID)
-                LEFT JOIN videotable v ON v.VideoID=c.VideoID AND v.VideoStatus='published' AND v.VisibleStatus='public'
+                LEFT JOIN videotable v ON v.VideoID=c.VideoID AND v.VideoStatus='published' AND v.VisibleStatus='public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1)
                 LEFT JOIN playcounttable p ON p.VideoID=v.VideoID
                 WHERE f.UID=CAST(:uid AS UNSIGNED) AND (:includePrivate OR f.VisibleState=1)
                 GROUP BY f.FavouritID, f.FavoriteName, f.VisibleState, f.FavoriteDescription, f.CoverUrl
@@ -997,7 +997,7 @@ class InteractionController {
         int added = jdbc.sql("""
                 UPDATE videotable SET CompilationID=CAST(:id AS UNSIGNED)
                 WHERE UID=CAST(:uid AS UNSIGNED) AND VideoID IN (:videos)
-                  AND CompilationID IS NULL AND VideoStatus='published' AND VisibleStatus='public'
+                  AND CompilationID IS NULL AND VideoStatus='published' AND VisibleStatus='public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=videotable.VideoID AND approved_a.AuditStatus=1)
                 """).param("id", id).param("uid", uid).param("videos", selected).update();
         jdbc.sql("""
                 SELECT COUNT(*) AS Total,
@@ -1107,7 +1107,7 @@ class InteractionController {
                 lockFavoriteFolder(id, uid);
                 jdbc.sql("""
                         DELETE c FROM collectvideotable c
-                        LEFT JOIN videotable v ON v.VideoID=c.VideoID AND v.VideoStatus='published' AND v.VisibleStatus='public'
+                        LEFT JOIN videotable v ON v.VideoID=c.VideoID AND v.VideoStatus='published' AND v.VisibleStatus='public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1)
                         WHERE c.FavouritID=CAST(:folder AS UNSIGNED) AND v.VideoID IS NULL
                         """).param("folder", id).update();
             }
@@ -1159,7 +1159,7 @@ class InteractionController {
                       GROUP BY c.VideoID) saved
                 JOIN videotable v USING(VideoID) JOIN usertable u ON u.UID=v.UID
                 LEFT JOIN playcounttable p ON p.VideoID=v.VideoID
-                WHERE v.VideoStatus='published' AND v.VisibleStatus='public'
+                WHERE v.VideoStatus='published' AND v.VisibleStatus='public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1)
                 ORDER BY saved.CollectTime DESC, v.VideoID DESC
                 """).param("uid", uid).param("id", id, Types.VARCHAR).param("includePrivate", includePrivate)
                 .query((rs, row) -> new SpaceSavedVideo(rs.getString("VideoID"), rs.getString("VideoTitle"),
@@ -1176,12 +1176,12 @@ class InteractionController {
                        COUNT(v.VideoID) AS Videos, COALESCE(SUM(p.PlayCount),0) AS Plays,
                        (SELECT cover.VideoID FROM videotable cover
                         WHERE cover.CompilationID=c.CompilationID AND cover.UID=c.UID
-                          AND cover.VideoStatus='published' AND cover.VisibleStatus='public'
+                          AND cover.VideoStatus='published' AND cover.VisibleStatus='public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=cover.VideoID AND approved_a.AuditStatus=1)
                         ORDER BY cover.UploadTime, cover.VideoID LIMIT 1) AS CoverVideo
                 FROM subscriptionsummarytable s JOIN compilationtable c ON c.CompilationID=s.CollectionID
                 JOIN usertable u ON u.UID=c.UID
                 LEFT JOIN videotable v ON v.CompilationID=c.CompilationID AND v.UID=c.UID
-                    AND v.VideoStatus='published' AND v.VisibleStatus='public'
+                    AND v.VideoStatus='published' AND v.VisibleStatus='public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1)
                 LEFT JOIN playcounttable p ON p.VideoID=v.VideoID
                 WHERE s.UID=CAST(:uid AS UNSIGNED)
                 GROUP BY c.CompilationID, c.CompilationTitle, c.UID, u.UID, u.Name, s.SubscribeTime
@@ -1200,7 +1200,7 @@ class InteractionController {
                 JOIN collectvideotable c USING(FavouritID)
                 JOIN videotable v USING(VideoID) JOIN usertable u ON u.UID=v.UID
                 WHERE f.UID=CAST(:uid AS UNSIGNED) AND f.FavouritID=CAST(:id AS UNSIGNED)
-                  AND v.VideoStatus='published' AND v.VisibleStatus='public'
+                  AND v.VideoStatus='published' AND v.VisibleStatus='public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1)
                 ORDER BY c.CollectTime DESC, v.VideoID DESC LIMIT 100
                 """).param("uid", uid).param("id", id)
                 .query((rs, row) -> new VideoLink(rs.getString(1), rs.getString(2), 0, rs.getString(3),
@@ -1357,7 +1357,7 @@ class InteractionController {
 
     private void requireTarget(Target target, String id, String uid) {
         requireId(id);
-        String publicVideo = "v.VideoStatus='published' AND v.VisibleStatus='public'";
+        String publicVideo = "v.VideoStatus='published' AND v.VisibleStatus='public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1)";
         String query = switch (target) {
             case VIDEO -> "SELECT 1 FROM videotable v WHERE v.VideoID=CAST(:id AS UNSIGNED) AND " + publicVideo;
             case DANMAKU -> """
@@ -1396,7 +1396,7 @@ class InteractionController {
     private int videoDuration(String id) {
         requireId(id);
         return jdbc.sql("""
-                SELECT VideoDuration FROM videotable WHERE VideoID=CAST(:id AS UNSIGNED) AND VideoStatus='published' AND VisibleStatus='public'
+                SELECT VideoDuration FROM videotable WHERE VideoID=CAST(:id AS UNSIGNED) AND VideoStatus='published' AND VisibleStatus='public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=videotable.VideoID AND approved_a.AuditStatus=1)
                 """).param("id", id).query(Integer.class).optional().orElseThrow(() -> error(NOT_FOUND, "视频不可用"));
     }
 

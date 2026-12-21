@@ -30,11 +30,11 @@ class StudioController {
             CASE WHEN v.VideoStatus='removed' THEN 'removed' ELSE
             CASE (SELECT a.AuditStatus FROM videopendingaudittable p JOIN audittable a
                   ON a.TargetType=1 AND a.TargetID=p.PendingAuditID
-                  WHERE p.VideoID=v.VideoID ORDER BY a.AuditID DESC LIMIT 1)
+                  WHERE p.VideoID=v.VideoID ORDER BY p.SubmitTime DESC, a.AuditID DESC LIMIT 1)
               WHEN 0 THEN 'pending' WHEN 2 THEN 'rejected'
               ELSE CASE WHEN v.VideoStatus='published' THEN 'published' ELSE 'draft' END END END AS state
           FROM videotable v LEFT JOIN videopendingaudittable pending
-            ON pending.PendingAuditID=(SELECT MAX(p.PendingAuditID) FROM videopendingaudittable p WHERE p.VideoID=v.VideoID)
+            ON pending.PendingAuditID=(SELECT p.PendingAuditID FROM videopendingaudittable p WHERE p.VideoID=v.VideoID ORDER BY p.SubmitTime DESC,p.PendingAuditID DESC LIMIT 1)
           WHERE v.UID=CAST(:uid AS UNSIGNED)
         )
         """;
@@ -164,7 +164,7 @@ class StudioController {
                         rs.getInt("VideoDuration"), rs.getString("state"), rs.getString("VisibleStatus"),
                         rs.getObject("display_time", LocalDateTime.class),
                         "published".equals(rs.getString("VideoStatus")) && "public".equals(rs.getString("VisibleStatus")),
-                        rs.getString("CompilationID"),
+                        rs.getString("CompilationID"), rs.getString("VideoStatus"),
                         new Metrics(rs.getLong("plays"),rs.getLong("likes"),rs.getLong("comments"),rs.getLong("danmaku"),
                                 rs.getLong("favorites"),rs.getLong("shares"),rs.getLong("coins")))).list();
         return new VideoPage(items, counts, "all".equals(state) ? counts.entrySet().stream().filter(entry -> !entry.getKey().equals("draft")).mapToLong(Map.Entry::getValue).sum()
@@ -183,7 +183,7 @@ class StudioController {
         var items=jdbc.sql(VIDEOS+"SELECT VideoID,display_title,state,VisibleStatus,VideoStatus FROM own WHERE CompilationID=CAST(:id AS UNSIGNED) ORDER BY VideoID LIMIT 12 OFFSET :offset")
                 .param("uid",uid).param("id",id).param("offset",start).query((rs,row)->Map.of(
                         "id",rs.getString("VideoID"),"title",rs.getString("display_title"),"state",rs.getString("state"),
-                        "visibility",rs.getString("VisibleStatus"),"playable","published".equals(rs.getString("VideoStatus"))&&"public".equals(rs.getString("VisibleStatus")))).list();
+                        "publicationState",rs.getString("VideoStatus"),"visibility",rs.getString("VisibleStatus"),"playable","published".equals(rs.getString("VideoStatus"))&&"public".equals(rs.getString("VisibleStatus")))).list();
         return Map.of("items",items,"total",total);
     }
 
@@ -372,7 +372,7 @@ class StudioController {
                    CASE WHEN v.VideoStatus='draft' THEN COALESCE(p.VideoDuration,v.VideoDuration) ELSE v.VideoDuration END,
                    v.VideoStatus='removed'
             FROM videotable v LEFT JOIN videopendingaudittable p
-                ON p.PendingAuditID=(SELECT MAX(h.PendingAuditID) FROM videopendingaudittable h WHERE h.VideoID=v.VideoID)
+                ON p.PendingAuditID=(SELECT h.PendingAuditID FROM videopendingaudittable h WHERE h.VideoID=v.VideoID ORDER BY h.SubmitTime DESC,h.PendingAuditID DESC LIMIT 1)
             WHERE v.UID=CAST(:uid AS UNSIGNED) AND v.VideoID=CAST(:id AS UNSIGNED)
             """).param("uid", uid).param("id", id).query((rs, row) -> new OwnedVideo(rs.getString(1),
                 rs.getString(2),rs.getInt(3),rs.getString(4),rs.getString(5),rs.getInt(6),rs.getBoolean(7)))
@@ -389,7 +389,7 @@ class StudioController {
     record Point(String metric,LocalDate date,BigDecimal value) {}
     record Trend(LocalDate start,LocalDate end,List<Point> points) {}
     record Draft(String id,String title,String description,int duration,String state,String visibility,
-                 LocalDateTime uploadTime,boolean playable,String compilationId,Metrics metrics) {}
+                 LocalDateTime uploadTime,boolean playable,String compilationId,String publicationState,Metrics metrics) {}
     record VideoPage(List<Draft> items,Map<String,Long> counts,long total) {}
     record Fan(String id,String name,LocalDateTime since,boolean following) {}
     record FanPage(List<Fan> items,long total,long followers) {}

@@ -60,6 +60,15 @@ const metrics = {
   total: '总收入', custom: '自定义充电', monthly: '包月充电',
 };
 const states = { all: '全部稿件', draft: '草稿', pending: '进行中', published: '已发布', rejected: '未通过', removed: '已下架' };
+
+function manuscriptStateLabel(video) {
+  const published = video.publicationState === 'published';
+  const original = video.visibility === 'private' ? '原版仅自己可见' : '原版仍已发布';
+  if (video.state === 'rejected') return published ? '修改未通过，' + (video.visibility === 'private' ? original : '保留原版') : '投稿审核未通过';
+  if (video.state === 'pending') return published ? '修改审核中，' + original : '投稿等待审核';
+  if (video.state === 'published') return video.visibility === 'private' ? '仅自己可见' : '正常显示';
+  return states[video.state] || video.state;
+}
 const overviewMetrics = {
   plays: 'play', comments: 'comment', danmaku: 'danmaku', likes: 'like',
   shares: 'share', favorites: 'favorite', coins: 'coin',
@@ -332,7 +341,7 @@ async function videos() {
     const date = video.uploadTime ? iso(video.uploadTime).replace(/^(\d{4})-(\d{2})-(\d{2}) /, '$1年$2月$3日 ') : '—';
     const metadata = group('manuscript-metadata', node('time', '', date));
     if (['pending', 'rejected', 'draft', 'removed'].includes(video.state)) metadata.append(node('span', 'manuscript-state',
-      video.state === 'pending' ? '等待管理员审核' : states[video.state]));
+      manuscriptStateLabel(video)));
     const counters = group('manuscript-counters', ...Object.entries(overviewMetrics).map(([key, symbol]) => {
       const counter = group('manuscript-counter', overviewIcon(symbol, 'manuscript-icon'), node('span', '', number.format(video.metrics[key] || 0)));
       counter.title = metrics[key];
@@ -729,7 +738,7 @@ function createStudioCollectionPage(item) {
           });
           tools.append(group('studio-tools',edit,remove));
           row.append(node('td','',index+1),titleCell,
-            node('td','',video.state==='published'?(video.visibility==='private'?'仅自己可见':'正常显示'):video.state==='pending'?'等待管理员审核':states[video.state]),tools);body.append(row);
+            node('td','',manuscriptStateLabel(video)),tools);body.append(row);
         }
         if(!episodeDraft.length)tableSlot.replaceChildren(node('p','studio-empty','暂无单集，点击“添加视频”选择稿件'));
         else tableSlot.replaceChildren(table);

@@ -365,7 +365,7 @@ class AuthController {
                 SELECT u.Experience,
                   (SELECT COUNT(*) FROM relationtable r WHERE r.UID = u.UID AND r.RelationType = 0) AS following,
                   (SELECT COUNT(*) FROM relationtable r WHERE r.TargetUID = u.UID AND r.RelationType = 0) AS followers,
-                  (SELECT COUNT(*) FROM videotable v WHERE v.UID = u.UID AND v.VideoStatus = 'published' AND v.VisibleStatus = 'public') AS videos,
+                  (SELECT COUNT(*) FROM videotable v WHERE v.UID = u.UID AND v.VideoStatus = 'published' AND v.VisibleStatus = 'public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1)) AS videos,
                   (SELECT COALESCE(SUM(c.CoinChange), 0) FROM coinrecordtable c WHERE c.UID = u.UID) AS coins,
                   (SELECT COALESCE(SUM(p.BCoinAmount), 0) FROM bcoinpurchasetable p WHERE p.UID = u.UID AND p.OrderStatus = 0)
                     - (SELECT COALESCE(SUM(cc.BCoinAmount), 0) FROM bcoinconsumptiontable cc WHERE cc.UID = u.UID AND cc.OrderStatus = 0) AS bcoins,

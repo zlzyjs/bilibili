@@ -70,7 +70,7 @@ class MessageStore {
         if (type == 2) {
             value = jdbc.sql("""
                     SELECT VideoContent FROM videotable WHERE VideoID=CAST(:id AS UNSIGNED)
-                      AND VideoStatus='published' AND VisibleStatus='public' FOR SHARE
+                      AND VideoStatus='published' AND VisibleStatus='public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=videotable.VideoID AND approved_a.AuditStatus=1) FOR SHARE
                     """).param("id", value).query(String.class)
                     .optional().orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "视频不可用"));
         }
@@ -158,7 +158,7 @@ class MessageStore {
                 FROM privatemessagetable m
                 LEFT JOIN LATERAL (
                     SELECT VideoID,UID FROM videotable WHERE VideoContent=m.MessageContent
-                      AND VideoStatus='published' AND VisibleStatus='public' ORDER BY VideoID LIMIT 1
+                      AND VideoStatus='published' AND VisibleStatus='public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=videotable.VideoID AND approved_a.AuditStatus=1) ORDER BY VideoID LIMIT 1
                 ) v ON m.MessageType=2 AND m.IsRecalled=0
                 LEFT JOIN usertable u ON u.UID=v.UID
                 WHERE %s AND %s AND (:before IS NULL OR m.MessageID<CAST(:before AS UNSIGNED))

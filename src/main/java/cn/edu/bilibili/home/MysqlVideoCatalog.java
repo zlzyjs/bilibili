@@ -24,7 +24,7 @@ class MysqlVideoCatalog {
             LEFT JOIN compilationtable co ON co.CompilationID = v.CompilationID
             """;
     private static final String PUBLIC_VIDEO_FILTER = """
-            WHERE v.VideoStatus = 'published' AND v.VisibleStatus = 'public'
+            WHERE v.VideoStatus = 'published' AND v.VisibleStatus = 'public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1)
             """;
     private static final String PUBLIC_VIDEOS = VIDEO_SELECT + PUBLIC_VIDEO_FILTER;
     private static final String VIDEO_TAGS = """
@@ -143,7 +143,7 @@ class MysqlVideoCatalog {
                 SELECT u.UID, u.Name, u.Signature, l.LevelName,
                   (SELECT COUNT(*) FROM relationtable r WHERE r.TargetUID = u.UID AND r.RelationType = 0) AS Followers,
                   (SELECT COUNT(*) FROM videotable v WHERE v.UID = u.UID
-                    AND v.VideoStatus = 'published' AND v.VisibleStatus = 'public') AS Videos
+                    AND v.VideoStatus = 'published' AND v.VisibleStatus = 'public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1)) AS Videos
                 """ + match + switch (userSort) {
                     case defaultOrder -> " ORDER BY (u.Name = :q) DESC, Followers DESC";
                     case followersDesc -> " ORDER BY Followers DESC";
@@ -168,7 +168,7 @@ class MysqlVideoCatalog {
                   (SELECT COUNT(*) FROM relationtable r WHERE r.UID = u.UID AND r.RelationType = 0) AS Following,
                   (SELECT COUNT(*) FROM relationtable r WHERE r.TargetUID = u.UID AND r.RelationType = 0) AS Followers,
                   (SELECT COUNT(*) FROM videotable v WHERE v.UID = u.UID
-                    AND v.VideoStatus = 'published' AND v.VisibleStatus = 'public') AS Videos
+                    AND v.VideoStatus = 'published' AND v.VisibleStatus = 'public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1)) AS Videos
                 FROM usertable u JOIN userleveltable l ON l.LevelID = u.LevelID
                 WHERE u.UID = CAST(:id AS UNSIGNED) AND u.AccountStatus = 'active'
                 """).param("id", id).query((rs, row) -> new Author(rs.getString("UID"), rs.getString("Name"),
@@ -184,7 +184,7 @@ class MysqlVideoCatalog {
         return jdbc.sql("""
                 SELECT c.CompilationID, c.CompilationTitle, c.CompilationDescription, c.CoverUrl, COUNT(v.VideoID) AS Videos
                 FROM compilationtable c LEFT JOIN videotable v ON v.CompilationID = c.CompilationID
-                  AND v.UID = c.UID AND v.VideoStatus = 'published' AND v.VisibleStatus = 'public'
+                  AND v.UID = c.UID AND v.VideoStatus = 'published' AND v.VisibleStatus = 'public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1)
                 WHERE c.UID = CAST(:id AS UNSIGNED) AND (:includeEmpty OR v.VideoID IS NOT NULL)
                 GROUP BY c.CompilationID, c.CompilationTitle, c.CompilationDescription, c.CoverUrl ORDER BY c.CompilationID
                 """).param("id", authorId).param("includeEmpty", includeEmpty)
@@ -218,7 +218,7 @@ class MysqlVideoCatalog {
         return """
                 EXISTS (SELECT 1 FROM videotable v
                     WHERE v.CompilationID = c.CompilationID AND v.UID = c.UID
-                      AND v.VideoStatus = 'published' AND v.VisibleStatus = 'public'
+                      AND v.VideoStatus = 'published' AND v.VisibleStatus = 'public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1)
                 """ + searchWhere(keyword, tag) + ")";
     }
 
@@ -234,7 +234,7 @@ class MysqlVideoCatalog {
                     SELECT CompilationID, UID, COUNT(*) AS Videos, MIN(VideoID) AS CoverVideo,
                            MAX(UploadTime) AS Latest
                     FROM videotable
-                    WHERE CompilationID IS NOT NULL AND VideoStatus = 'published' AND VisibleStatus = 'public'
+                    WHERE CompilationID IS NOT NULL AND VideoStatus = 'published' AND VisibleStatus = 'public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=videotable.VideoID AND approved_a.AuditStatus=1)
                     GROUP BY CompilationID, UID
                 )
                 SELECT c.CompilationID, c.CompilationTitle, u.UID, u.Name, p.Videos, p.CoverVideo,
@@ -275,7 +275,7 @@ class MysqlVideoCatalog {
                            ROW_NUMBER() OVER (PARTITION BY v.UID
                                ORDER BY COUNT(*) DESC, MAX(v.UploadTime) DESC, v.CategoryID) AS MainCategory
                     FROM videotable v
-                    WHERE v.VideoStatus = 'published' AND v.VisibleStatus = 'public'
+                    WHERE v.VideoStatus = 'published' AND v.VisibleStatus = 'public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1)
                     GROUP BY v.UID, v.CategoryID
                 ), picks AS (
                     SELECT p.*, ROW_NUMBER() OVER (PARTITION BY p.CategoryID
@@ -291,7 +291,7 @@ class MysqlVideoCatalog {
                 JOIN videotable sample ON sample.VideoID = (
                      SELECT v.VideoID FROM videotable v
                      WHERE v.UID = p.UID AND v.CategoryID = p.CategoryID
-                       AND v.VideoStatus = 'published' AND v.VisibleStatus = 'public'
+                       AND v.VideoStatus = 'published' AND v.VisibleStatus = 'public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1)
                      ORDER BY v.UploadTime DESC, v.VideoID DESC LIMIT 1)
                 ORDER BY p.CategoryPosition, p.Latest DESC, p.UID
                 LIMIT :limit OFFSET :offset
@@ -571,12 +571,12 @@ class MysqlVideoCatalog {
         return jdbc.sql("""
                 SELECT COALESCE(NULLIF(TRIM(c.CoverUrl), ''),
                     (SELECT v.CoverUrl FROM videotable v WHERE v.CompilationID=c.CompilationID
-                      AND v.UID=c.UID AND v.VideoStatus='published' AND v.VisibleStatus='public'
+                      AND v.UID=c.UID AND v.VideoStatus='published' AND v.VisibleStatus='public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1)
                      ORDER BY v.VideoID LIMIT 1)) AS Cover
                 FROM compilationtable c WHERE c.CompilationID=CAST(:id AS UNSIGNED)
                   AND (c.UID=CAST(:viewer AS UNSIGNED) OR EXISTS
                     (SELECT 1 FROM videotable v WHERE v.CompilationID=c.CompilationID AND v.UID=c.UID
-                       AND v.VideoStatus='published' AND v.VisibleStatus='public'))
+                       AND v.VideoStatus='published' AND v.VisibleStatus='public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1)))
                 """).param("id", id).param("viewer", viewer, java.sql.Types.VARCHAR)
                 .query((rs, row) -> rs.getString("Cover")).list().stream().filter(java.util.Objects::nonNull)
                 .findFirst().orElse(null);
