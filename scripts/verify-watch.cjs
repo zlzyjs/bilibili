@@ -178,6 +178,13 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   assert.equal(third.style.top, '0px');
   assert.equal(first.style.animationDuration, '9.6s');
   assert.equal(third.style.animationDuration, '12.8s');
+  // A restored line starts inside the viewport. Leave a gap to the one ahead.
+  const restoredLine = new Element();
+  third.getBoundingClientRect = () => ({right:490});
+  assert.equal(tracks.add(restoredLine, 'scroll', 8, undefined, 2), true);
+  assert.equal(restoredLine.style.top, '60px');
+  assert.equal(restoredLine.style.animationDelay, '-2s');
+  assert.equal(tracks.add(new Element(), 'scroll', 8, undefined, 10), false);
   for (const mode of ['top','bottom']) {
     tracks.clear();
     const fixed = [new Element(), new Element(), new Element(), new Element()];
@@ -188,6 +195,56 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
     assert.equal(fixed[3].style.top, fixed[0].style.top);
   }
   console.log('PASS: rolling clearance, equal rolling speed, fixed lanes and release on animation end');
+
+  const jump = await setup(new Map(), undefined, {}, {danmakuRows: [
+    {id:'81',userId:'8',content:'Recent',timestamp:11,mode:'scroll'},
+    {id:'82',userId:'8',content:'Rolling',timestamp:10,mode:'scroll'},
+    {id:'83',userId:'8',content:'Top',timestamp:10,mode:'top'},
+    {id:'84',userId:'8',content:'Bottom',timestamp:10,mode:'bottom'}
+  ]});
+  const visible = () => jump.el('danmaku-overlay').children;
+  const visibleIds = () => visible().map(line => line.dataset.danmakuId).sort();
+  function jumpTo(time) {
+    jump.p.seeking = true;
+    jump.p.emit('seeking');
+    jump.p.currentTime = time;
+    jump.p.seeking = false;
+    jump.p.emit('timeupdate');
+    jump.p.emit('seeked');
+  }
+  jump.p.pause();
+  jumpTo(12);
+  assert.deepEqual(visibleIds(), ['81','82','83','84']);
+  assert.equal(visible().find(line => line.dataset.danmakuId === '82').style.animationDelay, '-2s');
+  assert.ok(jump.el('player-shell').classList.contains('paused-danmaku'));
+  jump.p.emit('timeupdate');
+  assert.equal(visible().length, 4);
+  jumpTo(17);
+  assert.deepEqual(visibleIds(), ['81','82'], 'trailing text still visible after crossing the player width');
+  jumpTo(17.7);
+  assert.deepEqual(visibleIds(), ['81']);
+  jumpTo(20);
+  assert.deepEqual(visibleIds(), []);
+  jumpTo(9);
+  assert.deepEqual(visibleIds(), []);
+  await jump.p.play();
+  jumpTo(10.25);
+  assert.deepEqual(visibleIds(), ['82','83','84']);
+  assert.equal(visible()[0].style.animationDelay, '-0.25s');
+  jump.p.playbackRate = 2;
+  jumpTo(20);
+  assert.deepEqual(visibleIds(), ['81','82']);
+  assert.equal(visible()[0].style.animationDelay, '-5s');
+  const sync = await setup(new Map([['bili-danmaku-settings', JSON.stringify({syncRate:true})]]),
+    undefined, {}, {danmakuRows:[{id:'91',userId:'8',content:'Sync',timestamp:10,mode:'scroll'}]});
+  sync.p.playbackRate = 2;
+  sync.p.emit('seeking'); sync.p.currentTime = 12; sync.p.emit('seeked');
+  const syncLine = sync.el('danmaku-overlay').children[0];
+  assert.equal(syncLine.style.animationDuration, '3.84s');
+  assert.equal(syncLine.style.animationDelay, '-1s');
+  sync.p.emit('seeking'); sync.p.currentTime = 18; sync.p.emit('seeked');
+  assert.equal(sync.el('danmaku-overlay').children.length, 0);
+  console.log('PASS: seeking restores scrolling progress, fixed lifetimes, pause and playback speed');
 
   const styled = await setup();
   styled.pageEvent('accountchange', { detail: { uid: '7' } });
