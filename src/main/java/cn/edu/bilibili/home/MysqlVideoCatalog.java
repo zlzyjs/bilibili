@@ -391,7 +391,7 @@ class MysqlVideoCatalog {
                 """).param("id", videoId).query(MysqlVideoCatalog::readVideo).list();
     }
 
-    private static String visibleComment(String alias, String idColumn, int targetType) {
+    static String visibleComment(String alias, String idColumn, int targetType) {
         return """
                 NOT EXISTS (SELECT 1 FROM relationtable b
                     WHERE b.UID=CAST(:viewer AS UNSIGNED) AND b.RelationType=1 AND b.TargetUID=%1$s.UID)

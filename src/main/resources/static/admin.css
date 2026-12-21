@@ -264,7 +264,12 @@ html:has(#admin-dialog.review-drawer[open]) { overflow:hidden }
 .admin-body .admin-logs-table th:last-child,.admin-body .admin-logs-table td:last-child{width:84px;padding-right:12px}
 .admin-body .admin-logs-table td:nth-child(3) .cell{max-width:none;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
 
-.admin-body .admin-report-types td:is(:nth-child(2),:nth-child(3)) .cell{white-space:normal;overflow-wrap:anywhere}
+.admin-body .admin-report-types td:nth-child(-n+2) .cell{white-space:normal;overflow-wrap:anywhere}
+.admin-body .admin-report-types td:first-child{padding-block:12px}
+.admin-body .admin-report-types td:first-child .cell{max-width:320px}
+.admin-report-types small.cell-number{display:block;margin-top:4px;line-height:1.4}
+.admin-body .admin-report-types a.cell{width:fit-content;text-underline-offset:3px}
+.admin-report-types a.cell:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 #admin-fields .report-choices{display:flex;flex-wrap:wrap;gap:12px 22px;margin:0 0 20px;padding:0;border:0;min-width:0}
 #admin-fields .report-choices:last-child{margin-bottom:0}
 .report-choices legend{padding:0;margin-bottom:12px;color:#61666d;font-size:13px}
@@ -298,6 +303,17 @@ html:has(#admin-dialog.review-drawer[open]) { overflow:hidden }
 .admin-body #report-alert-action{margin-left:auto;border:0;background:transparent;color:#c22e51;padding:3px;min-height:26px;white-space:nowrap;font-size:13px}
 #report-alert-action span{font-size:20px;line-height:1}
 #report-alert-action:hover{text-decoration:underline}
+#report-alert:has(#report-alert-links:not([hidden])){flex-wrap:wrap;row-gap:8px}
+#report-alert-links{display:flex;align-items:center;flex-wrap:wrap;gap:4px 20px;margin-left:auto}
+#report-alert-links[hidden]{display:none}
+#report-alert-links a{display:inline-flex;align-items:center;gap:5px;color:#be2849;font-size:13px;line-height:28px;text-decoration:none;white-space:nowrap}
+#report-alert-links a span{font-size:18px}
+#report-alert-links a:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:3px}
+@media(max-width:850px){
+  #report-alert:has(#report-alert-links:not([hidden])){padding:12px 16px}
+  #report-alert:has(#report-alert-links:not([hidden]))>div{flex:1}
+  #report-alert-links{flex-basis:100%;padding-left:36px}
+}
 
 /* Report list and filters */
 .report-workspace:not([hidden]){display:grid;grid-template-columns:auto minmax(0,1fr);container-type:inline-size}
@@ -334,12 +350,14 @@ html:has(#admin-dialog.review-drawer[open]) { overflow:hidden }
 .admin-body .admin-report-groups th.report-col-status{width:100px}
 .admin-body .admin-report-groups th.report-col-time{width:116px}
 .admin-body .admin-report-groups th.report-col-actions{width:92px}
-.admin-body :is(.admin-report-groups,.admin-user-list) :is(th,td):last-child{position:static;box-shadow:none}
+.admin-body :is(.admin-report-groups,.admin-user-list,.admin-video-list) :is(th,td):last-child{position:static;box-shadow:none}
 .admin-body .admin-report-groups tbody tr:hover td{background:#f6fcff}
 .admin-body .admin-content-link{color:#0877a1;line-height:1.6;font-weight:500;overflow-wrap:anywhere}
 .report-object{min-width:0}
-.admin-body .report-object .admin-content-link{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:#18191c;font-size:14px;line-height:1.5}
-.admin-body .admin-content-link:hover{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.admin-body .report-object :is(.admin-content-link,.admin-record-name){font-weight:500;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:#18191c;font-size:14px;line-height:1.5}
+.admin-body .admin-report-types .admin-content-link{color:#18191c}
+#video-category{min-width:132px;max-width:220px}
+.admin-body a.admin-content-link:hover{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
 .report-object small,.report-time small{display:block;font-size:12px;color:#838995;margin-top:5px;font-variant-numeric:tabular-nums}
 @container(max-width:1050px){
   .admin-body .admin-report-groups :is(th,td){padding-inline:8px}
@@ -388,6 +406,8 @@ html:has(#admin-dialog.review-drawer[open]) { overflow:hidden }
 .admin-body .report-actions button.report-action:not(:disabled):hover{background:transparent;color:#006b93;text-decoration:underline;text-underline-offset:3px}
 .target-state{margin-left:10px;padding-left:10px;border-left:1px solid #e3e5e7;color:#61666d;white-space:nowrap}
 .target-state.resolved{color:#bb3654;font-weight:500}
+.target-state.deleted{display:inline-block;margin-left:8px;padding:1px 6px;border:0;border-radius:4px;background:#fff0f3;color:#bb3654;font-size:12px;line-height:18px}
+.admin-body .report-object .deleted-content{color:#61666d}
 .review-preview{display:inline-block;margin-right:8px;font-size:12px;color:#007da8}
 .report-actions small{color:#838995;font-size:12px}
 .report-time{color:#61666d;white-space:nowrap;font-size:12px;font-variant-numeric:tabular-nums}

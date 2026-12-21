@@ -2,6 +2,7 @@ package cn.edu.bilibili.home;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.http.HttpStatus;
@@ -126,15 +127,51 @@ class AdminController {
     }
     @GetMapping("/{section}") Map<String,Object> list(@PathVariable String section,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="") String q,@RequestParam(defaultValue="") String state,@RequestParam(defaultValue="") String operator,@RequestParam(defaultValue="") String type,
             @RequestParam(defaultValue="") String urgency,@RequestParam(defaultValue="") String operatorName,
+            @RequestParam(defaultValue="") String record, @RequestParam(defaultValue="") String categoryId,
             @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate endDate,HttpServletRequest r){
-        var a=current(r);allowed(a,section);String sql;
+        var a=current(r);allowed(a,section.equals("video-list")?"videos":section);String sql;
         switch(section){
             case "profile": sql="SELECT "+FIELDS+","+a.get("IsSuperAdmin")+" IsSuperAdmin,CONCAT(LEFT(Phone,3),'****',RIGHT(Phone,4)) Phone FROM usertable WHERE UID="+a.get("UID");break;
             case "logs":sql="SELECT CAST(l.OperationLogID AS CHAR) OperationLogID,CAST(l.OperatorUID AS CHAR) OperatorUID,u.Name OperatorName,l.OperationType,l.TargetType,l.OperationResult,l.OperationDescription,l.OperationTime FROM operationlogtable l JOIN usertable u ON u.UID=l.OperatorUID WHERE "+(Integer.valueOf(1).equals(a.get("IsSuperAdmin"))?"1=1":"l.OperatorUID="+a.get("UID"));break;
-            case "users":sql="SELECT CAST(u.UID AS CHAR) UID,u.Name,u.Phone,u.AccountStatus,u.LevelID,u.RegistrationTime,CASE WHEN u.AccountStatus='banned' THEN (SELECT h.HandleReason FROM reporttable r JOIN reporthandletable h USING(ReportID) WHERE r.TargetType=5 AND r.TargetID=u.UID AND h.HandleResult=3 ORDER BY h.HandleTime DESC,r.ReportID DESC LIMIT 1) END BanReason,EXISTS(SELECT 1 FROM userroletable ur WHERE ur.UID=u.UID) IsAdmin FROM usertable u";break;
-            case "profiles":sql="SELECT CAST(a.AuditID AS CHAR) AuditID,a.AuditStatus,a.AuditReason,a.AuditTime,p.* FROM audittable a JOIN userprofileaudittable p ON p.UserProfileAuditID=a.TargetID WHERE a.TargetType=0";break;
-            case "videos":sql="SELECT CAST(a.AuditID AS CHAR) AuditID,a.AuditStatus,a.AuditReason,a.AuditTime,c.CategoryName CategoryTitle,co.CompilationTitle CompilationTitle,p.* FROM audittable a JOIN videopendingaudittable p ON p.PendingAuditID=a.TargetID LEFT JOIN videocategorytable c ON c.CategoryID=p.CategoryID LEFT JOIN compilationtable co ON co.CompilationID=p.CompilationID WHERE a.TargetType=1";break;
+            case "users":sql="""
+                    SELECT CAST(u.UID AS CHAR) UID,u.Name,u.Phone,u.AccountStatus,l.LevelName,u.RegistrationTime,
+                           CASE WHEN u.AccountStatus='banned' THEN (
+                               SELECT h.HandleReason FROM reporttable r JOIN reporthandletable h USING(ReportID)
+                               WHERE r.TargetType=5 AND r.TargetID=u.UID AND h.HandleResult=3
+                               ORDER BY h.HandleTime DESC,r.ReportID DESC LIMIT 1
+                           ) END BanReason,
+                           EXISTS(SELECT 1 FROM userroletable ur WHERE ur.UID=u.UID) IsAdmin
+                    FROM usertable u LEFT JOIN userleveltable l ON l.LevelID=u.LevelID
+                    """;break;
+            case "profiles":sql="""
+                    SELECT CAST(a.AuditID AS CHAR) AuditID,a.AuditStatus,a.AuditReason,a.AuditTime,u.AccountStatus,p.*
+                    FROM audittable a JOIN userprofileaudittable p ON p.UserProfileAuditID=a.TargetID
+                    JOIN usertable u ON u.UID=p.UID WHERE a.TargetType=0
+                    """;break;
+            case "videos":sql="""
+                    SELECT CAST(a.AuditID AS CHAR) AuditID,a.AuditStatus,a.AuditReason,a.AuditTime,
+                           v.VideoStatus,v.VisibleStatus,u.Name UploaderName,c.CategoryName CategoryTitle,
+                           co.CompilationTitle,p.*
+                    FROM audittable a JOIN videopendingaudittable p ON p.PendingAuditID=a.TargetID
+                    LEFT JOIN videotable v ON v.VideoID=p.VideoID
+                    JOIN usertable u ON u.UID=p.UID
+                    LEFT JOIN videocategorytable c ON c.CategoryID=p.CategoryID
+                    LEFT JOIN compilationtable co ON co.CompilationID=p.CompilationID WHERE a.TargetType=1
+                    """;break;
+            case "video-list":sql="""
+                    SELECT CAST(v.VideoID AS CHAR) VideoID,v.VideoTitle,CAST(v.UID AS CHAR) UID,
+                           u.Name UploaderName,CAST(v.CategoryID AS CHAR) CategoryID,c.CategoryName CategoryTitle,v.VideoStatus,v.VisibleStatus,
+                           v.UploadTime,v.VideoDuration,v.VideoDescription,
+                           CASE WHEN v.VideoStatus='removed' THEN (
+                               SELECT h.HandleReason FROM reporttable r JOIN reporthandletable h USING(ReportID)
+                               WHERE r.TargetType=0 AND r.TargetID=v.VideoID AND h.HandleResult=2
+                               ORDER BY h.HandleTime DESC,r.ReportID DESC LIMIT 1
+                           ) END RemovalReason
+                    FROM videotable v JOIN usertable u ON u.UID=v.UID
+                    LEFT JOIN videocategorytable c ON c.CategoryID=v.CategoryID
+                    WHERE v.VideoStatus IN ('published','removed')
+                    """;break;
             case "categories":sql="SELECT c.*,(SELECT COUNT(*) FROM videotable v WHERE v.CategoryID=c.CategoryID) VideoCount FROM videocategorytable c";break;
             case "report-types":sql=REPORT_TYPES;break;
             default:
@@ -142,21 +179,10 @@ class AdminController {
                 String content=switch(target){case 0->"SELECT VideoTitle FROM videotable WHERE VideoID=r.TargetID";case 1->"SELECT Content FROM danmakutable WHERE DanmakuID=r.TargetID";case 2->"SELECT Content FROM commenttable WHERE CommentID=r.TargetID";case 3->"SELECT Content FROM replytable WHERE ReplyID=r.TargetID";default->"SELECT Name FROM usertable WHERE UID=r.TargetID";};
                 String source = switch(target) {
                     case 1 -> "SELECT CONCAT('/video/',VideoID,'?danmaku=',DanmakuID,'&at=',VideoTimestamp) FROM danmakutable WHERE DanmakuID=r.TargetID";
-                    case 2 -> "SELECT CONCAT('/video/',VideoID,'?comment=',CommentID) FROM commenttable WHERE CommentID=r.TargetID";
-                    case 3 -> "SELECT CONCAT('/video/',c.VideoID,'?reply=',a.rootID) FROM ancestors a JOIN commenttable c ON c.CommentID=a.ReplyTargetID WHERE a.rootID=r.TargetID AND a.ReplyTargetType=1 LIMIT 1";
+                    case 2, 3 -> "NULL"; // Resolve visible comment links only for the current page.
                     case 5 -> "CONCAT('/space/',r.TargetID)";
                     default -> "CONCAT('/video/',r.TargetID)";
                 };
-                String ancestors = target==3 ? """
-                        WITH RECURSIVE ancestors AS (
-                          SELECT DISTINCT b.ReplyID rootID,b.ReplyTargetID,b.ReplyTargetType,1 depth
-                          FROM replytable b JOIN reporttable p ON p.TargetType=3 AND p.TargetID=b.ReplyID
-                          UNION ALL
-                          SELECT a.rootID,b.ReplyTargetID,b.ReplyTargetType,a.depth+1
-                          FROM ancestors a JOIN replytable b ON a.ReplyTargetType=0 AND b.ReplyID=a.ReplyTargetID
-                          WHERE a.depth<100
-                        )
-                        """ : "";
                 // Classify the object after counting its complete history. A new report reopens it.
                 String statusFilter = switch(state) {
                     case "" -> "";
@@ -164,19 +190,20 @@ class AdminController {
                     case "1" -> "HAVING SUM(Pending)=0";
                     default -> throw fail(HttpStatus.BAD_REQUEST,"无效的举报状态");
                 };
-                sql=ancestors+"""
+                sql="""
                         SELECT CAST(COALESCE(MAX(PendingID), MAX(LastID)) AS CHAR) ReportID,
                                CAST(r.TargetID AS CHAR) TargetID, r.TargetType, (%s) TargetContent, (%s) ContentUrl, (%s) TargetState,
                                SUM(Amount) TotalCount, SUM(Pending) PendingCount,
                                CASE WHEN SUM(Pending)=0 THEN MAX(LastHandled) END HandleTime,
                                %s ReportCount,
                                JSON_ARRAYAGG(JSON_OBJECT('name',ReportTypeName,'count',Amount,'pending',Pending)) TypeCounts,
-                               MIN(FirstTime) ReportTime, IF(SUM(Pending)>0,0,1) Status
+                               MIN(FirstTime) ReportTime, MIN(FirstPending) PendingSubmitTime,
+                               IF(SUM(Pending)>0,0,1) Status
                         FROM (
                             SELECT p.TargetID,p.TargetType,t.ReportTypeName,COUNT(*) Amount,
                                    SUM(p.Status=0) Pending, MAX(IF(p.Status=1,h.HandleTime,NULL)) LastHandled,
                                    MAX(IF(p.Status=0,p.ReportID,NULL)) PendingID, MAX(p.ReportID) LastID,
-                                   MIN(p.ReportTime) FirstTime
+                                   MIN(p.ReportTime) FirstTime, MIN(CASE WHEN p.Status=0 THEN p.ReportTime END) FirstPending
                             FROM reporttable p JOIN reporttypetable t USING(ReportTypeID)
                             LEFT JOIN reporthandletable h USING(ReportID)
                             WHERE p.TargetType=%d
@@ -191,9 +218,25 @@ class AdminController {
             List<String> result=new ArrayList<>();var metadata=rs.getMetaData();
             for(int i=1;i<=metadata.getColumnCount();i++)result.add("`"+metadata.getColumnLabel(i).replace("`","``")+"`");return result;
         });
-        String stateKey=Set.of("profiles","videos").contains(section)?"AuditStatus":section.equals("report-types")?"ReportTypeStatus":section.equals("admins")?"AccountStatus":section.equals("users")?"AccountStatus":"";
+        String stateKey=switch(section){
+            case "profiles","videos" -> "AuditStatus";
+            case "video-list" -> "VideoStatus";
+            case "report-types" -> "ReportTypeStatus";
+            case "admins","users" -> "AccountStatus";
+            default -> "";
+        };
         String filtered=" FROM ("+sql+") records WHERE LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',"+(section.equals("logs")?"`OperatorName`,`OperationType`":String.join(",",names))+")))>0";
         List<Object> args=new ArrayList<>();args.add(q.strip());
+        if(!record.isEmpty()){
+            String key=switch(section){
+                case "users" -> "UID";
+                case "profiles" -> "AuditID";
+                case "video-list" -> "VideoID";
+                default -> throw fail(HttpStatus.BAD_REQUEST,"不支持的详情页");
+            };
+            filtered+=" AND records."+key+"=?";
+            args.add(record);
+        }
         if(!state.isEmpty()&&!stateKey.isEmpty()){filtered+=" AND `"+stateKey+"`=?";args.add(state);}
         if(TARGETS.containsKey(section)){
             filtered+=switch(urgency){
@@ -205,6 +248,16 @@ class AdminController {
             };
         }
         Map<String,Object> filters=new HashMap<>();
+        if(section.equals("video-list")){
+            if(!categoryId.isBlank()){
+                filtered+=" AND records.CategoryID=?";
+                args.add(categoryId);
+            }
+            filters.put("categories",db.queryForList("""
+                    SELECT CAST(CategoryID AS CHAR) CategoryID,CategoryName FROM videocategorytable
+                    ORDER BY CategoryName COLLATE utf8mb4_zh_0900_as_cs,CategoryID
+                    """));
+        }
         if(section.equals("logs")){
             if(startDate!=null&&endDate!=null&&startDate.isAfter(endDate))throw fail(HttpStatus.BAD_REQUEST,"开始日期不能晚于结束日期");
             if(startDate!=null){filtered+=" AND OperationTime>=?";args.add(startDate);}
@@ -221,8 +274,30 @@ class AdminController {
         String projection=section.equals("logs")
                 ?"OperationLogID,OperatorUID,OperatorName,OperationType,TargetType,OperationResult,OperationDescription,DATE_FORMAT(OperationTime,'%Y-%m-%d %H:%i:%s') OperationTime"
                 :"*";
-        var result=db.queryForList("SELECT "+projection+filtered+(section.equals("logs")?" ORDER BY records.OperationTime DESC,CAST(OperationLogID AS UNSIGNED) DESC":Set.of("profiles","videos").contains(section)?" ORDER BY (records.AuditStatus=0) DESC,CASE WHEN records.AuditStatus=0 THEN records.SubmitTime END DESC,records.AuditTime DESC,CAST(records.AuditID AS UNSIGNED) DESC":TARGETS.containsKey(section)?" ORDER BY records.Status ASC,records.UrgencyLevel DESC,records.ReportTime ASC,CAST(records.ReportID AS UNSIGNED) ASC":section.equals("report-types")?" ORDER BY ReportTypeID":"")+" LIMIT 20 OFFSET "+offset,args.toArray());
+        String orderBy=switch(section){
+            case "users" -> "ORDER BY records.Name COLLATE utf8mb4_zh_0900_as_cs, CAST(records.UID AS UNSIGNED)";
+            case "logs" -> "ORDER BY records.OperationTime DESC,CAST(OperationLogID AS UNSIGNED) DESC";
+            case "profiles", "videos" -> """
+                    ORDER BY (records.AuditStatus=0) DESC,
+                             CASE WHEN records.AuditStatus=0 THEN records.SubmitTime END DESC,
+                             records.AuditTime DESC, CAST(records.AuditID AS UNSIGNED) DESC
+                    """;
+            case "video-list" -> "ORDER BY records.VideoTitle COLLATE utf8mb4_zh_0900_as_cs, CAST(records.VideoID AS UNSIGNED)";
+            // 中文排序默认把“重”读作 zhòng，仅在排序时用同音字“崇”匹配“重复”的 chóng 读音。
+            case "report-types" -> """
+                    ORDER BY CASE WHEN records.ReportTypeName LIKE '重复%'
+                                 THEN CONCAT('崇', SUBSTRING(records.ReportTypeName, 2))
+                                 ELSE records.ReportTypeName
+                            END COLLATE utf8mb4_zh_0900_as_cs, records.ReportTypeID
+                    """;
+            default -> TARGETS.containsKey(section)
+                    ? "ORDER BY records.TotalCount DESC,records.ReportCount DESC,CAST(records.TargetID AS UNSIGNED) ASC"
+                    : "";
+        };
+        var result=db.queryForList("SELECT "+projection+filtered+" "+orderBy+" LIMIT 20 OFFSET "+offset,args.toArray());
         if(TARGETS.containsKey(section)){
+            if(section.equals("report-comments") || section.equals("report-replies"))
+                linkVisibleComments(result,section.equals("report-replies"),a.get("UID"));
             // The alert covers the entire queue even when the table is filtered or paged.
             var urgent=db.queryForMap("""
                     SELECT COUNT(*) objects, COALESCE(SUM(waiting),0) pendingReports
@@ -236,6 +311,34 @@ class AdminController {
         }
         return Map.of("rows",result,"total",count,"page",page,"filters",filters);
     }
+    // A blocked or recently reported comment is hidden for this viewer, not deleted.
+    private void linkVisibleComments(List<Map<String,Object>> rows, boolean replies, Object viewer) {
+        var ids=rows.stream().filter(row -> "active".equals(row.get("TargetState")))
+                .map(row -> row.get("TargetID")).toList();
+        if(ids.isEmpty())return;
+        String query=replies ? """
+                WITH RECURSIVE chain AS (
+                    SELECT t.ReplyID id,t.ReplyTargetID,t.ReplyTargetType,1 depth
+                    FROM replytable t WHERE t.ReplyID IN (:ids) AND t.ReplyStatus='active' AND %s
+                    UNION ALL
+                    SELECT a.id,t.ReplyTargetID,t.ReplyTargetType,a.depth+1
+                    FROM chain a JOIN replytable t ON a.ReplyTargetType=0 AND t.ReplyID=a.ReplyTargetID
+                    WHERE t.ReplyStatus='active' AND a.depth<30
+                )
+                SELECT a.id,c.VideoID FROM chain a
+                JOIN commenttable c ON a.ReplyTargetType=1 AND c.CommentID=a.ReplyTargetID
+                WHERE c.CommentStatus='active' AND %s
+                """.formatted(MysqlVideoCatalog.visibleComment("t","ReplyID",3),MysqlVideoCatalog.visibleComment("c","CommentID",2))
+                : "SELECT c.CommentID,c.VideoID FROM commenttable c WHERE c.CommentID IN (:ids) AND c.CommentStatus='active' AND "
+                        +MysqlVideoCatalog.visibleComment("c","CommentID",2);
+        Map<String,String> links=new HashMap<>();
+        JdbcClient.create(db).sql(query).param("ids",ids).param("viewer",viewer).query(rs -> {
+            String id=rs.getString(1);
+            links.put(id,"/video/"+rs.getString(2)+(replies?"?reply=":"?comment=")+id);
+        });
+        for(var row:rows)row.put("ContentUrl",links.get(row.get("TargetID")));
+    }
+
     @GetMapping("/categories/{categoryId}/videos")
     Map<String,Object> categoryVideos(@PathVariable String categoryId,@RequestParam(defaultValue="1") int page,
             @RequestParam(defaultValue="") String q,HttpServletRequest r){

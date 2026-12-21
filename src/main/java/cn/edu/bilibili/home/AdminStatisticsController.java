@@ -132,11 +132,20 @@ class AdminStatisticsController {
                        COUNT(CASE WHEN TargetType=0 THEN 1 END) profiles
                 FROM audittable WHERE AuditStatus=0
                 """, Map.of(), (rs, row) -> new PendingAudits(rs.getLong("videos"), rs.getLong("profiles")));
+        // Urgency uses the object's lifetime count, while the workload includes only open reports.
         var reports = db.query("""
-                SELECT r.TargetType, COUNT(*) amount FROM reporttable r
-                WHERE r.Status=0 AND %s GROUP BY r.TargetType
+                SELECT TargetType, SUM(waiting) amount,
+                       SUM(IF(total>100,waiting,0)) urgentReports,
+                       SUM(total>100) urgentObjects
+                FROM (
+                    SELECT r.TargetType,r.TargetID,COUNT(*) total,SUM(r.Status=0) waiting
+                    FROM reporttable r WHERE %s
+                    GROUP BY r.TargetType,r.TargetID HAVING SUM(r.Status=0)>0
+                ) queue
+                GROUP BY TargetType ORDER BY TargetType
                 """.formatted(REPORT_TARGETS), Map.of(),
-                (rs, row) -> new PendingReport(rs.getInt("TargetType"), rs.getLong("amount")));
+                (rs, row) -> new PendingReport(rs.getInt("TargetType"), rs.getLong("amount"),
+                        rs.getLong("urgentReports"), rs.getLong("urgentObjects")));
         var waits = db.queryForMap("""
                 SELECT COALESCE(MAX(minutes),0) longest
                 FROM (
@@ -336,7 +345,7 @@ class AdminStatisticsController {
                      List<Period> periods, List<GrowthHour> growthHours, List<PopularVideo> popular, Audience audience, List<VideoTag> tags) {}
     record GrowthHour(int hour, Map<String, Long> metrics) {}
     record PendingAudits(long videos, long profiles) {}
-    record PendingReport(int type, long count) {}
+    record PendingReport(int type, long count, long urgentReports, long urgentObjects) {}
     record Period(LocalDate date, Map<String, Long> metrics) {}
     record PopularVideo(String id, String title, String author, String category, long plays) {}
     record Audience(long platformUsers, long viewers, Map<Integer, Long> gender, Map<String, Long> age, List<ViewingHour> hours) {}

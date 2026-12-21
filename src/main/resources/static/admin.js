@@ -5,17 +5,17 @@
     ['profile','个人资料','个人中心'],
     ['statistics','统计大屏','统计'],
     ['users','用户查询','用户管理','用户查询&资料审核'],['profiles','用户资料审核','用户管理','用户查询&资料审核'],['report-users','举报用户处理','用户管理','举报用户处理'],
-    ['categories','视频分区','视频管理','视频分区'],['videos','视频审核','视频管理','视频查询&审核'],['report-videos','举报视频处理','视频管理','举报视频处理'],
+    ['categories','视频分区','视频管理','视频分区'],['video-list','视频查询','视频管理','视频查询&审核'],['videos','视频审核','视频管理','视频查询&审核'],['report-videos','举报视频处理','视频管理','举报视频处理'],
     ['report-danmaku','举报弹幕管理','互动管理','举报弹幕管理'],['report-comments','举报评论管理','互动管理','举报评论管理'],['report-replies','举报回复管理','互动管理','举报回复管理'],
     ['roles','\u89d2\u8272\u7ba1\u7406','\u7cfb\u7edf\u7ba1\u7406','roles'],['grants','\u7528\u6237\u6388\u6743','\u7cfb\u7edf\u7ba1\u7406','grants'],['report-types','\u4e3e\u62a5\u7c7b\u578b','\u7cfb\u7edf\u7ba1\u7406','report-types'],['logs','\u64cd\u4f5c\u65e5\u5fd7',null]
   ];
-  const labels = {UID:'管理员编号',Name:'管理员名称',IsSuperAdmin:'身份',AccountStatus:'账号状态',RegistrationTime:'创建时间',LastLoginTime:'最后登录',Phone:'手机号',PermissionID:'权限编号',PermissionName:'权限名称',PermissionType:'所属模块',PermissionDescription:'权限说明',GrantUID:'授权人',GrantTime:'授权时间',UID:'用户编号',Name:'昵称',AccountStatus:'账号状态',LevelID:'等级编号',RegistrationTime:'注册时间',AuditID:'审核编号',AuditStatus:'审核状态',AuditReason:'审核意见',AuditTime:'审核时间',UserProfileAuditID:'申请编号',HeadUrl:'头像',Signature:'简介',SubmitTime:'提交时间',VideoTitle:'视频标题',VideoID:'视频编号',VideoDescription:'视频简介',CoverUrl:'封面',VideoContent:'视频内容',CategoryID:'分区编号',CategoryName:'分区名称',CategoryDescription:'分区描述',ReportID:'举报编号',ReportTypeID:'类型编号',TargetID:'目标编号',TargetType:'适用对象',TargetContent:'被举报内容',ReporterName:'举报人',ReportTypeName:'举报类型',ReportTypeDescription:'类型说明',ReportTypeStatus:'类型状态',DetailedDescription:'举报说明',Status:'处理状态',ReportTime:'举报时间',HandleResult:'处理结果',HandleReason:'处理意见',HandleTime:'处理时间',CreationTime:'创建时间',UsageCount:'使用次数',OperationLogID:'日志编号',OperationType:'原始操作类型',OperationResult:'操作结果',OperationDescription:'原始操作说明',OperationTime:'操作时间'};
+  const labels = {UID:'管理员编号',Name:'管理员名称',IsSuperAdmin:'身份',AccountStatus:'账号状态',RegistrationTime:'创建时间',LastLoginTime:'最后登录',Phone:'手机号',PermissionID:'权限编号',PermissionName:'权限名称',PermissionType:'所属模块',PermissionDescription:'权限说明',GrantUID:'授权人',GrantTime:'授权时间',UID:'用户编号',Name:'昵称',AccountStatus:'账号状态',LevelName:'等级',RegistrationTime:'注册时间',AuditID:'审核编号',AuditStatus:'审核状态',AuditReason:'审核意见',AuditTime:'审核时间',UserProfileAuditID:'申请编号',HeadUrl:'头像',Signature:'简介',SubmitTime:'提交时间',VideoTitle:'视频标题',VideoID:'视频编号',VideoDescription:'视频简介',CoverUrl:'封面',VideoContent:'视频内容',CategoryID:'分区编号',CategoryName:'分区名称',CategoryDescription:'分区描述',ReportID:'举报编号',ReportTypeID:'类型编号',TargetID:'目标编号',TargetType:'适用对象',TargetContent:'被举报内容',ReporterName:'举报人',ReportTypeName:'举报类型',ReportTypeDescription:'类型说明',ReportTypeStatus:'类型状态',DetailedDescription:'举报说明',Status:'处理状态',ReportTime:'举报时间',HandleResult:'处理结果',HandleReason:'处理意见',HandleTime:'处理时间',CreationTime:'创建时间',UsageCount:'使用次数',OperationLogID:'日志编号',OperationType:'原始操作类型',OperationResult:'操作结果',OperationDescription:'原始操作说明',OperationTime:'操作时间'};
   Object.assign(labels,{UrgencyLevel:'\u7d27\u6025\u7a0b\u5ea6',IsAdmin:'管理身份',OperationIntroduction:'操作描述',OperatorName:'\u64cd\u4f5c\u4eba',OperatorUID:'\u64cd\u4f5c\u4eba UID'});
   Object.assign(labels,{ReportCount:'举报次数',PendingCount:'待处理',TypeCounts:'举报类型统计'});
-  const columns={logs:['OperationTime','OperatorName','OperationIntroduction','OperationResult'],users:['UID','Name','Phone','AccountStatus','LevelID'],profiles:['AuditID','UID','Name','Signature','AuditTime','SubmitTime','AuditStatus'],videos:['AuditID','VideoID','VideoTitle','UID','AuditTime','SubmitTime','AuditStatus'],categories:['CategoryID','CategoryName','CategoryDescription','VideoCount'], 'report-types':['ReportTypeID','ReportTypeName','TargetType','ReportTypeStatus','UsageCount','CreationTime']};
+  const columns={logs:['OperationTime','OperatorName','OperationIntroduction','OperationResult'],users:['UID','Name','Phone','AccountStatus','LevelName'],profiles:['Name','Signature','AuditTime','SubmitTime','AuditStatus'],'video-list':['VideoTitle','UploaderName','CategoryTitle','UploadTime','VideoStatus','RemovalReason'],videos:['VideoTitle','UploaderName','AuditTime','SubmitTime','AuditStatus'],categories:['CategoryID','CategoryName','CategoryDescription','VideoCount'], 'report-types':['ReportTypeName','TargetType','ReportTypeStatus','UsageCount','CreationTime']};
   const editFields={profile:['Name'],categories:['CategoryName','CategoryDescription'],'report-types':['ReportTypeName','ReportTypeDescription','TargetType','ReportTypeStatus']};
   Object.assign(labels,{PendingAuditID:'申请编号',VideoDuration:'视频时长（秒）',CompilationID:'所属合集',CategoryTitle:'所属分区',CompilationTitle:'所属合集',Statement:'创作声明',PendingTags:'申请标签',GrantedCount:'已授权管理员数',VideoStatus:'视频状态',VisibleStatus:'可见范围'});
-  const listTitles = {roles:'\u89d2\u8272\u4e0e\u6743\u9650',profile:'账号信息',admins:'管理员列表',permissions:'权限类型',grants:'授权明细',users:'用户列表',profiles:'资料审核列表',videos:'视频审核列表',categories:'分区列表','report-types':'举报类型列表',logs:'操作记录'};
+  const listTitles = {roles:'\u89d2\u8272\u4e0e\u6743\u9650',profile:'账号信息',admins:'管理员列表',permissions:'权限类型',grants:'授权明细',users:'用户列表',profiles:'资料审核列表','video-list':'视频列表',videos:'视频审核列表',categories:'分区列表','report-types':'举报类型列表',logs:'操作记录'};
   const createNames = {permissions:'新增权限',grants:'授予权限',categories:'新增分区','report-types':'新增举报类型'};
   const icons = {
     '个人中心':'M20 21v-2a6 6 0 0 0-12 0v2M14 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8',
@@ -51,6 +51,8 @@
     if(v==null||v==='')return '—';
     if(k==='IsSuperAdmin')return Number(v)===1?'超级管理员':'普通管理员';
     if(['AccountStatus','AccountStatus'].includes(k))return v==='active'?'启用':'禁用';
+    if(k==='VideoStatus')return ({draft:'草稿',published:'已发布',removed:'已下架'})[v]||v;
+    if(k==='VisibleStatus')return v==='public'?'公开':'仅自己可见';
     if(k==='AuditStatus')return ['待审核','已通过','已退回'][v]??v;
     if(k==='Status')return Number(v)?'已处理':'待处理';
     if(k==='ReportTypeStatus')return Number(v)?'启用':'禁用';
@@ -65,6 +67,7 @@
   }
   function statusClass(k,v){
     if(v==null)return '';
+    if(k==='VideoStatus')return ({draft:'is-pending',published:'is-positive',removed:'is-negative'})[v]||'';
     if(k==='AuditStatus')return ['is-pending','is-positive','is-negative'][Number(v)]||'';
 
     if(k==='Status')return Number(v)?'is-positive':'is-pending';
@@ -76,6 +79,7 @@
   function badge(k,v){return node('span',format(k,v),'admin-status '+statusClass(k,v));}
   function empty(title,detail,action){const box=node('div',null,'admin-empty');box.append(icon('empty'),node('strong',title),node('p',detail));if(action)box.append(button('重新加载',action));return box;}
   function variants(){
+    if(section==='video-list')return [['','全部视频'],['published','已发布'],['removed','已下架']];
     if(['profiles','videos'].includes(section))return [['','全部申请'],['0','待审核'],['1','已通过'],['2','已退回']];
     if(section.startsWith('report-')&&section!=='report-types')return [['','全部举报'],['0','待处理'],['1','已处理']];
     if(['admins','users'].includes(section))return [['','全部账号'],['active','已启用'],['banned','已禁用']];
@@ -112,9 +116,35 @@
     const count=Number(summary?.pendingReports)||0;
     $('report-alert').hidden=!count;
     if(!count)return;
+    $('report-alert-links').hidden=true;
     $('report-alert-count').textContent=count.toLocaleString('zh-CN');
     $('report-alert-scope').textContent='涉及 '+summary.objects+' '+reportUnit();
     $('report-alert-action').hidden=$('admin-state').value==='0'&&urgencyFilter==='high'&&!$('admin-search').elements.q.value.trim();
+  }
+  function updateDashboardAlert(reports){
+    if(section!=='statistics')return;
+    const links=$('report-alert-links');
+    const allowed=pendingReportQueues();
+    let pending=0,objects=0;
+    const entries=[];
+    for(const item of reports){
+      const key=reportQueues.get(item.type);
+      if(!allowed.includes(key)||!(item.urgentReports>0))continue;
+      pending+=item.urgentReports;
+      objects+=item.urgentObjects;
+      const link=node('a',reportSubjects[key]+' '+item.urgentReports.toLocaleString('zh-CN')+' 条');
+      link.href='/admin/'+key+'?state=0&urgency=high';
+      link.setAttribute('aria-label','查看'+item.urgentReports+'条紧急'+reportSubjects[key]+'举报');
+      link.append(node('span','›'));
+      entries.push(link);
+    }
+    $('report-alert').hidden=!pending;
+    if(!pending)return;
+    $('report-alert-count').textContent=pending.toLocaleString('zh-CN');
+    $('report-alert-scope').textContent='涉及 '+objects.toLocaleString('zh-CN')+' 个对象';
+    $('report-alert-action').hidden=true;
+    links.replaceChildren(...entries);
+    links.hidden=false;
   }
   function syncTabs(){
     for(const tab of $('admin-tabs').children)tab.setAttribute('aria-pressed',String(tab.dataset.value===$('admin-state').value));
@@ -129,7 +159,7 @@
     setupLogFilters();
   }
   let logOperators=[];
-  Object.assign(labels,{VideoCount:'视频数量'});
+  Object.assign(labels,{VideoCount:'视频数量',UploaderName:'投稿人',UploadTime:'发布时间',RemovalReason:'下架原因'});
   function renderLogOperators(){
     const input=$('admin-log-operator'),list=$('admin-log-operators');
     const query=input.value.trim().toLowerCase();
@@ -344,6 +374,7 @@
     }
     const statistics = section === 'statistics';
     const dashboard = $('admin-statistics');
+    const reportAlert = $('report-alert');
     $('admin-records').hidden = statistics;
     dashboard.hidden = !statistics;
     if (statistics) {
@@ -353,18 +384,24 @@
         const queues=pendingReportQueues();
         return reports.filter(item=>item.count>0).map(item=>reportQueues.get(item.type))
           .find(queue=>queues.includes(queue)) || queues[0];
-      });
+      }, updateDashboardAlert);
+      // Fullscreen only includes descendants of the dashboard.
+      dashboard.prepend(reportAlert);
       return;
     }
+    if(document.fullscreenElement===dashboard)document.exitFullscreen().catch(()=>{});
+    if(dashboard.contains(reportAlert))dashboard.before(reportAlert);
     dashboard.replaceChildren();
     $('admin-create').hidden=!createNames[section]||!can('create');$('admin-create').textContent='+ '+(createNames[section]||'新增');$('admin-search').hidden=section==='profile';$('admin-pagination').hidden=section==='profile';
-    $('admin-search').elements.q.placeholder=section==='videos'?'搜索审核编号、视频标题或投稿人编号':section==='profiles'?'搜索审核编号、用户编号或昵称':'搜索编号、名称或内容';
+    $('admin-search').elements.q.placeholder=section==='video-list'?'搜索视频编号、标题、投稿人或分区':section==='videos'?'搜索审核编号、视频标题或投稿人编号':section==='profiles'?'搜索审核编号、用户编号或昵称':'搜索编号、名称或内容';
     const reports=Boolean(reportSubjects[section]);
     $('admin-records').classList.toggle('report-workspace',reports);
     $('report-urgency').hidden=!reports;
     for(const item of $('report-urgency').children)item.setAttribute('aria-pressed',String(item.dataset.level===urgencyFilter));
     if(reports)$('admin-search').elements.q.placeholder='搜索编号、内容或举报类型';
     setupFilters();
+    const category=$('video-category');
+    category.hidden=section!=='video-list';
     if(view.query!==undefined)$('admin-search').elements.q.value=view.query;
     if(view.state!==undefined){$('admin-state').value=view.state;syncTabs();}
     if(view.logs){
@@ -382,6 +419,11 @@
     try{
       const fields=$('admin-search').elements;
       const params=new URLSearchParams({page,state:$('admin-state').value});
+      if(section==='video-list'){
+        const categoryId=view.categoryId??category.value;
+        if(categoryId)params.set('categoryId',categoryId);
+      }
+      if(view.record)params.set('record',view.record);
       if(reports&&urgencyFilter)params.set('urgency',urgencyFilter);
       if(section==='logs'){
         for(const name of ['operator','type','startDate','endDate'])params.set(name,fields[name].value);
@@ -394,6 +436,16 @@
       }else params.set('q',fields.q.value);
       const result=await api(section+'?'+params);
       if(ticket!==sequence)return;
+      if(section==='video-list'){
+        const options=result.filters.categories.map(c=>new Option(c.CategoryName,c.CategoryID));
+        category.replaceChildren(new Option('全部分区',''),...options);
+        const selected=params.get('categoryId');
+        if(selected&&!options.some(option=>option.value===selected)){
+          page=1;
+          return load();
+        }
+        category.value=selected||'';
+      }
       if(reports)updateReportAlert(result.urgent);
       rows=result.rows;
       total=result.total;
@@ -407,6 +459,11 @@
         rows=rows.map(row=>({...row,OperationIntroduction:logIntroduction(row)}));
       }
       render();
+      if(view.record){
+        delete view.record;
+        history.replaceState(history.state,'',location.pathname);
+        if(rows.length===1)detail(rows[0]);
+      }
       if(reports){
         content.dataset.reportSection=section;
         // Keep the current filter on reload without copying the search term to the URL.
@@ -438,15 +495,56 @@
     if(reportSubjects[section])return renderReports(root);
     if(section==='users')return renderUsers(root);
     if(section==='categories')return renderCategories(root);
-    const cols=section==='report-types' && $('admin-state').value!==''
-      ? columns[section].filter(key=>key!=='ReportTypeStatus')
-      : columns[section];
+    const cols=columns[section];
     const table=node('table'),head=node('tr'),thead=node('thead'),body=node('tbody');
     if(section==='report-types')table.className='admin-report-types';
     if(section==='logs')table.className='admin-logs-table';
-    cols.concat('操作').forEach(k=>{const th=node('th',k==='AuditTime'&&['profiles','videos'].includes(section)&&$('admin-state').value==='2'?'退回时间':labels[k]||k);th.scope='col';head.append(th);});thead.append(head);table.append(thead);
     const auditSection=['profiles','videos'].includes(section);
-    rows.forEach(row=>{const tr=node('tr');cols.forEach(k=>{const td=node('td');const titleKey=section==='videos'?k==='VideoTitle':section==='profiles'&&k==='Name';if(titleKey){const title=node('a',format(k,row[k]),'admin-title-link');title.href='/admin/'+section+'?audit='+encodeURIComponent(row.AuditID||'');title.onclick=event=>{event.preventDefault();detail(row);};td.append(title);}else{const text=/Status|Result/.test(k)?badge(k,row[k]):node('span',format(k,row[k]),'cell'+(/ID$|Time$/.test(k)?' cell-number':''));text.title=format(k,row[k]);td.append(text);}tr.append(td);});
+    if(section==='video-list')table.className='admin-video-list';
+    const showActions=section!=='video-list'&&(section!=='report-types'||['edit','enable','disable'].some(can));
+    const headers=showActions?cols.concat('操作'):cols;
+    for(const key of headers){
+      const returned=key==='AuditTime'&&auditSection&&$('admin-state').value==='2';
+      const th=node('th',returned?'退回时间':key==='ReportTypeName'?'举报类型名称':labels[key]||key);
+      th.scope='col';
+      if(key==='ReportTypeName'||(section==='video-list'&&key==='VideoTitle')){
+        th.setAttribute('aria-sort','ascending');
+        th.title='按名称拼音首字母 A–Z 排序';
+      }
+      head.append(th);
+    }
+    thead.append(head);
+    table.append(thead);
+    rows.forEach(row=>{
+      const tr=node('tr');
+      for(const key of cols){
+        const td=node('td'),value=format(key,row[key]);
+        let text;
+        if(key==='Name'||key==='VideoTitle'){
+          text=recordName(row);
+        }else if(key==='UploaderName'){
+          text=identity(value,'UID '+row.UID,'/space/'+row.UID);
+        }else if(key==='ReportTypeName'){
+          text=node('a',value,'cell admin-content-link');
+          text.href='#admin-dialog';
+          text.setAttribute('aria-haspopup','dialog');
+          text.onclick=event=>{
+            event.preventDefault();
+            detail(row);
+          };
+        }else if(/Status|Result/.test(key)){
+          text=badge(key,row[key]);
+        }else{
+          text=node('span',value,'cell'+(/ID$|Time$/.test(key)?' cell-number':''));
+        }
+        if(key==='VideoStatus'&&row.VideoStatus==='published'&&row.VisibleStatus==='private')text.textContent='仅自己可见';
+        text.title=text.textContent||value;
+        td.append(text);
+        if(key==='ReportTypeName')td.append(node('small','编号 '+row.ReportTypeID,'cell-number'));
+        tr.append(td);
+      }
+      body.append(tr);
+      if(!showActions)return;
       const td=node('td'),actions=node('div',null,'row-actions');if(section!=='report-types'&&!auditSection)actions.append(button('查看详情',()=>detail(row)));
       if(editFields[section]&&section!=='grants'&&can('edit'))actions.append(button('编辑',()=>edit(row)));
       if(section==='categories')actions.append(button('分区视频',()=>categoryVideos(row)));
@@ -457,7 +555,7 @@
       }
       if(section==='admins'&&Number(row.IsSuperAdmin)===0)actions.append(button(row.AccountStatus==='active'?'禁用':'启用',()=>confirmAction(row,'status'),row.AccountStatus==='active'?'destructive':''));
       if(['profiles','videos'].includes(section)&&Number(row.AuditStatus)===0&&(can('approve')||can('reject')))actions.append(button('去审核',()=>review(row)));
-      td.append(actions);tr.append(td);body.append(tr);
+      td.append(actions);tr.append(td);
     });table.append(body);root.append(table);
   }
   function id(row){return String(row[({profile:'UID',admins:'UID',permissions:'PermissionID',grants:'UID',categories:'CategoryID','report-types':'ReportTypeID',profiles:'AuditID',videos:'AuditID'}[section])||'ReportID']||'');}
@@ -741,6 +839,32 @@
   function urgency(total){
     return total>100 ? ['high','紧急'] : total>50 ? ['medium','优先'] : ['normal','普通'];
   }
+  // Keep the working page (including open dialogs and unsaved form fields) alive.
+  const returnChannel=typeof BroadcastChannel==='function'
+    ?new BroadcastChannel('admin-return-'+crypto.getRandomValues(new Uint32Array(4)).join('-')):null;
+  if(returnChannel){
+    returnChannel.onmessage=({data})=>{
+      if(data?.type!=='return'||data.section!==section||!account||data.uid!==String(account.UID))return;
+      window.focus();
+      returnChannel.postMessage({type:'ready',request:data.request});
+    };
+  }
+  document.addEventListener('click',event=>{
+    const link=event.target.closest('a[href]');
+    if(!link||event.defaultPrevented||event.button!==0||event.altKey||event.shiftKey||!account)return;
+    if(link.origin!==location.origin||!/^\/(?:$|video\/|space\/)/.test(link.pathname))return;
+    const tab=window.open('about:blank','_blank');
+    if(!tab)return;
+    event.preventDefault();
+    tab.opener=null;
+    try{
+      tab.sessionStorage.setItem('admin-return',JSON.stringify({
+        channel:returnChannel?.name,section,uid:String(account.UID)
+      }));
+    }catch{/* Storage may be unavailable in private browsing. */}
+    tab.location.replace(link.href);
+  });
+
   function contentLink(title,url){
     const a=node('a',title,'admin-content-link');
     a.href=url;a.target='_blank';a.rel='noopener';a.title=title;
@@ -761,25 +885,74 @@
     }
     body.append(tr);
   }
+  function identity(title,subtitle,url='',state='',application=null){
+    const box=node('div',null,'report-object');
+    const name=url?contentLink(title,url):application?node('a',title,'admin-content-link'):node('span',title,'admin-record-name');
+    if(application){
+      name.href='#admin-dialog';
+      name.setAttribute('aria-haspopup','dialog');
+      name.onclick=event=>{
+        event.preventDefault();
+        detail(application);
+      };
+    }
+    const meta=node('small',subtitle);
+    if(state)meta.append(node('span',state,'target-state resolved'));
+    box.append(name,meta);
+    return box;
+  }
+  function recordName(row){
+    const profile=section==='profiles'||section==='users';
+    const audit=section==='profiles'||section==='videos';
+    const approved=!audit||Number(row.AuditStatus)===1;
+    const subtitle=(profile?'UID '+row.UID:'视频编号 '+row.VideoID)+(audit?' · 审核编号 '+row.AuditID:'');
+    if(audit&&Number(row.AuditStatus)===2){
+      return identity(profile?row.Name:row.VideoTitle,subtitle,'',profile&&row.AccountStatus==='banned'?'已禁用':'',row);
+    }
+    if(profile){
+      const banned=row.AccountStatus==='banned';
+      let url='';
+      if(approved){
+        if(!banned)url='/space/'+row.UID;
+        else if(section==='users'||account.permissions.includes('users'))url='/admin/users?record='+row.UID;
+        else url='/admin/profiles?record='+row.AuditID;
+      }
+      return identity(row.Name,subtitle,url,banned?'已禁用':'');
+    }
+    const published=row.VideoStatus==='published';
+    let url='';
+    if(approved&&(published||row.VideoStatus==='removed')){
+      url=published&&row.VisibleStatus==='public'?'/video/'+row.VideoID:'/admin/video-list?record='+row.VideoID;
+    }
+    return identity(row.VideoTitle,subtitle,url,audit&&row.VideoStatus==='removed'?'已下架':'');
+  }
   function renderUsers(root){
     const manage=Number(account.IsSuperAdmin)===1;
-    const body=startTable(root,'admin-user-list',['UID','用户名','手机号','等级','禁用原因',...(manage?['授权']:[])]);
+    const body=startTable(root,'admin-user-list',['用户名','手机号','等级','禁用原因',...(manage?['授权']:[])]);
+    const heading=body.parentElement.tHead.rows[0].cells[0];
+    heading.setAttribute('aria-sort','ascending');
+    heading.title='按用户名拼音首字母 A–Z 排序';
     for(const row of rows){
-      const name=contentLink(row.Name,'/space/'+row.UID);
+      const name=recordName(row);
       const reason=node('div',null,'user-ban-reason');
       const banned=row.AccountStatus==='banned';
-      if(banned)reason.append(badge('AccountStatus',row.AccountStatus),node('span',row.BanReason||'未记录原因'));
+      if(banned)reason.append(node('span',row.BanReason||'未记录原因'));
       else reason.append('—');
       const actions=node('div',null,'row-actions');
-      if(manage&&!banned)actions.append(button(Number(row.IsAdmin)?'配置授权':'设为管理员',()=>navigate('grants',false,row.UID)));
-      cells(body,row.UID,name,row.Phone,'Lv'+row.LevelID,reason,...(manage?[actions]:[]));
+      if(manage&&!banned)actions.append(button(Number(row.IsAdmin)?'配置授权':'设为管理员',()=>navigate('grants',{uid:row.UID})));
+      cells(body,name,row.Phone,row.LevelName || '—',reason,...(manage?[actions]:[]));
     }
   }
   function resolvedReport(row){
     return row.TargetState==='removed'||row.TargetState==='banned';
   }
+  function deletedTarget(row){
+    return row.TargetState===null || (row.TargetState==='removed'&&section!=='report-videos');
+  }
   function targetLabel(row){
-    if(row.TargetState==='removed')return section==='report-videos'?'已下架':'已删除';
+    if(deletedTarget(row))return '已删除';
+    if(row.TargetState==='removed')return '已下架';
+    if(row.TargetState==='active'&&!row.ContentUrl&&['report-comments','report-replies'].includes(section))return '前台暂不可见';
     return ({banned:'已禁用',private:'仅自己可见',draft:'草稿',public:'公开中',active:''})[row.TargetState]??'对象不可用';
   }
   function canDecide(row){
@@ -787,6 +960,7 @@
   }
   function reportTitle(row){
     const title=row.TargetContent||'原内容不可用';
+    if(deletedTarget(row))return node('span',title,'admin-content-link deleted-content');
     // A removed video is not publicly playable. The protected media endpoint is for review only.
     if(section==='report-videos'&&row.TargetState&&row.TargetState!=='public'){
       const preview=contentLink(title,'/api/admin/report-videos/'+row.ReportID+'/media/stream');
@@ -806,7 +980,7 @@
     const total=Number(row.TotalCount),waiting=Number(row.PendingCount);
     $('admin-dialog-title').append(node('small','共 '+total.toLocaleString('zh-CN')+' 条'));
     const fields=$('admin-fields'),title=node('div',null,'report-full-title');
-    title.append(reportTitle(row),node('small','#'+row.TargetID));
+    title.append(reportTitle(row),reportTargetMeta(row,'#'+row.TargetID));
     const tabs=node('div',null,'report-review-tabs');
     tabs.setAttribute('role','group');
     tabs.setAttribute('aria-label','举报记录范围');
@@ -880,21 +1054,30 @@
     }
     return box;
   }
+  function reportTargetMeta(row,subject){
+    const meta=node('small',subject);
+    const state=targetLabel(row);
+    if(state){
+      const label=node('span',state,'target-state');
+      if(deletedTarget(row))label.classList.add('deleted');
+      else if(resolvedReport(row))label.classList.add('resolved');
+      meta.append(label);
+    }
+    return meta;
+  }
   function reportObject(row){
     const box=node('div',null,'report-object');
     const subject=section==='report-users'?'UID '+row.TargetID:reportSubjects[section]+' #'+row.TargetID;
-    const meta=node('small',subject);
-    const state=targetLabel(row);
-    if(state)meta.append(node('span',state,resolvedReport(row)?'target-state resolved':'target-state'));
-    box.append(reportTitle(row),meta);
+    box.append(reportTitle(row),reportTargetMeta(row,subject));
     return box;
   }
   function renderReports(root){
     const filter=$('admin-state').value,all=filter==='',queue=filter==='0';
     const columns=[['被举报'+reportSubjects[section],'subject'],[queue?'待处理举报':'累计举报 ↓','total'],
       [queue?'待处理类型及次数':'举报类型及次数','types']];
-    if(all)columns.push(['待处理数','pending'],['处理状态','status']);
-    if(!queue)columns.push(['处理时间','time']);
+    if(all)columns.push(['待处理数','pending']);
+    columns.push(['处理状态','status']);
+    columns.push([queue?'提交时间':'处理时间','time']);
     columns.push(['操作','actions']);
     const body=startTable(root,'admin-report-groups',columns.map(([title])=>title));
     const headings=body.parentElement.tHead.rows[0].cells;
@@ -920,16 +1103,17 @@
       if(all){
         const amount=waiting?button(waiting.toLocaleString('zh-CN'),()=>openReports(row,'','0'),'report-pending-count'):node('span','0','report-zero');
         if(waiting)amount.setAttribute('aria-label','查看 '+waiting+' 条待处理举报');
-        values.push(amount,node('span',waiting?'待处理':'已处理','report-state '+(waiting?'waiting':'done')));
+        values.push(amount);
       }
-      if(!queue){
-        const time=node('time',null,'report-time');
-        if(!waiting&&row.HandleTime){
-          const stamp=String(row.HandleTime).replace('T',' ');
-          time.append(stamp.slice(0,10),node('small',stamp.slice(11,19)));
-        }else time.append('—');
-        values.push(time);
-      }
+      values.push(node('span',waiting?'待处理':'已处理','report-state '+(waiting?'waiting':'done')));
+      const time=node('time',null,'report-time');
+      const timestamp=queue?row.PendingSubmitTime:row.HandleTime;
+      if(timestamp){
+        const stamp=String(timestamp).replace('T',' ');
+        if(queue)time.title='当前待处理举报中最早的提交时间';
+        time.append(stamp.slice(0,10),node('small',stamp.slice(11,19)));
+      }else time.append('—');
+      values.push(time);
       const actions=node('div',null,'row-actions report-actions');
       if(canDecide(row)){
         const action=button(resolvedReport(row)?'合并结案':'处理',()=>decideReport(row),'report-action');
@@ -1018,7 +1202,13 @@
       $('admin-fields').append(more);
     }
   }
-  function detail(row){open(isReviewSection()?reviewTitle(row):'记录详情');pending=null;$('admin-save').hidden=true;$('admin-cancel').textContent='关闭';details(row);
+  function detail(row){
+    const title=section==='report-types'?'举报类型详情':section==='video-list'?'视频详情':section==='users'?'用户详情':'记录详情';
+    open(isReviewSection()?reviewTitle(row):title);
+    pending=null;
+    $('admin-save').hidden=true;
+    $('admin-cancel').textContent='关闭';
+    details(row);
   }
   function changePhone(){
     open('修改手机号','确认修改');
@@ -1118,7 +1308,7 @@
     pending={id:id(row),section,targetId:String(row.TargetID),targetState:row.TargetState,scope:'group',pendingCount:String(row.PendingCount)};
     const fields=$('admin-fields');
     const target=node('div',null,'decision-target');
-    target.append(reportTitle(row),node('small',subject+' #'+row.TargetID+(targetLabel(row)?' · '+targetLabel(row):'')));
+    target.append(reportTitle(row),reportTargetMeta(row,subject+' #'+row.TargetID));
     const summary=node('section',null,'decision-summary');
     const types=reportTypes(row.TypeCounts).filter(t=>t.pending>0).sort((a,b)=>b.pending-a.pending);
     const onlyOne=Number(row.PendingCount)===1;
@@ -1185,6 +1375,7 @@
     const form=$('admin-search');
     view.page=page;
     view.query=form.elements.q.value;
+    if(section==='video-list')view.categoryId=$('video-category').value;
     view.state=$('admin-state').value;
     view.urgency=urgencyFilter;
     view.scroll=window.scrollY;
@@ -1225,9 +1416,10 @@
     workspace.delete(key);
     if(key!==section){paintWorkspace();return;}
     const next=keys[i+1]||keys[i-1]||'statistics';
-    navigate(next,false,'','replace');
+    navigate(next,{mode:'replace'});
   }
-  function navigate(next,pendingOnly=false,uid='',mode='push'){
+  function navigate(next,{state,urgency,uid='',mode='push'}={}){
+    const pendingOnly=state==='0';
     if($('admin-save').disabled)return;
     const explicit=pendingOnly||uid;
     if(next===section&&!explicit&&mode==='push')return;
@@ -1236,13 +1428,14 @@
     section=next;
     const view=(mode==='pop'&&savedReportView(next))||(!explicit&&workspace.get(next))||{};
     if(uid)view.uid=uid;
+    if(pendingOnly&&urgency==='high'&&reportSubjects[next]&&mode!=='pop')view.urgency='high';
     workspace.set(next,view);
     if(mode!=='pop'){
-      const query=view.uid?'?uid='+encodeURIComponent(view.uid):pendingOnly?'?state=0':'';
+      const query=view.uid?'?uid='+encodeURIComponent(view.uid):pendingOnly?'?state=0'+(view.urgency==='high'?'&urgency=high':''):'';
       history[mode==='replace'?'replaceState':'pushState']({},'','/admin/'+next+query);
     }
     page=view.page||1;
-    urgencyFilter=view.urgency||'';
+    urgencyFilter=view.urgency??(urgency==='high'&&reportSubjects[next]?'high':'');
     $('admin-search').reset();
     $('admin-state').dataset.section='';
     paintWorkspace();
@@ -1261,8 +1454,10 @@
       }
     }catch{}
     const saved=savedReportView(section);
-    workspace.set(section,saved||{uid:new URLSearchParams(location.search).get('uid')});
+    const params=new URLSearchParams(location.search);
+    workspace.set(section,saved||{uid:params.get('uid'),record:params.get('record')});
     if(saved){page=saved.page;urgencyFilter=saved.urgency;}
+    else if(reportSubjects[section]&&new URLSearchParams(location.search).get('urgency')==='high')urgencyFilter='high';
     paintWorkspace();
     $('workspace-tabs').addEventListener('wheel',e=>{
       const strip=e.currentTarget;
@@ -1273,12 +1468,13 @@
       const link=e.target.closest('a[href^="/admin/"]');
       if(!link||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
       e.preventDefault();
-      navigate(link.pathname.split('/')[2],new URL(link.href).searchParams.get('state')==='0');
+      const params=new URL(link.href).searchParams;
+      navigate(link.pathname.split('/')[2],{state:params.get('state'),urgency:params.get('urgency')});
     });
   }
   function buildNav(){
     const nav=$('admin-nav');nav.replaceChildren();const caption=node('div','管理工作台','admin-nav-caption');caption.prepend(icon('系统管理'));nav.append(caption);const menus=node('div',null,'admin-nav-scroll');nav.append(menus);let groupName='',container=menus;
-    for(const s of sections){if(s[3]&&!account.permissions.includes(s[0]))continue;
+    for(const s of sections){if(s[3]&&!account.permissions.includes(s[0]==='video-list'?'videos':s[0]))continue;
       if(s[2]&&s[2]!==groupName){groupName=s[2];const group=node('details',null,'studio-nav-group'),summary=node('summary',s[2]);summary.prepend(icon(s[2]));group.append(summary);group.open=s[2]===(sections.find(item=>item[0]===section)||[])[2];menus.append(group);container=group;}
       const link=node('a',s[1]);link.href='/admin/'+s[0];link.dataset.section=s[0];link.onclick=e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();navigate(s[0]);};
       if(s[0]==='logs'){link.classList.add('admin-logs-link');link.prepend(icon('logs'));nav.append(link);}else container.append(link);
@@ -1327,11 +1523,14 @@
   });
   $('admin-close').onclick=$('admin-cancel').onclick=()=>$('admin-dialog').close();$('admin-create').onclick=()=>edit();
   setupUrgency();
+  $('video-category').onchange=()=>{page=1;load();};
   $('admin-search').onsubmit=e=>{e.preventDefault();page=1;load();};$('admin-reset').onclick=()=>{const state=$('admin-state').value;$('admin-search').reset();if(reportSubjects[section]){$('admin-state').value=state;urgencyFilter='';}page=1;load();};
   $('admin-logout').onclick=async()=>{const b=$('admin-logout');b.disabled=true;try{await api('logout',{});location.replace('/');}catch(e){notice(e.message);b.disabled=false;}};
   window.onpopstate=()=>{
     const params=new URLSearchParams(location.search);
-    navigate(location.pathname.split('/')[2]||'statistics',params.get('state')==='0',params.get('uid')||'','pop');
+    navigate(location.pathname.split('/')[2]||'statistics',{
+      state:params.get('state'),urgency:params.get('urgency'),uid:params.get('uid'),mode:'pop'
+    });
   };
   api('me').then(a=>{account=a;$('admin-name').textContent=a.Name;$('admin-avatar').textContent=a.Name.slice(0,1);$('admin-role').textContent=Number(a.IsSuperAdmin)===1?'超级管理员':'普通管理员';if(a.roles?.length)$('admin-role').textContent=a.roles.map(r=>r.RoleName).join(' / ');$('admin-role').title=$('admin-role').textContent;$('admin-logout').hidden=false;buildNav();startWorkspace();load(workspace.get(section));}).catch(e=>{notice(e.message);$('admin-content').replaceChildren(empty('暂时无法加载管理中心',e.message));});
 })();
