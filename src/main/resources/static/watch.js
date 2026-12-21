@@ -434,31 +434,53 @@ async function loadWatchPage() {
     }
     showTimedDanmaku();
   });
-  function showTimedDanmaku() {
-    if (!enabled || player.seeking) return;
+  // A timeupdate may arrive after seeking becomes false but before seeked.
+  let awaitingSeek = false;
+  function showTimedDanmaku(restore = false) {
+    if (!enabled || player.seeking || awaitingSeek) return;
     const time = player.currentTime;
     if (shieldMenu.hidden && activeDanmaku && modeOf(activeDanmaku) !== 'scroll' && time >= activeDanmaku.timestamp + fixedDanmakuSeconds) hideDanmakuActions();
     tracks.expireFixed(time);
     if (activeLine) return;
-    let placed = 0;
-    for (const d of historicalRows ?? danmaku) {
-      if (placed >= watchPreferences.limit()) break;
+    let rows = historicalRows ?? danmaku;
+    const rate = player.playbackRate || 1;
+    if (restore) {
+      // Skip distant rows before measuring text. Allow two em per character at
+      // the largest font setting (33px or 3.3cqw). Tracks check the exact width.
+      const width = Math.max(1, overlay.clientWidth);
+      const travel = watchPreferences.travelSeconds() * rate;
+      const charWidth = 2 * Math.max(33, width * 0.033);
+      rows = rows.filter(d => d.timestamp <= time && time - d.timestamp < (modeOf(d) === 'scroll'
+        ? travel * (1 + d.content.length * charWidth / width) : fixedDanmakuSeconds))
+        .sort((a, b) => a.timestamp - b.timestamp);
+    }
+    let placed = 0, previousTimestamp;
+    for (const d of rows) {
+      if (d.timestamp > time || shown.has(d.id)) continue;
       const mode = modeOf(d);
-      const lifetime = mode === 'scroll' ? 0.6 : fixedDanmakuSeconds;
-      if (d.timestamp > time || time >= d.timestamp + lifetime || shown.has(d.id)) continue;
+      const age = time - d.timestamp;
+      if (mode === 'scroll' ? !restore && age >= 0.6 : age >= fixedDanmakuSeconds) continue;
+      // Rebuild multiple seconds of traffic without imposing one tick's limit on all of them.
+      if (restore && previousTimestamp !== d.timestamp) placed = 0;
+      previousTimestamp = d.timestamp;
+      if (placed >= watchPreferences.limit()) {
+        if (!restore) break;
+        continue;
+      }
       if (!watchSidebar.allowed(d) || !watchPreferences.allows(mode, d.color)) continue;
-      if (displayDanmaku(d, mode)) { shown.add(d.id); placed++; }
+      const elapsed = restore && mode === 'scroll' ? age / rate : 0;
+      if (displayDanmaku(d, mode, elapsed)) { shown.add(d.id); placed++; }
     }
   }
   const modeOf = row => row.mode === 'top' || row.mode === 'bottom' ? row.mode : 'scroll';
-  function displayDanmaku(d, mode) {
+  function displayDanmaku(d, mode, elapsed = 0) {
     if (hiddenDanmaku.has(String(d.id))) return false;
     const line = node('span', 'flying-danmaku' + (ownsDanmaku(d) ? ' own-danmaku' : ''), d.content);
     line.dataset.userId = d.userId;
     line.dataset.danmakuId = d.id;
     if (/^#[\da-f]{6}$/i.test(d.color)) line.style.color = d.color;
     watchPreferences.decorate(line, d.size);
-    if (!tracks.add(line, mode, watchPreferences.travelSeconds(), mode === 'scroll' ? undefined : d.timestamp + fixedDanmakuSeconds)) return false;
+    if (!tracks.add(line, mode, watchPreferences.travelSeconds(), mode === 'scroll' ? undefined : d.timestamp + fixedDanmakuSeconds, elapsed)) return false;
     line.tabIndex = 0; line.setAttribute('aria-label', d.content + '，查看弹幕操作');
     line.addEventListener('mouseenter', () => showDanmakuActions(d, line)); line.addEventListener('focus', () => showDanmakuActions(d, line));
     line.addEventListener('mouseleave', delayHideActions); line.addEventListener('blur', delayHideActions);
@@ -467,8 +489,14 @@ async function loadWatchPage() {
     return true;
   }
   player.addEventListener('loadedmetadata', () => { el('play-time').textContent = clock(player.currentTime) + ' / ' + clock(player.duration); });
-  player.addEventListener('seeking', () => { clearOnscreenDanmaku(); shown.clear(); lastTick = performance.now(); });
-  player.addEventListener('seeked', () => { lastVideoTime = player.currentTime; lastTick = performance.now(); showTimedDanmaku(); });
+  player.addEventListener('seeking', () => { awaitingSeek = true; clearOnscreenDanmaku(); shown.clear(); lastTick = performance.now(); });
+  player.addEventListener('seeked', () => {
+    awaitingSeek = false;
+    lastVideoTime = player.currentTime;
+    lastTick = performance.now();
+    shell.classList.toggle('paused-danmaku', player.paused);
+    showTimedDanmaku(true);
+  });
   seek.oninput = () => {
     if (!Number.isFinite(player.duration) || player.duration <= 0) return;
     const value = Number(seek.value);
@@ -746,7 +774,7 @@ async function loadWatchPage() {
       danmaku = [...new Map([...rows, ...danmaku].filter(row => !withdrawn.has(row.id)).map(row => [row.id, row])).values()];
       updateHeatmap();
       renderDanmaku();
-      showTimedDanmaku();
+      showTimedDanmaku(true);
     }).catch(() => { if (current()) el('danmaku-list').append(node('p', 'status', '弹幕加载失败，请刷新重试')); });
     if (typeof setupVideoInteractions === 'function') {
       disposeInteractions = setupVideoInteractions(id, video.authorId, player, video.duration, row => {
@@ -1048,6 +1076,7 @@ async function loadWatchPage() {
     const revision = videoRevision + 1;
     ++queueRequest;
     clearOnscreenDanmaku(); hideDanmakuActions();
+    awaitingSeek = false;
     danmaku = []; withdrawn.clear(); shown.clear(); pendingWithdrawals.clear();
     reportedDanmaku = new Set(); historyDate = ''; historicalRows = null;
     resetDanmakuHistory();
@@ -1179,7 +1208,7 @@ function setupDanmakuTracks(overlay) {
     line.remove();
   }
 
-  function add(line, mode, travelSeconds, end) {
+  function add(line, mode, travelSeconds, end, elapsed = 0) {
     const width = overlay.clientWidth, height = overlay.clientHeight;
     if (!width || !height) return false;
     const entrance = overlay.getBoundingClientRect().left + width;
@@ -1188,19 +1217,28 @@ function setupDanmakuTracks(overlay) {
     const lineWidth = line.offsetWidth, lineHeight = line.offsetHeight;
     const step = lineHeight + gap;
     const scrolling = mode === 'scroll';
+    const duration = travelSeconds * (1 + lineWidth / width);
+    if (scrolling && elapsed >= duration) {
+      line.remove();
+      return false;
+    }
+    const left = entrance - width * elapsed / travelSeconds;
     const occupied = [...active];
     const laneDepth = Math.min(height, Math.max(lineHeight, height * Number(overlay.dataset.trackRatio || 1)));
     for (let offset = 0; offset + lineHeight <= laneDepth; offset += step) {
       const top = mode === 'bottom' ? height - lineHeight - offset : offset;
       const overlaps = occupied.some(([other, track]) => {
         if (top >= track.bottom + gap || top + lineHeight + gap <= track.top) return false;
-        // Scrolling lines share a speed, so a fully entered line cannot be caught from behind.
-        return !scrolling || !track.scrolling || other.getBoundingClientRect().right + gap > entrance;
+        // Compare with the restored left edge, not just the entrance to the lane.
+        return !scrolling || !track.scrolling || other.getBoundingClientRect().right + gap > left;
       });
       if (overlaps) continue;
       line.style.top = top + 'px';
       line.style.setProperty('--danmaku-travel', width + 'px');
-      if (scrolling) line.style.animationDuration = travelSeconds * (1 + lineWidth / width) + 's';
+      if (scrolling) {
+        line.style.animationDuration = duration + 's';
+        if (elapsed) line.style.animationDelay = -elapsed + 's';
+      }
       const availableHeight = height - lineHeight;
       const position = availableHeight > 0 ? top / availableHeight : Number(mode === 'bottom');
       active.set(line, { scrolling, top, bottom: top + lineHeight, position, end });

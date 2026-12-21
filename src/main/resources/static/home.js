@@ -517,6 +517,18 @@ function renderCards() {
   el('video-grid').replaceChildren(...items.slice(count).map(card));
 }
 
+let slideTimer;
+function scheduleHomeSlide() {
+  clearTimeout(slideTimer);
+  if (!home || slides.length < 2 || document.hidden) return;
+  const carousel = document.querySelector('.carousel');
+  if (carousel.matches(':hover') || carousel.querySelector(':focus-visible')) return;
+  slideTimer = setTimeout(() => {
+    slideIndex = (slideIndex + 1) % slides.length;
+    renderSlide();
+  }, 4000);
+}
+
 function renderSlide() {
   const slide = slides[slideIndex];
   attachCover(el('slide-image'), slide.coverUrl, slide.category);
@@ -530,6 +542,7 @@ function renderSlide() {
     button.onclick = () => { slideIndex = index; renderSlide(); el('dots').children[index].focus(); };
     return button;
   }));
+  scheduleHomeSlide();
 }
 
 function rotateHomeCards() {
@@ -919,6 +932,17 @@ async function loadCategories(categoriesRequest = api('/categories')) {
     el('categories').textContent = '分区暂时不可用';
     if (menu) menu.replaceChildren(node('li', 'channel-nav-message', '分区暂时不可用'));
   }
+}
+
+if (home) {
+  const carousel = document.querySelector('.carousel');
+  carousel.addEventListener('mouseenter', () => clearTimeout(slideTimer));
+  carousel.addEventListener('mouseleave', scheduleHomeSlide);
+  carousel.addEventListener('focusin', scheduleHomeSlide);
+  carousel.addEventListener('focusout', () => queueMicrotask(scheduleHomeSlide));
+  document.addEventListener('visibilitychange', scheduleHomeSlide);
+  window.addEventListener('pagehide', () => clearTimeout(slideTimer));
+  window.addEventListener('pageshow', scheduleHomeSlide);
 }
 
 el('prev-slide').onclick = () => { if (slides.length) { slideIndex = (slideIndex + slides.length - 1) % slides.length; renderSlide(); } };
