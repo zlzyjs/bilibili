@@ -39,12 +39,64 @@ class StudioUploadController {
     private final JdbcTemplate jdbc;
     private final OssMedia oss;
     private final StudioController studio;
+    private final OssVideoUploads uploads;
+    private final SubmissionJobs submissions;
 
-    StudioUploadController(AuthController auth, JdbcTemplate jdbc, OssMedia oss, StudioController studio) {
+    StudioUploadController(AuthController auth, JdbcTemplate jdbc, OssMedia oss, StudioController studio, OssVideoUploads uploads, SubmissionJobs submissions) {
         this.auth = auth;
         this.jdbc = jdbc;
         this.oss = oss;
         this.studio = studio;
+        this.uploads = uploads;
+        this.submissions = submissions;
+    }
+
+    private String uploadKey(HttpServletRequest request, String token, boolean write) {
+        return OssVideoUploads.key(uploadOwner(request, write), token);
+    }
+
+    private String uploadOwner(HttpServletRequest request, boolean write) {
+        var account = auth.currentMember(request);
+        if (account == null) throw new ResponseStatusException(UNAUTHORIZED);
+        if (!"Lv2".equals(account.level()) || (write && !auth.validCsrf(request))) {
+            throw new ResponseStatusException(FORBIDDEN, "上传需要 Lv2 账号和有效登录会话");
+        }
+        return account.uid();
+    }
+
+    @GetMapping("/upload/submissions")
+    java.util.List<SubmissionJobs.Item> submissionList(HttpServletRequest request) {
+        return submissions.list(uploadOwner(request, false));
+    }
+
+    @GetMapping("/upload/{token}/submission/cover")
+    ResponseEntity<byte[]> submissionCover(HttpServletRequest request, @PathVariable String token) {
+        return ResponseEntity.ok().contentType(MediaType.IMAGE_JPEG).header("Cache-Control", "no-store")
+                .header("X-Content-Type-Options", "nosniff").body(submissions.cover(uploadKey(request, token, false)));
+    }
+
+    record UploadStart(long size) {}
+    @PostMapping("/upload/{token}/initialize")
+    OssVideoUploads.Progress initialize(HttpServletRequest request, @PathVariable String token, @RequestBody UploadStart body) {
+        return uploads.initialize(uploadKey(request, token, true), body.size());
+    }
+    @GetMapping("/upload/{token}/progress")
+    OssVideoUploads.Progress progress(HttpServletRequest request, @PathVariable String token) {
+        return uploads.status(uploadKey(request, token, false));
+    }
+    @PutMapping(value = "/upload/{token}/parts/{number}", consumes = MediaType.APPLICATION_OCTET_STREAM_VALUE)
+    Map<String, Boolean> part(HttpServletRequest request, @PathVariable String token, @PathVariable int number) throws IOException {
+        String key = uploadKey(request, token, true);
+        if (request.getContentLengthLong() > OssVideoUploads.PART_SIZE) throw new ResponseStatusException(PAYLOAD_TOO_LARGE);
+        byte[] bytes = request.getInputStream().readNBytes(OssVideoUploads.PART_SIZE + 1);
+        if (bytes.length > OssVideoUploads.PART_SIZE) throw new ResponseStatusException(PAYLOAD_TOO_LARGE);
+        uploads.part(key, number, bytes);
+        return Map.of("ok", true);
+    }
+    @PostMapping("/upload/{token}/complete")
+    Map<String, Boolean> complete(HttpServletRequest request, @PathVariable String token) {
+        uploads.complete(uploadKey(request, token, true));
+        return Map.of("ok", true);
     }
 
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -72,7 +124,8 @@ class StudioUploadController {
         }
         var video = body.getFile("video");
         var cover = body.getFile("cover");
-        if (original == null && (video == null || video.isEmpty() || cover == null || cover.isEmpty())) throw invalid("请提供视频和封面");
+        boolean ossVideo = "true".equals(field(body, "ossVideo"));
+        if (original == null && ((!ossVideo && (video == null || video.isEmpty())) || cover == null || cover.isEmpty())) throw invalid("请提供视频和封面");
         if ((video != null && video.getSize() > VIDEO_LIMIT) || (cover != null && cover.getSize() > COVER_LIMIT)) {
             throw new ResponseStatusException(PAYLOAD_TOO_LARGE, "视频或封面超过大小限制");
         }
@@ -80,6 +133,34 @@ class StudioUploadController {
         String videoKey = "media/videos/studio/" + name + "/video.mp4";
         String coverKey = "media/covers/studio/" + name + ".jpg";
         String lock = "studio:" + name;
+        if ("true".equals(field(body, "background"))) {
+            if (video != null && !video.isEmpty()) throw invalid("后台提交需要先完成 OSS 分片上传");
+            MultipartFile copiedCover = copyCover(cover);
+            submissions.submit(videoKey, new SubmissionJobs.Details(account.uid(), token, title, editId, visibility),
+                    copiedCover == null ? null : coverBytes(copiedCover), stage -> {
+                if (ossVideo) {
+                    stage.accept("正在合并视频分片");
+                    uploads.complete(videoKey);
+                }
+                stage.accept("正在校验视频");
+                return submit(account.uid(), null, copiedCover, videoKey, coverKey, title, description,
+                        category, Integer.parseInt(statement), visibility, tags, editId, original, ossVideo, lock, stage).get("id");
+            });
+            return Map.of("task", token);
+        }
+        return submit(account.uid(), video, cover, videoKey, coverKey, title, description, category,
+                Integer.parseInt(statement), visibility, tags, editId, original, ossVideo, lock, stage -> {});
+    }
+
+    @GetMapping("/upload/{token}/submission")
+    SubmissionJobs.Status submissionStatus(HttpServletRequest request, @PathVariable String token) {
+        return submissions.status(uploadKey(request, token, false));
+    }
+
+    private Map<String, String> submit(String uid, MultipartFile video, MultipartFile cover, String videoKey,
+            String coverKey, String title, String description, String category, int statement,
+            String visibility, String tags, String editId, StudioController.OwnedVideo original, boolean ossVideo, String lock,
+            java.util.function.Consumer<String> stage) {
         return jdbc.execute((ConnectionCallback<Map<String, String>>) connection -> {
             // Keep the MySQL lock and submission procedure on the same connection.
             var session = JdbcClient.create(new SingleConnectionDataSource(connection, true));
@@ -89,19 +170,43 @@ class StudioUploadController {
                 throw new ResponseStatusException(CONFLICT, "??????????????????");
             }
             try {
-                String existing = receipt(session, account.uid(), oss.reference(videoKey), videoKey);
+                String existing = receipt(session, uid, oss.reference(videoKey), videoKey);
                 if (existing != null) return Map.of("id", existing);
-                return uploadAndSubmit(session, account.uid(), video, cover, videoKey, coverKey,
-                        title, description, category, Integer.parseInt(statement), visibility, tags, editId, original);
+                return uploadAndSubmit(session, uid, video, cover, videoKey, coverKey,
+                        title, description, category, statement, visibility, tags, editId, original, ossVideo, stage);
             } finally {
                 session.sql("SELECT RELEASE_LOCK(:lock)").param("lock", lock).query(Integer.class).optional();
             }
         });
     }
 
+    private static MultipartFile copyCover(MultipartFile cover) {
+        if (cover == null || cover.isEmpty()) return null;
+        try {
+            byte[] bytes = cover.getBytes();
+            String filename = cover.getOriginalFilename();
+            String contentType = cover.getContentType();
+            return new MultipartFile() {
+                public String getName() { return "cover"; }
+                public String getOriginalFilename() { return filename; }
+                public String getContentType() { return contentType; }
+                public boolean isEmpty() { return bytes.length == 0; }
+                public long getSize() { return bytes.length; }
+                public byte[] getBytes() { return bytes; }
+                public java.io.InputStream getInputStream() { return new java.io.ByteArrayInputStream(bytes); }
+                public void transferTo(java.io.File target) throws IOException { Files.write(target.toPath(), bytes); }
+            };
+        } catch (IOException error) { throw invalid("无法读取封面，请重试"); }
+    }
+    private static byte[] coverBytes(MultipartFile cover) {
+        try { return cover.getBytes(); }
+        catch (IOException error) { throw invalid("无法读取封面，请重试"); }
+    }
+
     private Map<String, String> uploadAndSubmit(JdbcClient session, String uid, MultipartFile video,
             MultipartFile cover, String videoKey, String coverKey, String title, String description,
-            String category, int statement, String visibility, String tags, String editId, StudioController.OwnedVideo original) {
+            String category, int statement, String visibility, String tags, String editId, StudioController.OwnedVideo original, boolean ossVideo,
+            java.util.function.Consumer<String> stage) {
         Path directory = null;
         Path videoFile = null;
         Path coverFile = null;
@@ -112,7 +217,12 @@ class StudioUploadController {
             int duration = original == null ? 0 : original.duration();
             String videoPath = original == null ? null : original.content();
             String coverPath = original == null ? null : original.cover();
-            if (video != null && !video.isEmpty()) {
+            if (ossVideo) {
+                var progress = uploads.status(videoKey);
+                if (!progress.complete()) throw new ResponseStatusException(CONFLICT, "请先完成视频上传");
+                duration = mp4Duration(oss.videoInput(videoKey));
+                videoPath = oss.reference(videoKey);
+            } else if (video != null && !video.isEmpty()) {
                 video.transferTo(videoFile);
                 duration = mp4Duration(videoFile);
                 videoPath = oss.putFile(videoKey, "video/mp4", videoFile);
@@ -122,6 +232,7 @@ class StudioUploadController {
                 coverPath = oss.putFile(coverKey, "image/jpeg", coverFile);
             }
             if (videoPath == null || coverPath == null) throw invalid("请提供视频和封面");
+            stage.accept("正在提交审核");
             String id = session.sql("""
                 CALL sp_submit_video_audit_with_tags(:uid,:editId,:title,:description,:cover,:video,
                     :statement,:category,:collection,:duration,:visibility,:tags)
@@ -245,32 +356,41 @@ class StudioUploadController {
     }
 
     static int mp4Duration(Path file) throws IOException {
-        try (var input = new RandomAccessFile(file.toFile(), "r")) {
-            Box movie = null;
-            boolean fileType = false;
-            boolean media = false;
-            for (long start = 0, end = input.length(); start < end;) {
-                Box box = boxAt(input, start, end);
-                if ("ftyp".equals(box.type()) && box.end() - box.data() >= 8) fileType = true;
-                if ("moov".equals(box.type())) movie = box;
-                if ("mdat".equals(box.type()) && box.end() > box.data()) media = true;
-                start = box.end();
-            }
-            if (!fileType || !media || movie == null || !hasVideoTrack(input, movie)) throw invalid("请选择有效的 MP4 视频");
-            Box header = child(input, movie, "mvhd");
-            if (header == null || header.end() - header.data() < 20) throw invalid("无法读取视频时长");
-            input.seek(header.data());
-            int version = input.readUnsignedByte();
-            if (version != 0 && (version != 1 || header.end() - header.data() < 32)) throw invalid("无法读取视频时长");
-            input.seek(header.data() + (version == 1 ? 20 : 12));
-            long scale = Integer.toUnsignedLong(input.readInt());
-            long duration = version == 1 ? input.readLong() : Integer.toUnsignedLong(input.readInt());
-            if (scale == 0 || duration <= 0 || duration > scale * MAX_DURATION) throw invalid("视频时长须大于 0 秒且不超过 10 小时");
-            return (int) ((duration + scale - 1) / scale);
+        try (var fileInput = new RandomAccessFile(file.toFile(), "r")) {
+            return mp4Duration(new Mp4Input(fileInput.length(), (start, size) -> {
+                fileInput.seek(start);
+                byte[] bytes = new byte[size];
+                fileInput.readFully(bytes);
+                return bytes;
+            }));
         }
     }
 
-    private static boolean hasVideoTrack(RandomAccessFile input, Box movie) throws IOException {
+    static int mp4Duration(Mp4Input input) throws IOException {
+        Box movie = null;
+        boolean fileType = false;
+        boolean media = false;
+        for (long start = 0, end = input.length(); start < end;) {
+            Box box = boxAt(input, start, end);
+            if ("ftyp".equals(box.type()) && box.end() - box.data() >= 8) fileType = true;
+            if ("moov".equals(box.type())) movie = box;
+            if ("mdat".equals(box.type()) && box.end() > box.data()) media = true;
+            start = box.end();
+        }
+        if (!fileType || !media || movie == null || !hasVideoTrack(input, movie)) throw invalid("请选择有效的 MP4 视频");
+        Box header = child(input, movie, "mvhd");
+        if (header == null || header.end() - header.data() < 20) throw invalid("无法读取视频时长");
+        input.seek(header.data());
+        int version = input.readUnsignedByte();
+        if (version != 0 && (version != 1 || header.end() - header.data() < 32)) throw invalid("无法读取视频时长");
+        input.seek(header.data() + (version == 1 ? 20 : 12));
+        long scale = Integer.toUnsignedLong(input.readInt());
+        long duration = version == 1 ? input.readLong() : Integer.toUnsignedLong(input.readInt());
+        if (scale == 0 || duration <= 0 || duration > scale * MAX_DURATION) throw invalid("视频时长须大于 0 秒且不超过 10 小时");
+        return (int) ((duration + scale - 1) / scale);
+    }
+
+    private static boolean hasVideoTrack(Mp4Input input, Box movie) throws IOException {
         for (long start = movie.data(); start < movie.end();) {
             Box track = boxAt(input, start, movie.end());
             start = track.end();
@@ -285,7 +405,7 @@ class StudioUploadController {
         return false;
     }
 
-    private static Box child(RandomAccessFile input, Box parent, String type) throws IOException {
+    private static Box child(Mp4Input input, Box parent, String type) throws IOException {
         for (long start = parent.data(); start < parent.end();) {
             Box box = boxAt(input, start, parent.end());
             if (type.equals(box.type())) return box;
@@ -294,7 +414,7 @@ class StudioUploadController {
         return null;
     }
 
-    private static Box boxAt(RandomAccessFile input, long start, long end) throws IOException {
+    private static Box boxAt(Mp4Input input, long start, long end) throws IOException {
         if (end - start < 8) throw invalid("MP4 文件不完整");
         input.seek(start);
         long size = Integer.toUnsignedLong(input.readInt());

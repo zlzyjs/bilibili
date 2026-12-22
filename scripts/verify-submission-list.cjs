@@ -1,0 +1,46 @@
+const fs = require('node:fs');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+const source = fs.readFileSync('src/main/resources/static/studio.js', 'utf8');
+const listSource = source.slice(source.indexOf('async function videos()'), source.indexOf('let studioCollectionSort'));
+const labelSource = source.slice(source.indexOf('function manuscriptStateLabel('), source.indexOf('const overviewMetrics'));
+
+async function check(state, expectedLabel) {
+  const elements = [], timers = [];
+  const node = (tag, cls, text) => {
+    const element = { tag, cls, text, children: [], classList: { add() {} },
+      append(...children) { this.children.push(...children); }, replaceChildren(...children) { this.children = children; },
+      setAttribute() {}, addEventListener() {}, get childElementCount() { return this.children.length; }
+    };
+    elements.push(element);
+    return element;
+  };
+  const group = (cls, ...children) => { const element = node('div', cls); element.append(...children); return element; };
+  const existing = { id: '42', title: 'video', state: 'pending', publicationState: 'draft', visibility: 'public', metrics: {} };
+  const tasks = state === 'submitted' ? [] : [{ token: 'task', title: 'video', state, editId: '', visibility: 'public', hasCover: false }];
+  const context = {
+    node, group, panel: (...children) => group('panel', ...children),
+    action: (text, handler) => Object.assign(node('button', '', text), { onclick: handler }),
+    link: (href, text) => Object.assign(node('a', '', text), { href }), studioCover: () => group('cover'),
+    manuscriptCollectionMode: false, videoQuery: { state: 'pending', q: '', sort: 'latest', page: 0 },
+    account: { level: 'Lv2' }, URLSearchParams, Set, Math, Object, overviewMetrics: {},
+    states: { all: '全部稿件', pending: '进行中' }, iso: value => value,
+    setTimeout: callback => { timers.push(callback); return 1; }, clearTimeout() {},
+    api: async path => path === '/upload/submissions' ? tasks : {
+      items: state === 'submitted' ? [existing] : [], counts: { pending: state === 'submitted' ? 1 : 0 }, total: state === 'submitted' ? 1 : 0
+    }
+  };
+  vm.createContext(context);
+  vm.runInContext(labelSource + '\n' + listSource, context);
+  await context.videos();
+  assert(elements.some(element => element.cls === 'manuscript-state' && element.text === expectedLabel));
+  assert(elements.some(element => element.tag === 'button' && element.text === '进行中 1'));
+  assert.equal(timers.length, state === 'processing' ? 1 : 0);
+  if (state === 'failed') assert(elements.some(element => element.tag === 'a' && element.text === '返回重试'));
+}
+(async () => {
+  await check('processing', '正在提交审核');
+  await check('submitted', '投稿等待审核');
+  await check('failed', '提交失败');
+  console.log('Submission list checks passed: processing badge, audit handoff, failure retry and counts.');
+})().catch(error => { console.error(error); process.exitCode = 1; });

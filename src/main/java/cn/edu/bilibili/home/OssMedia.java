@@ -5,12 +5,6 @@ import com.aliyun.oss.OSSException;
 import com.aliyun.oss.ClientException;
 import com.aliyun.oss.model.ObjectMetadata;
 import com.aliyun.oss.model.PutObjectRequest;
-import com.aliyun.oss.model.InitiateMultipartUploadRequest;
-import com.aliyun.oss.model.UploadPartRequest;
-import com.aliyun.oss.model.CompleteMultipartUploadRequest;
-import com.aliyun.oss.model.AbortMultipartUploadRequest;
-import com.aliyun.oss.model.PartETag;
-import java.util.ArrayList;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -192,4 +186,17 @@ class OssMedia {
     void close() { if (client != null) client.shutdown(); }
 
     String bucketName() { return bucket; }
+    OSS client() { requireClient(); return client; }
+
+    Mp4Input videoInput(String key) {
+        requireClient();
+        long length = client.getObjectMetadata(bucket, key).getContentLength();
+        return new Mp4Input(length, (start, size) -> {
+            var request = new com.aliyun.oss.model.GetObjectRequest(bucket, key);
+            request.setRange(start, start + size - 1);
+            try (var object = client.getObject(request)) {
+                return object.getObjectContent().readNBytes(size);
+            }
+        });
+    }
 }

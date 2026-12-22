@@ -62,6 +62,7 @@ const metrics = {
 const states = { all: '全部稿件', draft: '草稿', pending: '进行中', published: '已发布', rejected: '未通过', removed: '已下架' };
 
 function manuscriptStateLabel(video) {
+  if (video.submissionTask) return video.submissionTask.state === 'failed' ? '提交失败' : '正在提交审核';
   const published = video.publicationState === 'published';
   const original = video.visibility === 'private' ? '原版仅自己可见' : '原版仍已发布';
   if (video.state === 'rejected') return published ? '修改未通过，' + (video.visibility === 'private' ? original : '保留原版') : '投稿审核未通过';
@@ -270,9 +271,13 @@ function studioCover(video, clickable = false) {
   image.alt = '';
   image.loading = 'lazy';
   image.onerror = () => image.hidden = true;
-  image.src = '/api/studio/videos/' + encodeURIComponent(video.id) + '/cover';
+  if (video.submissionTask) {
+    if (video.submissionTask.hasCover) image.src = '/api/studio/upload/' + encodeURIComponent(video.submissionTask.token) + '/submission/cover';
+    else image.hidden = true;
+  } else image.src = '/api/studio/videos/' + encodeURIComponent(video.id) + '/cover';
   const duration = [Math.floor(video.duration / 60), video.duration % 60].map(value => String(value).padStart(2, '0')).join(':');
-  cover.append(image, node('span', '', duration));
+  cover.append(image);
+  if (!video.submissionTask) cover.append(node('span', '', duration));
   return cover;
 }
 
@@ -297,7 +302,19 @@ const manuscriptCollectionSelection = new Set();
 async function videos() {
   if (manuscriptCollectionMode) return manuscriptCollectionVideos();
   const { state, q, sort, page } = videoQuery;
+  const submissions = account.level === 'Lv2' ? await api('/upload/submissions') : [];
   const data = await api('/videos?' + new URLSearchParams({ state, q, sort, page }));
+  const tasks = submissions.filter(task => (!q || task.title.toLocaleLowerCase().includes(q.toLocaleLowerCase()))
+    && !data.items.some(video => video.id === task.editId && video.state === 'pending'));
+  const total = ['pending', 'published', 'rejected', 'removed'].reduce((sum, key) => sum + (data.counts[key] || 0), 0)
+    + tasks.filter(task => !task.editId).length;
+  data.counts.pending = (data.counts.pending || 0) + tasks.length;
+  const taskItems = tasks.map(task => ({ id: 'submission-' + task.token, title: task.title,
+    state: 'pending', visibility: task.visibility, uploadTime: task.uploadTime,
+    playable: false, duration: 0, metrics: {}, submissionTask: task }));
+  const visibleTasks = page === 0 && ['all', 'pending'].includes(state) ? taskItems : [];
+  const replaced = new Set(visibleTasks.map(video => video.submissionTask.editId).filter(Boolean));
+  const items = [...visibleTasks, ...data.items.filter(video => !replaced.has(video.id))];
   function change(values) {
     Object.assign(videoQuery, { page: 0 }, values);
     refresh(videos);
@@ -312,7 +329,6 @@ async function videos() {
   const submit = node('button', 'studio-btn', '搜索');
   search.append(input, submit);
   search.onsubmit = (event) => { event.preventDefault(); change({ q: input.value.trim() }); };
-  const total = ['pending', 'published', 'rejected', 'removed'].reduce((sum, key) => sum + (data.counts[key] || 0), 0);
   const filters = group('manuscript-filters');
   const primaryFilters = group('manuscript-primary-filters');
   const secondaryFilters = group('manuscript-secondary-filters');
@@ -334,7 +350,7 @@ async function videos() {
     filters.classList.add('manuscript-filters-with-actions');
   }
   const list = node('ul', 'studio-list');
-  for (const video of data.items) {
+  for (const video of items) {
     const row = node('li', 'studio-video');
     const heading = node('h3');
     heading.append(video.playable ? link('/video/' + encodeURIComponent(video.id), video.title) : video.title);
@@ -349,6 +365,7 @@ async function videos() {
       return counter;
     }));
     const details = group('studio-video-info', heading, metadata, counters);
+    if (video.submissionTask?.message) metadata.title = video.submissionTask.message;
     const tools = group('studio-tools');
     if (video.state === 'pending') {
       const checkProgress = action('查询进度', async () => {
@@ -358,6 +375,8 @@ async function videos() {
       });
       checkProgress.classList.add('manuscript-check-progress');
       tools.append(checkProgress);
+      if (video.submissionTask?.state === 'failed') tools.append(link('/studio/upload'
+        + (video.submissionTask.editId ? '?edit=' + encodeURIComponent(video.submissionTask.editId) : ''), '返回重试', 'studio-btn'));
     }
     if (account.level === 'Lv2' && !['pending','removed'].includes(video.state)) tools.append(action('编辑', () => editVideo(video)));
     const cover = studioCover(video, true);
@@ -378,10 +397,24 @@ async function videos() {
   jump.onkeydown = event => {
     if (event.key === 'Enter' && jump.value && jump.checkValidity()) change({ page: Number(jump.value) - 1 });
   };
-  pagination.append(node('span', '', '共' + pages + '页 / ' + data.total + '个，跳转至'), jump, node('span', '', '页'));
+  const displayedTotal = state === 'all' ? total : data.counts[state] || 0;
+  pagination.append(node('span', '', '共' + pages + '页 / ' + displayedTotal + '个，跳转至'), jump, node('span', '', '页'));
   const tabs = group('manuscript-tabs', node('span', 'is-active', '视频管理'), link('/studio/collections', '合集管理'), search);
   const result = panel(tabs, filters, list.childElementCount ? list : node('p', 'studio-empty', '没有符合条件的稿件'), pagination);
   result.classList.add('studio-manuscripts');
+  if (tasks.some(task => task.state !== 'failed')) {
+    let disposed = false;
+    let timer;
+    const schedule = () => {
+      timer = setTimeout(() => {
+        if (disposed || state !== videoQuery.state || q !== videoQuery.q || sort !== videoQuery.sort || page !== videoQuery.page) return;
+        if (result.contains(document.activeElement) && document.activeElement.matches('input,textarea,select')) schedule();
+        else refresh(videos);
+      }, 3000);
+    };
+    schedule();
+    result.addEventListener('studio:leave', () => { disposed = true; clearTimeout(timer); }, { once: true });
+  }
   return [result];
 }
 

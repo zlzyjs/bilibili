@@ -34,7 +34,7 @@ OSS 媒体路径使用 `oss://bilibili-media/media/videos/分区名视频/文件
 
 媒体接口也支持 `media/videos/...` 本地相对路径；`app.media-root` 默认指向项目上一层，可用 `BILI_MEDIA_ROOT` 调整。既有公开视频使用 OSS。
 
-Lv2 用户可以在 `/studio/upload` 提交 MP4 视频（最多 256 MB，时长不超过 10 小时）。封面可从视频画面生成，也可以上传不超过 5 MB 的 JPG 或 PNG。服务端在临时目录校验视频和处理封面，随后上传到 OSS 的 `media/videos/studio/` 和 `media/covers/studio/`。稿件走现有视频审核流程，提交后可在「稿件管理 → 进行中」查看。已有本地稿件仍可从 `BILI_MEDIA_ROOT` 读取。
+Lv2 用户可以在 `/studio/upload` 提交 MP4 视频（最多 5 GB，时长不超过 10 小时）。视频按 8 MB 分片上传到 OSS 的 `media/videos/studio/`，支持暂停和断点续传。整页刷新后可恢复任务及表单，重新选择原视频并校验分片后继续上传。封面可从视频画面生成，也可以上传不超过 5 MB 的 JPG 或 PNG，处理后保存到 `media/covers/studio/`。后台通过 OSS 范围读取校验视频，再提交现有审核流程；「稿件管理 → 进行中」以灰色标签显示正在提交审核和等待审核状态。后端 RAM 身份需拥有投稿目录的 `oss:GetObject`、`oss:PutObject`、`oss:ListParts` 和 `oss:AbortMultipartUpload` 权限。已有本地稿件仍可从 `BILI_MEDIA_ROOT` 读取。
 
 新评论图片和私信图片分别上传到 OSS 的 `media/comment/` 和 `media/message/`。评论正文必填，图片地址保存在可空的 `commenttable.ImageUrl`，类型与 `videotable.VideoContent` 一致。新版启动时会迁移旧图片地址。私信图片仍用 `MessageType=1`，OSS 地址存入 `MessageContent`，经会话访问权限校验后由后端读取。后端的 RAM 身份需要对相应前缀拥有 `oss:PutObject` 和 `oss:GetObject`，Bucket 保持私有。
 

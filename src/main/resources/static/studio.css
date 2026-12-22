@@ -156,6 +156,9 @@ button.studio-tile:hover{border-color:var(--accent)}
 .upload-field textarea{resize:vertical;min-height:92px}
 .upload-status{margin:12px 0;color:var(--muted)}
 .upload-status:empty{display:none}
+.upload-recovery{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:12px 0 0 46px}
+.upload-recovery[hidden]{display:none}
+.upload-recovery p{margin:0;font-size:12px}
 .upload-progress{width:100%;accent-color:var(--accent)}
 
 .studio-content:has(.studio-upload-panel){max-width:1132px;padding:16px 16px 48px}
@@ -351,21 +354,36 @@ button.studio-tile:hover{border-color:var(--accent)}
 .is-editing .upload-active-tab{font-size:16px;color:#18191c;font-weight:600}
 .is-editing .upload-active-tab:after{display:none}
 .studio-upload-page.is-editing .upload-form{display:flex;flex-direction:column;gap:30px;padding-top:24px}
-.upload-transfer{position:relative;width:100%;height:176px;padding:20px 12px 24px;background:#f6f7f8;border-radius:12px}
+.upload-transfer{position:relative;width:100%;min-height:176px;padding:20px 12px 24px;background:#f6f7f8;border-radius:12px}
 .upload-transfer:before{content:"";position:absolute;top:-10px;left:25px;border-left:10px solid transparent;border-right:10px solid transparent;border-bottom:10px solid #f6f7f8}
 .upload-file-cards{display:flex;gap:10px;height:60px;margin-bottom:24px}
 .upload-file-card{display:flex;flex-direction:column;gap:6px;background:var(--accent);color:#fff;width:208px;padding:9px 12px;border-radius:8px;overflow:hidden}
 .upload-file-card>span{font-size:16px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;line-height:22px}
 .upload-file-card small{font-size:10px;line-height:14px;opacity:.9}
-.upload-file-summary{display:flex;gap:18px;align-items:center;max-width:868px;height:42px}
+.upload-file-summary{display:flex;gap:18px;align-items:center;max-width:868px;min-height:42px}
 .upload-file-summary strong{font-size:14px;line-height:20px;font-weight:400}
 .upload-file-summary p{margin:5px 0 0;font-size:12px;line-height:17px;color:#9499a0}
 .upload-file-copy{min-width:0;flex:1}
 .upload-file-summary>.studio-btn{border:0;background:transparent;color:var(--accent);font-size:12px;padding:0 6px}
 .upload-file-icon{width:28px;height:38px;flex:none;color:var(--accent)}
-.upload-file-rule{height:3px;background:#e3e5e7;margin:3px 0 0 46px;max-width:792px}
 .upload-video-details{display:none}
-.upload-transfer .upload-progress{position:absolute;left:58px;top:149px;width:792px;max-width:calc(100% - 82px);height:3px;margin:0}
+.upload-progress-track{height:4px;background:#e3e5e7;margin:6px 0 0 46px;max-width:822px;border-radius:4px;overflow:hidden}
+.upload-transfer .upload-progress{display:block;position:static;width:100%;height:4px;margin:0;border:0;appearance:none}
+.upload-transfer .upload-progress[hidden]{display:none}
+.upload-progress::-webkit-progress-bar{background:#e3e5e7}
+.upload-progress::-webkit-progress-value{background:var(--accent)}
+.upload-progress::-moz-progress-bar{background:var(--accent)}
+.upload-transfer-actions{display:flex;align-items:center;gap:18px;flex:none;color:#9499a0;padding-right:8px}
+.upload-transfer-actions .studio-btn{display:inline-flex;align-items:center;justify-content:center;flex:none;width:22px;height:22px;min-width:0;padding:0;border:0;border-radius:50%;background:#e6e6e7;color:#777;line-height:1;box-shadow:none;transition:background-color .15s,color .15s}
+.upload-transfer-actions .studio-btn svg{display:block;flex:none;width:14px;height:14px}
+.upload-transfer-actions .studio-btn:hover:not(:disabled){background:#dcdfe2;color:#61666d}
+.upload-transfer-actions .studio-btn:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.upload-transfer-actions .studio-btn:disabled{opacity:.5;cursor:default}
+.upload-percentage{font-size:12px;line-height:22px;min-width:32px;text-align:right;margin-right:2px;font-variant-numeric:tabular-nums}
+.upload-file-copy strong{display:block;overflow-wrap:anywhere}
+.upload-transfer .upload-status{margin:10px 0 0 46px;font-size:12px;overflow-wrap:anywhere}
+.upload-status:empty{display:none}
+@media(max-width:650px){.upload-file-summary{gap:10px;flex-wrap:wrap}.upload-file-copy{flex-basis:calc(100% - 38px)}.upload-transfer-actions{margin-left:38px}.upload-progress-track,.upload-transfer .upload-status{margin-left:38px}}
 .studio-upload-page.is-editing .upload-fields{width:868px;max-width:100%;gap:24px;padding-bottom:24px}
 .studio-upload-page h2{font-size:16px;font-weight:400;line-height:24px;margin:0}
 .studio-upload-page.is-editing .upload-field{display:grid;grid-template-columns:104px minmax(0,1fr);align-items:start;gap:18px;font-size:14px;line-height:26px}
@@ -427,6 +445,8 @@ button.studio-tile:hover{border-color:var(--accent)}
 .upload-other-tab{display:flex;align-items:center;font-size:16px;color:#515151}
 .upload-success{display:flex;flex-direction:column;align-items:center;text-align:center;padding-top:40px}
 .upload-success-image{display:block;width:180px;height:190px;object-fit:contain;image-rendering:auto}
+.upload-success-toast{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:1000;max-width:calc(100vw - 32px);padding:12px 20px;border-radius:4px;background:#86bf80;color:#fff;font-size:14px;line-height:20px;box-shadow:0 4px 10px #0002;overflow-wrap:anywhere}
+.upload-success-toast[hidden],.upload-success-actions[hidden]{display:none}
 .upload-success h2{margin:38px 0 14px;font-size:24px;line-height:36px;font-weight:600;color:#18191c;outline:none}
 .upload-success-description{margin:0;color:#757575;font-size:14px;line-height:24px}
 .upload-success-actions{display:flex;justify-content:center;gap:10px;margin-top:82px}
