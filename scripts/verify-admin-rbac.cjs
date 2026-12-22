@@ -55,7 +55,7 @@ function descendants(node){return [node,...node.children.flatMap(descendants)];}
  console.log('PASS: role editor loads server state, action selects page, page removal clears actions, save sends exact selected permissions');
  vm.runInNewContext(fs.readFileSync('src/main/resources/static/admin-grants.js','utf8'),{window,URLSearchParams,location:{search:''},document:{createElement:tag=>new Element(tag)},confirm:()=>true,console});
  const calls=[];
- async function grantApi(path,data){calls.push(path);if(data){saved.push(data);return {};}if(path==='access/roles')return [{RoleID:'3',RoleName:'Video reviewer',RoleStatus:'active'},{RoleID:'4',RoleName:'Interaction reviewer',RoleStatus:'active'}];if(path==='access/roles/4/permissions')return [210,211];if(path==='access/members?roleId=3')return [{UID:'1',Name:'Admin 1',AccountStatus:'active',RoleNames:'Other / Video reviewer'}];if(path==='access/members')return Array.from({length:18},(_,i)=>({UID:String(i+1),Name:'Admin '+i,AccountStatus:'active',RoleNames:'Video reviewer'}));if(path==='access/users/1')return {roles:[{RoleID:'2'},{RoleID:'3'}],permissions:[{RoleID:'3',PermissionID:210}]};return api(path);}
+ async function grantApi(path,data){calls.push(path);if(data){saved.push(data);return {};}if(path==='access/categories')return [{CategoryID:'10001',CategoryName:'Knowledge'},{CategoryID:'10002',CategoryName:'Tech'}];if(path==='access/roles')return [{RoleID:'3',RoleName:'Video reviewer',RoleStatus:'active'},{RoleID:'4',RoleName:'Interaction reviewer',RoleStatus:'active'}];if(path==='access/roles/3/categories')return ['10001','10002'];if(path==='access/roles/4/categories')return ['10001'];if(path==='access/roles/4/permissions')return [210,211];if(path==='access/members?roleId=3')return [{UID:'1',Name:'Admin 1',AccountStatus:'active',RoleNames:'Other / Video reviewer'}];if(path==='access/members')return Array.from({length:18},(_,i)=>({UID:String(i+1),Name:'Admin '+i,AccountStatus:'active',RoleNames:'Video reviewer'}));if(path==='access/users/1')return {roles:[{RoleID:'2'},{RoleID:'3'}],permissions:[{RoleID:'3',PermissionID:210}],categories:[{RoleID:'3',CategoryID:10001}]};return api(path);}
  await window.AdminRoles(root,'grants',grantApi,()=>{});
  assert.equal(descendants(root).filter(e=>e.className==='grant-configure').length,8,'roster must be paged');
  assert.equal(calls.some(p=>p.startsWith('access/users?q=')),false,'must not load all ordinary users by default');
@@ -66,13 +66,22 @@ function descendants(node){return [node,...node.children.flatMap(descendants)];}
  assert.equal(descendants(root).filter(e=>e.className==='grant-configure').length,1);
  const configure=descendants(root).find(e=>e.className==='grant-configure');await configure.onclick();
  const drawer=descendants(root).find(e=>e.className==='grant-drawer');assert.equal(drawer.open,true);
- const matrix=descendants(drawer).find(e=>e.className==='rbac-permission-table');assert.ok(matrix);
+ const matrix=descendants(drawer).find(e=>String(e.className).split(' ').includes('rbac-permission-table'));assert.ok(matrix);
  assert.equal(descendants(matrix).filter(e=>e.tag==='th').length,3,'module/page/action must be horizontal columns');
  const options=descendants(drawer).filter(e=>e.className==='grant-role-option').map(e=>e.children[0]);
  assert.equal(options.length,2);assert.equal(options[0].checked,true);assert.equal(options[1].checked,false);
  options[1].checked=true;await options[1].onchange();
+ const grantSections=descendants(drawer).filter(e=>e.className==='grant-role-permissions');
+ const role3Section=grantSections.find(sec=>descendants(sec).some(h=>h.tag==='h3'&&h.textContent==='Video reviewer'));
+ const role4Section=grantSections.find(sec=>descendants(sec).some(h=>h.tag==='h3'&&h.textContent==='Interaction reviewer'));
+ const role3FirstCat=descendants(role3Section).find(e=>e.tag==='input'&&e.value==='10001');
+ const role3SecondCat=descendants(role3Section).find(e=>e.tag==='input'&&e.value==='10002');
+ const role4FirstCat=descendants(role4Section).find(e=>e.tag==='input'&&e.value==='10001');
+ assert.ok(role3FirstCat.checked&&!role3FirstCat.disabled&&!role3SecondCat.checked&&!role3SecondCat.disabled,'assigned role loads saved personal categories and stays editable');
+ assert.ok(!role4FirstCat.checked&&!role4FirstCat.disabled,'newly selected role does not default to all categories');
+ role3SecondCat.checked=true;
  const grantForm=descendants(drawer).find(e=>e.tag==='form');await grantForm.onsubmit({preventDefault(){}});
- assert.equal(JSON.stringify(saved.at(-1)),JSON.stringify({uid:'1',roles:[{roleId:3,permissions:[210]},{roleId:4,permissions:[210,211]}]}));
+ assert.equal(JSON.stringify(saved.at(-1)),JSON.stringify({uid:'1',roles:[{roleId:3,permissions:[210],categories:[10001,10002]},{roleId:4,permissions:[210,211],categories:[]}]}));
  assert.equal(calls.includes('access/grants/batch'),true);
  console.log('PASS: 8-row administrator roster, no ordinary-user preload, authorization drawer, horizontal hierarchy, existing-role selection');
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -61,13 +61,13 @@ public class AdminAccessCheck {
         var auth=new AuthController(null){@Override boolean validCsrf(HttpServletRequest r){return r==request;}};
         var controller=new AdminRoleController(db,access,auth);
         var disable=new StatusInput("disabled");
-        var partial=new RoleInput(3L,"Reviewer","",null,List.of(211L,310L));
+        var partial=new RoleInput(3L,"Reviewer","",null,List.of(211L,310L),null);
         denied(()->controller.status(3L,disable,request));
         denied(()->controller.save(partial,request));
         db.superUser=true;
         denied(()->controller.status(3L,disable,null));
         expectError(400,()->controller.status(1L,disable,request));
-        expectError(400,()->controller.save(new RoleInput(1L,"Super","","disabled",null),request));
+        expectError(400,()->controller.save(new RoleInput(1L,"Super","","disabled",null,null),request));
         expectError(400,()->controller.status(3L,new StatusInput("invalid"),request));
         expectError(400,()->controller.status(99L,disable,request));
         check(db.writes==0);
@@ -80,12 +80,12 @@ public class AdminAccessCheck {
         check(db.status.equals("disabled")&&db.ids.equals(Set.of(210L,211L,310L)));
         controller.status(3L,new StatusInput("active"),request);
         check(db.status.equals("active")&&db.ids.equals(Set.of(210L,211L,310L)));
-        controller.save(new RoleInput(3L,"Reviewer","",null,List.of()),request);
+        controller.save(new RoleInput(3L,"Reviewer","",null,List.of(),null),request);
         check(db.ids.isEmpty());
     }
     public static void main(String[] args){
-        check(AdminPermissions.CATALOG.stream().map(AdminPermissions.Entry::id).distinct().count()==46);
-        check(AdminPermissions.CATALOG.stream().filter(e->e.type().equals("page")).count()==12);
+        check(AdminPermissions.CATALOG.stream().map(AdminPermissions.Entry::id).distinct().count()==47);
+        check(AdminPermissions.CATALOG.stream().filter(e->e.type().equals("page")).count()==13);
         check(AdminPermissions.normalize(List.of(211L)).equals(Set.of(210L,211L)));
         for(long id:List.of(999L,200L,410L,411L,420L,423L))
             expectError(400,()->AdminPermissions.normalize(List.of(id)));

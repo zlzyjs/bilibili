@@ -13,9 +13,9 @@ import java.util.*;
 class AdminRoleController {
     private final JdbcTemplate db; private final AdminAccess access; private final AuthController auth;
     AdminRoleController(JdbcTemplate db,AdminAccess access,AuthController auth){this.db=db;this.access=access;this.auth=auth;}
-    record RoleInput(Long id,String name,String description,String status,List<Long> permissions){}
+    record RoleInput(Long id,String name,String description,String status,List<Long> permissions,List<Long> categories){}
     record StatusInput(String status){}
-    record GrantInput(String uid,Long roleId,List<Long> permissions){}
+    record GrantInput(String uid,Long roleId,List<Long> permissions,List<Long> categories){}
     private ResponseStatusException bad(String message){return new ResponseStatusException(HttpStatus.BAD_REQUEST,message);}
     private String scalar(String sql,Object... args){var rows=db.queryForList(sql,args);return rows.isEmpty()?"":Objects.toString(rows.get(0).values().iterator().next(),"");}
     @ExceptionHandler(ResponseStatusException.class)
@@ -27,8 +27,19 @@ class AdminRoleController {
         String uid=access.current(r);access.requireSuper(uid);access.require(uid,page,action);return uid;
     }
     @GetMapping("/catalog") Object catalog(HttpServletRequest r){guard(r,"roles","",false);return AdminPermissions.CATALOG;}
+    @GetMapping("/categories") Object categories(HttpServletRequest r){guard(r,"roles","",false);return db.queryForList("SELECT CAST(CategoryID AS CHAR) CategoryID,CategoryName FROM videocategorytable ORDER BY CategoryName COLLATE utf8mb4_zh_0900_as_cs,CategoryID");}
     @GetMapping("/roles") Object roles(HttpServletRequest r){guard(r,"roles","",false);return db.queryForList("SELECT CAST(RoleID AS CHAR) RoleID,RoleName,RoleDescription,RoleStatus,CreationTime FROM roletable ORDER BY RoleID");}
     @GetMapping("/roles/{id}/permissions") Object rolePermissions(@PathVariable long id,HttpServletRequest r){guard(r,"roles","",false);return db.queryForList("SELECT PermissionID FROM rolepermissiontable WHERE RoleID=?",Long.class,id);}
+    @GetMapping("/roles/{id}/categories") Object roleCategories(@PathVariable long id,HttpServletRequest r){guard(r,"roles","",false);return db.queryForList("SELECT CategoryID FROM rolecategorytable WHERE RoleID=?",Long.class,id);}
+    private List<Long> normalizeCategories(List<Long> ids){
+        Set<Long> selected=new LinkedHashSet<>();
+        for(Long id:ids){if(id==null)throw bad("分区无效，请刷新后重试");selected.add(id);}
+        if(selected.isEmpty())return List.of();
+        String placeholders=String.join(",",Collections.nCopies(selected.size(),"?"));
+        Integer count=db.queryForObject("SELECT COUNT(*) FROM videocategorytable WHERE CategoryID IN ("+placeholders+")",Integer.class,selected.toArray());
+        if(count==null||count!=selected.size())throw bad("所选分区不存在，请刷新后重试");
+        return new ArrayList<>(selected);
+    }
     private void validateStatus(String status){
         if(!"active".equals(status)&&!"disabled".equals(status))throw bad("角色状态无效");
     }
@@ -82,6 +93,14 @@ class AdminRoleController {
             for(Long old:previous)if(!selected.contains(old))db.update("DELETE FROM rolepermissiontable WHERE RoleID=? AND PermissionID=?",id,old);
             for(Long p:selected)if(!previous.contains(p))db.update("INSERT INTO rolepermissiontable(RoleID,PermissionID) VALUES(?,?)",id,p);
         }
+        if(b.categories()!=null){
+            access.require(uid,"roles","permissions");
+            if(id==1)throw bad("超级管理员固定拥有全部分区管理权限");
+            List<Long> selected=normalizeCategories(b.categories());
+            Set<Long> previous=new HashSet<>(db.queryForList("SELECT CategoryID FROM rolecategorytable WHERE RoleID=?",Long.class,id));
+            for(Long old:previous)if(!selected.contains(old))db.update("DELETE FROM rolecategorytable WHERE RoleID=? AND CategoryID=?",id,old);
+            for(Long category:selected)if(!previous.contains(category))db.update("INSERT INTO rolecategorytable(RoleID,CategoryID) VALUES(?,?)",id,category);
+        }
         Set<Long> now=new HashSet<>(db.queryForList("SELECT PermissionID FROM rolepermissiontable WHERE RoleID=?",Long.class,id));
         if(created){
             if(now.isEmpty())AdminOperationLogs.describe(r,"新增角色「{}」，暂未分配权限",name);
@@ -109,7 +128,7 @@ class AdminRoleController {
         String roleName=scalar("SELECT COALESCE(RoleName,'未知角色') FROM roletable WHERE RoleID=?",id);
         AdminOperationLogs.describe(r,"删除角色「{}」",roleName);
         if(db.queryForObject("SELECT COUNT(*) FROM userroletable WHERE RoleID=?",Integer.class,id)>0)throw bad("请先撤销该角色的用户分配");
-        db.update("DELETE FROM rolepermissiontable WHERE RoleID=?",id);db.update("DELETE FROM roletable WHERE RoleID=?",id);}
+        db.update("DELETE FROM rolepermissiontable WHERE RoleID=?",id);db.update("DELETE FROM rolecategorytable WHERE RoleID=?",id);db.update("DELETE FROM roletable WHERE RoleID=?",id);}
     @GetMapping("/users") Object users(@RequestParam(defaultValue="") String q,HttpServletRequest r){guard(r,"grants","",false);String search=q.strip();return db.queryForList("SELECT CAST(UID AS CHAR) UID,Name,Phone,AccountStatus FROM usertable WHERE CAST(UID AS CHAR)=? OR Phone=? OR LOCATE(?,Name)>0 ORDER BY UID LIMIT 50",search,search,search);}
     @GetMapping("/members")
     Object members(@RequestParam(required=false) Long roleId,@RequestParam(defaultValue="") String q,HttpServletRequest r){
@@ -127,8 +146,8 @@ class AdminRoleController {
                 GROUP BY u.UID,u.Name,u.AccountStatus ORDER BY u.UID
                 """,roleId,roleId,search,search,search,search);
     }
-    @GetMapping("/users/{uid}") Object grants(@PathVariable String uid,HttpServletRequest r){guard(r,"grants","",false);return Map.of("roles",db.queryForList("SELECT CAST(ur.RoleID AS CHAR) RoleID,r.RoleName,r.RoleStatus FROM userroletable ur JOIN roletable r USING(RoleID) WHERE ur.UID=?",uid),"permissions",db.queryForList("SELECT CAST(RoleID AS CHAR) RoleID,PermissionID FROM userrolepermissiontable WHERE UID=?",uid));}
-    record RoleGrantInput(Long roleId,List<Long> permissions){}
+    @GetMapping("/users/{uid}") Object grants(@PathVariable String uid,HttpServletRequest r){guard(r,"grants","",false);return Map.of("roles",db.queryForList("SELECT CAST(ur.RoleID AS CHAR) RoleID,r.RoleName,r.RoleStatus FROM userroletable ur JOIN roletable r USING(RoleID) WHERE ur.UID=?",uid),"permissions",db.queryForList("SELECT CAST(RoleID AS CHAR) RoleID,PermissionID FROM userrolepermissiontable WHERE UID=?",uid),"categories",db.queryForList("SELECT CAST(RoleID AS CHAR) RoleID,CategoryID FROM userrolecategorytable WHERE UID=?",uid));}
+    record RoleGrantInput(Long roleId,List<Long> permissions,List<Long> categories){}
     record BatchGrantInput(String uid,List<RoleGrantInput> roles){}
     @PostMapping("/grants/batch") @Transactional
     void batchGrant(@RequestBody BatchGrantInput b,HttpServletRequest r){
@@ -143,7 +162,7 @@ class AdminRoleController {
             String status=scalar("SELECT RoleStatus FROM roletable WHERE RoleID=? FOR UPDATE",role.roleId());
             // Existing disabled roles remain viewable; their grants must remain unchanged.
             if("disabled".equals(status)&&previous.contains(role.roleId()))continue;
-            grant(new GrantInput(b.uid(),role.roleId(),role.permissions()),r);
+            grant(new GrantInput(b.uid(),role.roleId(),role.permissions(),role.categories()),r);
         }
         for(Long id:previous)if(!selected.contains(id))revoke(b.uid(),id,r);
         AdminOperationLogs.describe(r,"更新用户 UID {} 的管理员授权，共分配 {} 个角色",b.uid(),selected.size());
@@ -157,7 +176,14 @@ class AdminRoleController {
         boolean assigned=db.queryForObject("SELECT COUNT(*) FROM userroletable WHERE UID=? AND RoleID=?",Integer.class,b.uid(),b.roleId())>0;
         if(!assigned)access.require(access.current(r),"grants","assign");
         Set<Long> selected=AdminPermissions.normalize(Objects.requireNonNullElse(b.permissions(),List.of()));
-        if(b.roleId()!=1){Set<Long> allowed=new HashSet<>(db.queryForList("SELECT PermissionID FROM rolepermissiontable WHERE RoleID=?",Long.class,b.roleId()));if(!allowed.containsAll(selected))throw bad("个人授权不能超出角色权限范围");}
+        List<Long> selectedCategories=List.of();
+        if(b.roleId()!=1){
+            Set<Long> allowed=new HashSet<>(db.queryForList("SELECT PermissionID FROM rolepermissiontable WHERE RoleID=?",Long.class,b.roleId()));
+            if(!allowed.containsAll(selected))throw bad("个人授权不能超出角色权限范围");
+            selectedCategories=normalizeCategories(Objects.requireNonNullElse(b.categories(),List.of()));
+            Set<Long> allowedCategories=new HashSet<>(db.queryForList("SELECT CategoryID FROM rolecategorytable WHERE RoleID=?",Long.class,b.roleId()));
+            if(!allowedCategories.containsAll(selectedCategories))throw bad("个人分区不能超出角色分区范围");
+        }
         String userName=scalar("SELECT COALESCE(Name,'未知用户') FROM usertable WHERE UID=?",b.uid());
         String roleName=scalar("SELECT COALESCE(RoleName,'未知角色') FROM roletable WHERE RoleID=?",b.roleId());
         Set<Long> had=new HashSet<>(db.queryForList("SELECT PermissionID FROM userrolepermissiontable WHERE UID=? AND RoleID=?",Long.class,b.uid(),b.roleId()));
@@ -175,7 +201,11 @@ class AdminRoleController {
         }
         db.update("INSERT IGNORE INTO userroletable(UID,RoleID) VALUES(?,?)",b.uid(),b.roleId());
         db.update("DELETE FROM userrolepermissiontable WHERE UID=? AND RoleID=?",b.uid(),b.roleId());
-        if(b.roleId()!=1)for(Long p:selected)db.update("INSERT INTO userrolepermissiontable(UID,RoleID,PermissionID) VALUES(?,?,?)",b.uid(),b.roleId(),p);
+        db.update("DELETE FROM userrolecategorytable WHERE UID=? AND RoleID=?",b.uid(),b.roleId());
+        if(b.roleId()!=1){
+            for(Long p:selected)db.update("INSERT INTO userrolepermissiontable(UID,RoleID,PermissionID) VALUES(?,?,?)",b.uid(),b.roleId(),p);
+            for(Long category:selectedCategories)db.update("INSERT INTO userrolecategorytable(UID,RoleID,CategoryID) VALUES(?,?,?)",b.uid(),b.roleId(),category);
+        }
     }
     @DeleteMapping("/users/{uid}/roles/{role}") @Transactional
     void revoke(@PathVariable String uid,@PathVariable long role,HttpServletRequest r){guard(r,"grants","revoke",true);db.queryForList("SELECT RoleID FROM roletable WHERE RoleID=1 FOR UPDATE");

@@ -2,12 +2,12 @@
 window.AdminRoles = async function(root, section, api, notice, isCurrent=()=>true,selectedId) {
   const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
   const btn=(text,fn,cls)=>{const b=el('button',text,cls);b.type='button';b.onclick=fn;return b;};
-  const catalog=await api('access/catalog'),roles=await api('access/roles');
+  const [catalog,roles,categories]=await Promise.all([api('access/catalog'),api('access/roles'),api('access/categories').catch(()=>[])]);
   if(!isCurrent())return;
   root.replaceChildren();
   const layout=el('div',null,'rbac-layout'),sidebar=el('aside',null,'rbac-sidebar'),panel=el('div',null,'rbac-panel');layout.append(sidebar,panel);root.append(layout);
   function field(form,title,value,kind='input'){const label=el('label',null,'rbac-field'),input=el(kind);label.append(el('span',title),input);input.value=value||'';form.append(label);return input;}
-  function tree(host,selected,allowed,builtIn=false,readOnly=false){
+  function tree(host,selected,allowed,builtIn=false,readOnly=false,categoryConfig=null){
     const scope=allowed&&new Set(allowed.map(Number));
     const available=new Set(catalog.filter(entry=>
       builtIn||(!entry.superOnly&&(!scope||scope.has(entry.id)))
@@ -16,8 +16,10 @@ window.AdminRoles = async function(root, section, api, notice, isCurrent=()=>tru
     const table=el('table',null,'rbac-permission-table'),head=el('thead'),headrow=el('tr');
     for(const title of ['\u4e00\u7ea7\u6a21\u5757','\u4e8c\u7ea7\u9875\u9762','\u4e09\u7ea7\u64cd\u4f5c']){const th=el('th',title);th.scope='col';headrow.append(th);}head.append(headrow);table.append(head);
     for(const module of catalog.filter(e=>e.type==='module')){
+      const video=module.id===200;
       const group=el('tbody',null,'rbac-module'),pages=catalog.filter(e=>e.parent===module.id),all=el('input');all.type='checkbox';
       const count=el('small',null,'rbac-count'),members=[];
+      let toggleCategories=null;
       function option(host,entry,enabled){
         const label=el('label'),input=el('input');
         input.type='checkbox';
@@ -42,8 +44,49 @@ window.AdminRoles = async function(root, section, api, notice, isCurrent=()=>tru
         if(index===0){
           const cell=el('td',null,'rbac-module-cell'),title=el('label');
           cell.rowSpan=pages.length;
-          title.append(all,el('strong',module.name));
+          const name=el('strong',module.name);
+          if(video){name.className='rbac-video-title';name.title='点击选择视频分区';name.onclick=event=>{event.preventDefault();event.stopPropagation();toggleCategories?.();};}
+          title.append(all,name);
           cell.append(title,count);
+          if(video){
+            const picker=el('div',null,'rbac-category-picker'),trigger=el('button',null,'rbac-category-trigger'),menu=el('div',null,'rbac-category-menu');
+            trigger.type='button';trigger.setAttribute('aria-expanded','false');menu.hidden=true;
+            let allCategories=null;
+            function updateSummary(checked,total){
+              if(!categoryConfig){trigger.textContent='分区：由角色统一配置 ▾';return;}
+              const list=[...categoryConfig.inputs.values()];
+              const n=checked??list.filter(input=>input.checked).length,totalCount=total??list.length;
+              trigger.textContent='分区：'+(categoryConfig.builtIn?'全部分区':!totalCount?'暂无可选':!n?'未选择':n===totalCount?'全部分区':'已选 '+n+' 个')+' ▾';
+            }
+            function syncCategories(){
+              if(!categoryConfig)return;
+              const list=[...categoryConfig.inputs.values()],n=list.filter(input=>input.checked).length;
+              if(allCategories){allCategories.checked=n>0&&n===list.length;allCategories.indeterminate=n>0&&n<list.length;}
+              updateSummary(n,list.length);
+            }
+            if(categoryConfig){
+              if((categoryConfig.categories||[]).length){
+                const allLabel=el('label',null,'rbac-category-all');allCategories=el('input');allCategories.type='checkbox';
+                allCategories.disabled=categoryConfig.builtIn||categoryConfig.readOnly;
+                allLabel.append(allCategories,el('span','全选'));menu.append(allLabel);
+                for(const category of categoryConfig.categories){
+                  const label=el('label'),input=el('input');
+                  input.type='checkbox';input.value=category.CategoryID;
+                  input.checked=categoryConfig.selected.map(Number).includes(Number(category.CategoryID));
+                  input.disabled=categoryConfig.builtIn||categoryConfig.readOnly;
+                  input.onchange=syncCategories;
+                  categoryConfig.inputs.set(String(category.CategoryID),input);
+                  label.append(input,el('span',category.CategoryName));menu.append(label);
+                }
+                allCategories.onchange=()=>{for(const input of categoryConfig.inputs.values())if(!input.disabled)input.checked=allCategories.checked;syncCategories();};
+              }else menu.append(el('span','暂无可选分区','rbac-muted'));
+            }else menu.append(el('span','由角色统一配置','rbac-muted'));
+            updateSummary();syncCategories();
+            const toggle=()=>{menu.hidden=!menu.hidden;trigger.setAttribute('aria-expanded',String(!menu.hidden));};
+            toggleCategories=toggle;
+            trigger.onclick=toggle;
+            picker.append(trigger,menu);cell.append(picker);
+          }
           row.append(cell);
         }
         const pageCell=el('td'),enabled=available.has(page.id);
@@ -70,6 +113,7 @@ window.AdminRoles = async function(root, section, api, notice, isCurrent=()=>tru
       all.onchange=()=>{
         for(const input of members)input.checked=all.checked;
         sync();
+        if(video&&all.checked)toggleCategories?.();
       };
       table.append(group);
       sync();
@@ -77,7 +121,7 @@ window.AdminRoles = async function(root, section, api, notice, isCurrent=()=>tru
     box.append(table);host.append(box);return ()=>[...inputs].filter(([,c])=>c.checked&&!c.disabled).map(([id])=>id);
   }
   if(section==='grants'){
-    return window.AdminGrantList({root,catalog,roles,api,notice,isCurrent,el,btn,field,tree});
+    return window.AdminGrantList({root,catalog,roles,categories,api,notice,isCurrent,el,btn,field,tree});
   }
   let ticket=0,busy=false;
   const buttons=new Map();
@@ -95,9 +139,10 @@ window.AdminRoles = async function(root, section, api, notice, isCurrent=()=>tru
   async function editRole(role={}){
     if(busy)return;
     const current=++ticket,id=role.RoleID,builtIn=String(id)==='1';
-    let selected;
+    let selected,selectedCategories=[];
     try{
       selected=builtIn?catalog.map(e=>e.id):id?await api('access/roles/'+id+'/permissions'):[];
+      selectedCategories=builtIn?categories.map(c=>Number(c.CategoryID)):id?await api('access/roles/'+id+'/categories').catch(()=>[]):[];
     }catch(e){
       if(isCurrent()&&current===ticket)notice(e.message);
       return;
@@ -122,7 +167,8 @@ window.AdminRoles = async function(root, section, api, notice, isCurrent=()=>tru
     const name=field(form,'角色名称',role.RoleName),desc=field(form,'职责说明',role.RoleDescription,'textarea');
     name.required=true;name.maxLength=50;desc.maxLength=255;
     if(builtIn)form.append(el('div','超级管理员固定拥有全部权限，不能禁用或删除。','admin-context'));
-    const collect=tree(form,selected,null,builtIn);
+    const categoryInputs=new Map();
+    const collect=tree(form,selected,null,builtIn,false,{categories,selected:selectedCategories,builtIn,readOnly:false,inputs:categoryInputs});
     const footer=el('div',null,'rbac-form-footer'),save=el('button','保存角色','primary');
     save.type='submit';
     footer.append(save);
@@ -156,7 +202,7 @@ window.AdminRoles = async function(root, section, api, notice, isCurrent=()=>tru
     }
     form.onsubmit=e=>{
       e.preventDefault();
-      const data={id:id?Number(id):null,name:name.value.trim(),description:desc.value,permissions:builtIn?null:collect()};
+      const data={id:id?Number(id):null,name:name.value.trim(),description:desc.value,permissions:builtIn?null:collect(),categories:builtIn?null:[...categoryInputs].filter(([,input])=>input.checked).map(([id])=>Number(id))};
       if(!id)data.status=role.RoleStatus||'active';
       return perform(async()=>{
         const result=await api('access/roles',data);
