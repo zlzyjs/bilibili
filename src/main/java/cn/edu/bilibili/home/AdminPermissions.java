@@ -16,6 +16,7 @@ final class AdminPermissions {
         page(120,100,"profiles","资料审核","approve","通过申请","reject","退回申请");
         page(130,100,"report-users","举报用户处理","keep","保留账号","remove","禁用账号");
         module(200,"视频管理");
+        page(240,200,"video-list","视频列表");
         page(210,200,"videos","视频审核","approve","通过申请","reject","退回申请");
         page(220,200,"report-videos","举报视频处理","keep","保留视频","remove","下架视频");
         page(230,200,"categories","视频分区","create","新增分区","edit","编辑分区","delete","删除分区");

@@ -1,4 +1,4 @@
-window.AdminGrantList=async function({root,catalog,roles,api,notice,isCurrent,el,btn,field,tree}){
+window.AdminGrantList=async function({root,catalog,roles,categories=[],api,notice,isCurrent,el,btn,field,tree}){
   root.replaceChildren();
   const toolbar=el('form',null,'grant-toolbar'),query=el('input'),search=btn('查询',()=>{},'primary');
   const roleFilter=el('select',null,'grant-role-filter');
@@ -114,13 +114,18 @@ window.AdminGrantList=async function({root,catalog,roles,api,notice,isCurrent,el
         const section=el('section',null,'grant-role-permissions');area.append(section);
         section.append(el('h3',role.RoleName),el('p','正在加载权限…','grant-hint'));
         try{
-          const allowed=await api('access/roles/'+id+'/permissions');if(!modal.open||!isCurrent())return;
+          const [allowed,roleCategories]=await Promise.all([api('access/roles/'+id+'/permissions'),api('access/roles/'+id+'/categories').catch(()=>[])]);
+          if(!modal.open||!isCurrent())return;
           const builtIn=id==='1',assigned=assignedIds.has(id),readOnly=role.RoleStatus!=='active'||user.AccountStatus!=='active';
           section.replaceChildren(el('h3',role.RoleName),el('p',readOnly?'用户或角色已禁用，当前权限仅供查看。':builtIn?'超级管理员固定拥有全部权限。':assigned?'可在角色权限范围内调整该用户的授权。':'默认选中角色全部权限，可按需调整。','grant-hint'));
           const scope=builtIn?catalog.filter(e=>e.type!=='module').map(e=>e.id):allowed;
           const selected=grants.permissions.filter(r=>String(r.RoleID)===id).map(r=>r.PermissionID);
-          const collect=tree(section,builtIn?scope:assigned?selected:allowed,scope,builtIn,readOnly);
-          editors.set(id,{section,collect,readOnly});section.hidden=!check.checked;
+          const allowedCategoryIds=new Set(roleCategories.map(Number));
+          const categoryOptions=builtIn?categories:categories.filter(category=>allowedCategoryIds.has(Number(category.CategoryID)));
+          const selectedCategories=builtIn?categoryOptions:(grants.categories||[]).filter(r=>String(r.RoleID)===id).map(r=>r.CategoryID);
+          const categoryInputs=new Map();
+          const collect=tree(section,builtIn?scope:assigned?selected:allowed,scope,builtIn,readOnly,{categories:categoryOptions,selected:selectedCategories,builtIn,readOnly,inputs:categoryInputs});
+          editors.set(id,{section,collect,readOnly,categoryInputs});section.hidden=!check.checked;
         }catch(e){section.remove();message(e.message+'，请取消勾选该角色后重新勾选以重试。');}
         finally{pending--;refresh();}
       }
@@ -144,7 +149,10 @@ window.AdminGrantList=async function({root,catalog,roles,api,notice,isCurrent,el
         const disabled=new Map([...checks].map(([id,check])=>[id,check.disabled]));checks.forEach(check=>check.disabled=true);
         const prevent=e=>e.preventDefault();modal.addEventListener('cancel',prevent);
         try{
-          await api('access/grants/batch',{uid:user.UID,roles:selected.map(([id])=>({roleId:Number(id),permissions:editors.get(id).collect()}))});
+          await api('access/grants/batch',{uid:user.UID,roles:selected.map(([id])=>{
+            const editor=editors.get(id);
+            return {roleId:Number(id),permissions:editor.collect(),categories:[...editor.categoryInputs].filter(([,input])=>input.checked).map(([categoryId])=>Number(categoryId))};
+          })});
           modal.close();if(!roleFilter.value)query.value='';await loadMembers(!!roleFilter.value);
           notice(adding?'管理员添加成功，用户可使用原账号登录管理中心。':'授权已保存','success');
         }catch(error){message(error.message);}
