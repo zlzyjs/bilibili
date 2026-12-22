@@ -34,10 +34,11 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   const location = { search: playlist.search || '', pathname:'/video/10001', origin:'http://localhost', href:'http://localhost/video/10001' + (playlist.search || ''), assign(href){fullReloads.push(href);} };
   const pushState = (_,__,href) => { const url = new URL(href, location.origin); Object.assign(location, {search:url.search, pathname:url.pathname, href:url.href}); navigations.push(href); };
   const documentEvents={}, windowEvents={}, interactionCalls=[], navigations=[];
+  const timers = new Map();
   const context = { startViewerPresence(id){presence.push(id);return () => disposed.push(id);}, el, path:'/video/10001', duration:n=>`${Math.floor(n/60)}`.padStart(2,'0')+':'+`${n%60}`.padStart(2,'0'), shortCount:String,
     AbortController, currentAccount:playlist.account, accountResolved:playlist.account !== undefined,
     localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)}, performance:{now:()=>now},
-    setInterval:fn=>(tick=fn,1),clearInterval(){},setTimeout(){return 1;},clearTimeout(){},
+    setInterval:fn=>(tick=fn,1),clearInterval(){},setTimeout(fn,ms){timers.set(fn,ms);return fn;},clearTimeout(fn){timers.delete(fn);},
     getComputedStyle:() => ({ lineHeight:'25.2px', getPropertyValue:() => '3' }),
     ResizeObserver:class {
       constructor(callback) { this.callback = callback; }
@@ -51,7 +52,7 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
     window:{addEventListener(event,fn){(windowEvents[event] ||= []).push(fn);}}, navigator:{clipboard:{writeText:async text=>{copied=text;}}}, document:{ documentElement:{clientWidth:1200}, body:new Element(), title:'', activeElement:{tagName:'BODY'}, addEventListener(event,fn){(documentEvents[event] ||= []).push(fn);},querySelector:()=>new Element() },
     openLogin:()=>{prompts++;el('login-dialog').open=true;},URLSearchParams,
     location, history:{pushState}, URL,
-    interaction:async (...args)=>{ interactionCalls.push(args); return args[0] === '/me/space' ? playlist.space : playlist.videos; },
+    interaction:async (...args)=>{ interactionCalls.push(args); if (args[0] === '/me/danmaku-shield') return playlist.shields(args[2]); return args[0] === '/me/space' ? playlist.space : playlist.videos; },
     apiRequest:async (_,endpoint,request)=>{
       interactionCalls.push([endpoint,request.method,request.body]);
       if (endpoint.endsWith('/danmaku/reports')) return ['3'];
@@ -81,9 +82,46 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
     context.document.querySelector = () => el('danmaku-panel').children.find(child => child.open);
     vm.runInContext(interactions.slice(0, interactions.indexOf('\nsetupNav();')), context);
   }
-  return {el,p,location,presence,disposed,comments,fullReloads,storage,postDanmaku,resizeDanmaku,resizeDescription,interactionCalls,navigations,keydown:event=>(documentEvents.keydown||[]).forEach(fn=>fn(event)),pageEvent:(name,event={})=>(windowEvents[name]||[]).forEach(fn=>fn(event)),copied:()=>copied,fullscreen:flag=>{context.document.fullscreenElement=flag?el('player-shell'):null;(documentEvents.fullscreenchange||[]).forEach(fn=>fn());}, advance(ms,move=true){now+=ms;if(move&&!p.paused)p.currentTime+=ms/1000;tick();},prompts:()=>prompts};
+  return {finishCountdown(){for(const [fn,ms] of timers) if(ms===5000){ timers.delete(fn); fn(); }},el,p,location,presence,disposed,comments,fullReloads,storage,postDanmaku,resizeDanmaku,resizeDescription,interactionCalls,navigations,keydown:event=>(documentEvents.keydown||[]).forEach(fn=>fn(event)),pageEvent:(name,event={})=>(windowEvents[name]||[]).forEach(fn=>fn(event)),copied:()=>copied,fullscreen:flag=>{context.document.fullscreenElement=flag?el('player-shell'):null;(documentEvents.fullscreenchange||[]).forEach(fn=>fn());}, advance(ms,move=true){now+=ms;if(move&&!p.paused)p.currentTime+=ms/1000;tick();},prompts:()=>prompts};
 }
 (async()=>{
+  const sidebar = await setup(new Map([['bili-playback-settings','{"muted":true}']]), undefined, {statement:2});
+  assert.equal(sidebar.p.muted, false);
+  assert.equal(sidebar.el('video-meta').children.at(-1).textContent, '含AI生成内容');
+  assert.equal((await setup(new Map(), undefined, {statement:1})).el('video-meta').children.length, 3);
+  const sidebarRows = sidebar.el('danmaku-list');
+  const contextClick = index => {
+    let prevented = false;
+    sidebarRows.children[index].emit('contextmenu', {clientX: 240, clientY: 180, preventDefault(){prevented=true;}});
+    assert.ok(prevented);
+    assert.equal(sidebar.el('danmaku-row-menu').hidden, false);
+  };
+  sidebar.p.pause();
+  sidebarRows.children[1].emit('dblclick', {});
+  assert.equal(sidebar.p.currentTime, 3);
+  assert.equal(sidebar.p.paused, false);
+  contextClick(1);
+  await sidebar.el('row-copy').onclick();
+  assert.equal(sidebar.copied(), 'B');
+  assert.ok(sidebar.el('control-notice').classList.contains('control-notice-compact'));
+  assert.ok(sidebar.el('danmaku-row-menu').hidden);
+  sidebarRows.scrollTop = 24;
+  contextClick(0);
+  sidebar.el('row-sender').onclick();
+  assert.equal(sidebar.el('sender-count').textContent, '找到2条弹幕');
+  assert.equal(sidebarRows.children.length, 2);
+  sidebar.el('sender-clear').onclick();
+  assert.equal(sidebarRows.scrollTop, 24);
+  assert.equal(sidebarRows.children.length, 3);
+  contextClick(0);
+  sidebar.el('row-block').onclick();
+  assert.deepEqual(Array.from(sidebarRows.children, r=>r.children[2].textContent), ['已屏蔽','已屏蔽','11-12 12:02']);
+  contextClick(1);
+  assert.equal(sidebar.el('row-block').textContent, '取消屏蔽发送者');
+  sidebar.el('row-block').onclick();
+  assert.equal(sidebarRows.children[0].children[2].textContent, '11-12 12:00');
+  console.log('PASS: audible playback, statements, sidebar seek, copy, sender filter, restore and blocking');
+
   const hooks = {};
   const feedback = await setup(new Map(), undefined, {}, { hooks, account:{uid:'7'}, related:[{id:'10002'}] });
   feedback.p.currentTime = 34;
@@ -305,6 +343,43 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   await withdraw.onclick();
   assert.equal(styled.interactionCalls.filter(([, method]) => method === 'DELETE').length, 1);
   console.log('PASS: styled own fixed danmaku, own-only withdrawal and removal from list and timeline');
+  const jumpTime = await setup();
+  const clockLabel = jumpTime.el('play-time'), editor = jumpTime.el('play-time-input');
+  editor.setSelectionRange = (start,end) => { editor.selected = editor.value.slice(start,end); };
+  editor.select = () => {};
+  const inputKey = key => editor.emit('keydown',{key,preventDefault(){},stopPropagation(){}});
+  jumpTime.p.pause();
+  jumpTime.p.currentTime = 17;
+  clockLabel.emit('dblclick');
+  assert.equal(editor.value,'00:17');
+  assert.equal(editor.selected,'17');
+  editor.value = '75';
+  jumpTime.p.emit('timeupdate');
+  inputKey('Enter');
+  assert.equal(jumpTime.p.currentTime,75);
+  assert.equal(jumpTime.p.paused,true);
+  assert.equal(editor.hidden,true);
+  await jumpTime.p.play();
+  for (const [value,expected] of [['01:03',63],['00:01:12',72],['120',100],['0',0]]) {
+    clockLabel.emit('dblclick');
+    editor.value = value;
+    inputKey('Enter');
+    assert.equal(jumpTime.p.currentTime,expected);
+    assert.equal(jumpTime.p.paused,false);
+  }
+  clockLabel.emit('dblclick');
+  editor.value = 'invalid';
+  inputKey('Enter');
+  assert.equal(editor.hidden,false);
+  editor.value = '40';
+  inputKey('Escape');
+  assert.equal(editor.hidden,true);
+  clockLabel.emit('dblclick');
+  editor.value = '50';
+  editor.emit('blur');
+  assert.equal(editor.hidden,true);
+  assert.equal(jumpTime.p.currentTime,0);
+  console.log('PASS: double-click time entry, selection, seek, bounds, cancel and blur');
   const t=await setup();
   const seek = t.el('seek'), seekBar = t.el('seek-bar');
   const previewFrame = Object.assign(t.el('seek-preview-frame'), {currentTime:0, duration:100, readyState:0, hidden:true});
@@ -473,6 +548,25 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   assert.equal(reports.el('video-subscribe').hidden, false);
   assert.equal(list.children[0].children.length, 4);
   console.log('PASS: collection ownership, database report reasons, report confirmation and duplicate feedback, blocked rows');
+  const dmSettings = await setup();
+  dmSettings.p.currentTime = 2;
+  dmSettings.p.emit('timeupdate');
+  const overlayBefore = dmSettings.el('danmaku-overlay');
+  const originalLines = [...overlayBefore.children];
+  assert.ok(originalLines.length);
+  for (const paused of [true, false]) {
+    dmSettings.p.paused = paused;
+    dmSettings.p.emit(paused ? 'pause' : 'play');
+    for (const id of ['dm-scale', 'dm-subtitle-safe', 'dm-smart']) {
+      const initial = dmSettings.el(id).checked;
+      for (const checked of [!initial, initial]) {
+        dmSettings.el(id).onchange({target:{checked}});
+        assert.equal(overlayBefore.children.length, originalLines.length);
+        originalLines.forEach((line, i) => assert.equal(overlayBefore.children[i], line));
+      }
+    }
+  }
+  console.log('PASS: dmSettings keep paused and playing danmaku in place');
   const areaOverlay = t.el('danmaku-overlay');
   Object.assign(areaOverlay, {clientHeight:400});
   const areaTracks = createTracks(areaOverlay);
@@ -490,7 +584,7 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   t.el('dm-area').oninput({target:{value:25}});
   assert.ok(Number(areaOverlay.dataset.trackRatio) < 0.3);
   t.el('dm-subtitle-safe').onchange({target:{checked:true}});
-  assert.ok(areaOverlay.attributes.style.includes('bottom:26%'));
+  assert.ok(areaOverlay.attributes.style.includes('bottom:15%'));
   t.el('dm-subtitle-safe').onchange({target:{checked:false}});
   t.el('dm-smart').onchange({target:{checked:false}});
   assert.ok(areaOverlay.attributes.style.includes('bottom:2%'));
@@ -506,13 +600,14 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   await hover.el('dm-action-copy').onclick();assert.equal(hover.copied(),'A');
   const shield = await setup(new Map(), undefined, {}, {danmakuRows:[
     {id:'51',userId:'7',content:'相同内容',timestamp:2},
-    {id:'52',userId:'7',content:'相同内容',timestamp:2},
+    {id:'52',userId:'7',content:'另一条',timestamp:2},
+    {id:'53',userId:'8',content:'相同内容',timestamp:2},
   ]});
   shield.p.currentTime=2;
   shield.p.emit('timeupdate');
   const shieldOverlay = shield.el('danmaku-overlay');
   const shieldMenu = shield.el('danmaku-shield-menu');
-  assert.deepEqual(shieldOverlay.children.map(row=>row.dataset.danmakuId), ['51','52']);
+  assert.deepEqual(shieldOverlay.children.map(row=>row.dataset.danmakuId), ['51','52','53']);
   let nativeMenuPrevented = false;
   shieldOverlay.children[0].emit('contextmenu', {clientX:140,clientY:150,preventDefault(){nativeMenuPrevented=true;}});
   assert.equal(nativeMenuPrevented,true);
@@ -521,10 +616,21 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   assert.equal(shield.el('danmaku-shield-text').textContent,'相同内容');
   shield.el('danmaku-shield-single').onclick();
   assert.equal(shieldMenu.hidden,true);
-  assert.deepEqual(shieldOverlay.children.map(row=>row.dataset.danmakuId), ['52']);
+  assert.deepEqual(shieldOverlay.children.map(row=>row.dataset.danmakuId), ['53']);
   shield.p.emit('seeking');
   shield.p.emit('seeked');
-  assert.deepEqual(shieldOverlay.children.map(row=>row.dataset.danmakuId), ['52']);
+  assert.deepEqual(shieldOverlay.children.map(row=>row.dataset.danmakuId), ['53']);
+  const senderRows = () => shield.el('shield-rows').children;
+  assert.equal(shield.el('shield-tab-user').attributes['aria-selected'],'true');
+  assert.equal(senderRows().length,1);
+  assert.equal(senderRows()[0].children[0].textContent,'7');
+  senderRows()[0].children[1].onclick();
+  assert.deepEqual(shieldOverlay.children.map(row=>row.dataset.danmakuId), ['51','52','53']);
+  shieldOverlay.children[0].emit('contextmenu', {clientX:140,clientY:150,preventDefault(){}});
+  shield.el('danmaku-shield-single').onclick();
+  assert.equal(senderRows().length,1);
+  assert.deepEqual(shieldOverlay.children.map(row=>row.dataset.danmakuId), ['53']);
+  console.log('PASS: context menu blocks one sender, preserves matching text from others and reuses disabled rules');
   const legacy = await setup(new Map([['bili-danmaku-settings', JSON.stringify({ font:'songti', bold:true, outline:'shadow' })]]));
   assert.equal(legacy.el('danmaku-overlay').dataset.font, 'songti');
   assert.equal(legacy.el('danmaku-overlay').dataset.bold, 'true');
@@ -559,6 +665,43 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   hover.el('dm-keywords-open').onclick();assert.equal(hover.el('sidebar-block-view').hidden,false);assert.equal(hover.el('danmaku-sidebar-title').textContent,'屏蔽设定');
   hover.el('sidebar-view-list').onclick(event);assert.equal(hover.el('sidebar-list-view').hidden,false);
   assert.equal(hover.el('sidebar-block-view').hidden,true);
+  const remote = new Map();
+  const shields = ({uid,rules}) => {
+    assert.equal(uid, '123');
+    for (const r of rules) {
+      const key = r.kind + r.text;
+      if (r.deleted) remote.delete(key);
+      else remote.set(key,{...r});
+    }
+    return {uid,rules:[...remote.values()].map(r=>({...r}))};
+  };
+  const device = {account:{uid:'123'},shields,danmakuRows:[
+    {id:'81',userId:'7',content:'a.b',timestamp:2,sentAt:'2026-11-12T12:00:00'},
+    {id:'82',userId:'8',content:'axb',timestamp:3,sentAt:'2026-11-12T12:00:01'}
+  ]};
+  const firstDevice = await setup(new Map(),undefined,{},device);
+  const secondDevice = await setup(new Map(),undefined,{},device);
+  firstDevice.el('shield-input').value='a.b';
+  firstDevice.el('shield-add').onclick();
+  assert.equal(firstDevice.el('danmaku-list').children.length,1);
+  assert.equal(firstDevice.el('shield-rows').children[0].children[3].textContent,'↻');
+  await firstDevice.el('dm-sync').onclick();
+  assert.equal(firstDevice.el('dm-sync-tip').textContent,'屏蔽列表已下载');
+  await secondDevice.el('shield-sync').onclick();
+  const firstRule = () => secondDevice.el('shield-rows').children[0];
+  assert.equal(firstRule().children[3].textContent,'✓');
+  firstRule().children[1].onclick();
+  await secondDevice.el('shield-sync').onclick();
+  assert.equal(remote.get('texta.b').enabled,false);
+  firstRule().children[2].onclick();
+  secondDevice.el('shield-input').value='/^a.b$/';
+  secondDevice.el('shield-add').onclick();
+  assert.equal(secondDevice.el('danmaku-list').children[0].textContent,'暂无弹幕');
+  await secondDevice.el('shield-sync').onclick();
+  assert.equal(remote.has('texta.b'),false);
+  secondDevice.pageEvent('accountchange',{detail:{uid:'456'}});
+  assert.equal(secondDevice.el('shield-rows').children.length,0);
+  console.log('PASS: account shield sync, literal and regex matching, disable, delete and isolation');
   const filtered = await setup(new Map(), undefined, {}, {danmakuRows:[
     {id:'71',userId:'7',content:'期待下一期！',timestamp:2,sentAt:'2026-11-12T12:00:00'},
     {id:'72',userId:'8',content:'前排围观',timestamp:3,sentAt:'2026-11-12T12:01:00'},
@@ -619,6 +762,56 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
     space: {folders:[{id:'41',name:'Other folder'},{id:'42',name:'Selected folder'}]},
     videos: [{id:'10001',title:'First',duration:60,plays:3}, {id:'10003',title:'Second',duration:65,plays:10}]
   };
+  const ending = await setup(new Map(),undefined,{}, {related:Array.from({length:8},(_,i)=>({id:String(10001+i),title:'视频'+i}))});
+  ending.p.pause();
+  ending.p.emit('ended');
+  assert.equal(ending.el('end-screen').hidden,false);
+  assert.equal(ending.el('end-cards').children.length,6);
+  assert.equal(ending.el('end-cards').children[0].href,'/video/10002');
+  assert.equal(ending.el('end-countdown').hidden,false);
+  assert.deepEqual(ending.navigations,[]);
+  ending.el('end-cancel').onclick();
+  ending.finishCountdown();
+  assert.deepEqual(ending.navigations,[]);
+  assert.equal(ending.el('end-countdown').hidden,true);
+  ending.p.emit('ended');
+  ending.el('end-replay').onclick();
+  ending.finishCountdown();
+  assert.deepEqual(ending.navigations,[]);
+  assert.equal(ending.p.currentTime,0);
+  assert.equal(ending.p.paused,false);
+  assert.equal(ending.el('end-screen').hidden,true);
+  ending.p.emit('ended');
+  ending.el('end-cards').children[2].onclick({preventDefault(){}});
+  ending.finishCountdown();
+  assert.deepEqual(ending.navigations,['/video/10004']);
+  console.log('PASS: end screen, six cards, cancel, replay and manual selection');
+  const continuous = await setup(new Map(),undefined,{}, {related:[{id:'10005'}]});
+  assert.equal(continuous.p.volume, 1);
+  continuous.el('volume').oninput({target:{value:'0.45'}});
+  continuous.p.emit('ended');
+  const actions = [];
+  for (const action of ['coin','like','favorite','charge','share']) {
+    continuous.el(action === 'charge' ? 'watch-charge' : 'video-' + action).click = () => actions.push(action);
+    continuous.el('end-' + action).onclick();
+    assert.equal(continuous.el('end-countdown').hidden,false);
+  }
+  continuous.el('end-follow').emit('click');
+  assert.deepEqual(actions,['coin','like','favorite','charge','share']);
+  continuous.finishCountdown();
+  await new Promise(setImmediate);
+  assert.deepEqual(continuous.navigations,['/video/10005']);
+  assert.equal(continuous.p.volume, 0.45);
+  continuous.el('mute-toggle').onclick();
+  const reopened = await setup(continuous.storage);
+  assert.equal(reopened.p.volume, 0.45);
+  assert.equal(reopened.p.muted, false);
+  assert.equal(reopened.el('volume-value').textContent, '45');
+  assert.equal(Number(reopened.el('volume').value), 0.45);
+  reopened.el('volume').oninput({target:{value:'0'}});
+  assert.equal((await setup(continuous.storage)).p.volume, 0);
+  console.log('PASS: volume persists across autoplay and page loads, independent of temporary mute');
+  console.log('PASS: end-screen interactions keep autoplay running');
   const standalone = await setup(new Map(), undefined, {}, {related:[{id:'10005'}], descriptionHeight:101});
   assert.equal(standalone.el('related-videos').children.length, 1, 'recommendations render after player setup');
   const description = standalone.el('video-description');
@@ -642,9 +835,13 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   const autoplay = standalone.el('autoplay-next');
   autoplay.onchange({target:{checked:false}});
   standalone.p.emit('ended');
+  assert.equal(standalone.el('end-screen').hidden,false);
+  assert.equal(standalone.el('end-countdown').hidden,true);
+  standalone.finishCountdown();
   assert.deepEqual(standalone.navigations, []);
   autoplay.onchange({target:{checked:true}});
   standalone.p.emit('ended');
+  standalone.finishCountdown();
   await new Promise(setImmediate);
   assert.deepEqual(standalone.navigations, ['/video/10005']);
   assert.equal(standalone.el('video-title').textContent, 'Video 10005');
@@ -677,6 +874,7 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   const originalRecommendationRows = folderPlaylist.el('related-videos').children;
   folderPlaylist.el('collection-list').scrollTop = 75;
   folderPlaylist.p.emit('ended');
+  folderPlaylist.finishCountdown();
   await new Promise(setImmediate);
   assert.deepEqual(folderPlaylist.navigations, ['/video/10003?playlist=folder-42']);
   assert.ok(folderPlaylist.interactionCalls.some(([path]) => path === '/me/folders/42/videos'));
@@ -689,6 +887,7 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
     ...folderOptions, videos: [folderOptions.videos[1], folderOptions.videos[0]],
   });
   lastFolderVideo.p.emit('ended');
+  lastFolderVideo.finishCountdown();
   await new Promise(setImmediate);
   assert.deepEqual(lastFolderVideo.navigations, ['/video/10003?playlist=folder-42']);
   const reverse = await setup(new Map(), undefined, {}, {
@@ -700,6 +899,7 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   assert.equal(orderControl.dataset.tooltip, '倒序播放');
   assert.deepEqual(reverse.navigations, ['/video/10003?playlist=folder-42']);
   reverse.p.emit('ended');
+  reverse.finishCountdown();
   await new Promise(setImmediate);
   assert.equal(reverse.navigations.at(-1), '/video/10001?playlist=folder-42');
   orderControl.onclick();
@@ -708,6 +908,7 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   assert.equal(reverse.navigations.length, 3);
   assert.equal(reverse.navigations.at(-1), '/video/10004?playlist=folder-42');
   reverse.p.emit('ended');
+  reverse.finishCountdown();
   await new Promise(setImmediate);
   assert.equal(reverse.navigations.at(-1), '/video/10001?playlist=folder-42');
   const cycleControl = lastFolderVideo.el('folder-playback-loop');
@@ -799,6 +1000,7 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   uploads.el('collection-expand').onclick();
   assert.equal(uploadList.hidden, false);
   uploads.p.emit('ended');
+  uploads.finishCountdown();
   await new Promise(setImmediate);
   assert.equal(uploads.navigations.at(-1), '/video/10003?playlist=uploads-1-popular');
   assert.equal(uploads.el('collection-position').textContent, '2/3');
@@ -812,13 +1014,16 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   assert.equal(uploads.el('collection-position').textContent, '1/3');
   assert.equal(uploads.el('folder-playback-sequence').dataset.tooltip, '倒序播放');
   uploads.p.emit('ended');
+  uploads.finishCountdown();
   await new Promise(setImmediate);
   assert.equal(uploads.navigations.at(-1), '/video/10003?playlist=uploads-1-popular');
   uploads.p.emit('ended');
+  uploads.finishCountdown();
   await new Promise(setImmediate);
   assert.equal(uploads.navigations.at(-1), '/video/10001?playlist=uploads-1-popular');
   assert.equal(uploads.el('collection-position').textContent, '3/3');
   uploads.p.emit('ended');
+  uploads.finishCountdown();
   await new Promise(setImmediate);
   assert.equal(uploads.navigations.at(-1), '/video/10004?playlist=uploads-1-popular');
   uploads.el('folder-playback-sequence').onclick();

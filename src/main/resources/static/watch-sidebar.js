@@ -1,36 +1,107 @@
-﻿function setupWatchSidebar({read, save, notice, getUsers, setUsers, onChange, isSignedIn, onViewChange}) {
-  const settings = { enabled:true, disabledUsers:[], ...read('bili-shield-settings', {}) };
-  let rules = read('bili-shield-rules', null) || (read('bili-danmaku-settings', {}).keywords || []).map(text => ({kind:'text',text,enabled:true}));
+function setupWatchSidebar({read, save, notice, getViewer, onChange, isSignedIn, onViewChange}) {
   const views = { list:'弹幕列表', block:'屏蔽设定', mine:'我的弹幕' };
-  let tab = 'text', view = 'list';
-  function persist() { save('bili-shield-settings', settings); save('bili-shield-rules', rules); onChange(); }
-  function isBlocked(userId) { return settings.enabled && getUsers().has(userId) && !settings.disabledUsers.includes(userId); }
+  let tab = 'text', view = 'list', owner, storageKey, settings, rules, pending, busy, timer;
+  const keyOf = r => r.kind + ':' + r.text;
+  const index = rows => new Map(rows.map(r => [keyOf(r), r]));
+  function loadAccount() {
+    owner = getViewer() == null ? '' : String(getViewer());
+    storageKey = 'bili-shield:' + (owner || 'guest');
+    let saved = read(storageKey, null);
+    if (!saved && (owner || typeof accountResolved === 'undefined' || accountResolved) && !read('bili-shield-legacy-owner', null)) {
+      const old = read('bili-shield-settings', {});
+      const entries = read('bili-shield-rules', null) || (read('bili-danmaku-settings', {}).keywords || []).map(text => ({kind:'text',text,enabled:true}));
+      for (const id of read('bili-blocked-users', [])) entries.push({kind:'user',text:String(id),enabled:!old.disabledUsers?.includes(id)});
+      saved = {enabled:old.enabled ?? true, rules:entries, pending:entries};
+      if (entries.length) save('bili-shield-legacy-owner', storageKey);
+    }
+    settings = {enabled:saved?.enabled ?? true};
+    rules = saved?.rules || [];
+    pending = index(saved?.pending || []);
+    busy = false;
+    patterns.clear();
+    for (const id of ['dm-sync','shield-sync']) el(id+'-tip').hidden = true;
+    render();
+  }
+  function persist(change) {
+    if (change) pending.set(keyOf(change), {...change});
+    save(storageKey, {...settings, rules, pending:[...pending.values()]});
+    onChange();
+    render();
+  }
+  function feedback(id, message) {
+    clearTimeout(timer);
+    for (const name of ['dm-sync','shield-sync']) el(name+'-tip').hidden = true;
+    const tip = el(id+'-tip');
+    tip.textContent = message;
+    tip.hidden = false;
+    timer = setTimeout(() => { tip.hidden = true; }, 2000);
+  }
+  async function sync(id) {
+    if (!owner) return openLogin(el(id));
+    if (busy) return;
+    const batch = pending;
+    const sent = new Map(batch);
+    busy = true;
+    render();
+    try {
+      const data = await interaction('/me/danmaku-shield','POST',{uid:owner,rules:[...sent.values()]});
+      if (batch !== pending) return;
+      if (data.uid !== owner || !Array.isArray(data.rules)) throw new Error();
+      for (const [key, rule] of sent) if (pending.get(key) === rule) pending.delete(key);
+      const merged = index(data.rules);
+      for (const [key,rule] of pending) {
+        if (rule.deleted) merged.delete(key);
+        else merged.set(key, {...rule});
+      }
+      rules = [...merged.values()];
+      persist();
+      feedback(id,'屏蔽列表已下载');
+    } catch {
+      if (batch === pending) feedback(id,'同步失败，请重试');
+    } finally {
+      if (batch === pending) { busy = false; render(); }
+    }
+  }
+  for (const id of ['dm-sync','shield-sync']) el(id).onclick = () => sync(id);
+  function isBlocked(userId) {
+    return settings.enabled && rules.some(r => r.enabled && r.kind === 'user' && r.text === String(userId));
+  }
+  const patterns = new Map();
   function matchesContentRule(content) {
     return settings.enabled && rules.some(rule => {
-      if (!rule.enabled) return false;
+      if (!rule.enabled || rule.kind === 'user') return false;
       if (rule.kind === 'text') return content.includes(rule.text);
-      try { return new RegExp(rule.text.slice(1,-1), 'u').test(content); } catch { return false; }
+      if (!patterns.has(rule.text)) {
+        try { patterns.set(rule.text,new RegExp(rule.text.slice(1,-1),'u')); }
+        catch { patterns.set(rule.text,null); }
+      }
+      return patterns.get(rule.text)?.test(content);
     });
   }
   function allowed(d) { return !isBlocked(d.userId) && !matchesContentRule(d.content); }
   function render() {
+    for (const id of ['dm-sync','shield-sync']) el(id).disabled = busy;
+    el('shield-sync').dataset.pending = String(pending.size > 0);
     el('shield-enabled').checked = settings.enabled; el('shield-body').hidden = !settings.enabled;
-    for (const value of ['text','regex','user']) { el('shield-tab-' + value).setAttribute('aria-selected',String(tab===value)); }
-    const entries = tab === 'user' ? [...getUsers()].map(text => ({text, enabled:!settings.disabledUsers.includes(text)})) : rules.filter(r => r.kind === tab);
+    for (const value of ['text','regex','user']) el('shield-tab-' + value).setAttribute('aria-selected',String(tab===value));
+    const entries = rules.filter(r => r.kind === tab);
     el('shield-count').textContent = '内容（' + (entries.length || '-') + '）';
     el('shield-rows').replaceChildren(...entries.map(entry => {
       const row = node('div','shield-row');
       const action = entry.enabled ? '停用' : '启用';
       const state = node('button','shield-state',action);
       state.setAttribute('aria-label',action+'屏蔽规则 '+entry.text);
-      state.onclick = () => {
-        if (tab === 'user') { settings.disabledUsers = settings.disabledUsers.filter(id => id !== entry.text); if (entry.enabled) settings.disabledUsers.push(entry.text); }
-        else entry.enabled = !entry.enabled;
-        persist(); render();
-      };
-      const remove = node('button','shield-delete','删除'); remove.setAttribute('aria-label','删除屏蔽规则 '+entry.text);
-      remove.onclick = () => { if (tab === 'user') { const users = new Set(getUsers()); users.delete(entry.text); setUsers(users); settings.disabledUsers = settings.disabledUsers.filter(id=>id!==entry.text); } else rules = rules.filter(rule=>rule!==entry); persist(); render(); };
-      row.append(node('span','',entry.text),state,remove);return row;
+      state.onclick = () => { entry.enabled = !entry.enabled; persist(entry); };
+      const remove = node('button','shield-delete');
+      remove.setAttribute('aria-label','删除屏蔽规则 '+entry.text);
+      remove.onclick = () => { rules = rules.filter(r=>r!==entry); persist({...entry,deleted:true}); };
+      const dirty = pending.has(keyOf(entry));
+      const status = node('button','shield-status',dirty ? '↻' : '✓');
+      status.disabled = !dirty;
+      status.setAttribute('aria-label', dirty ? '同步屏蔽列表' : '已同步');
+      status.onclick = () => sync('shield-sync');
+      row.append(node('span','',entry.text),state,remove,status);
+      return row;
     }));
   }
   function closeMenu() {
@@ -56,30 +127,54 @@
   el('shield-enabled').onchange = e => { settings.enabled = e.target.checked; persist(); render(); };
   el('shield-add').onclick = () => {
     const text = el('shield-input').value.trim(); if (!text) return;
-    if (tab === 'user') { const users = new Set(getUsers()); users.add(text); setUsers(users); }
-    else { const kind = text.startsWith('/') && text.endsWith('/') ? 'regex' : tab === 'regex' ? 'regex' : 'text';
-      if (kind === 'regex') { try { if (!text.startsWith('/') || !text.endsWith('/')) throw new Error(); new RegExp(text.slice(1,-1),'u'); } catch { return notice('请输入有效正则，例如 /关键词/'); } }
-      if (!rules.some(r=>r.kind===kind&&r.text===text)) rules.push({kind,text,enabled:true}); tab = kind;
+    const kind = text.startsWith('/') && text.endsWith('/') ? 'regex' : 'text';
+    if (kind === 'regex') {
+      try { if (text.length < 3) throw new Error(); new RegExp(text.slice(1,-1),'u'); }
+      catch { return notice('请输入有效正则，例如 /关键词/'); }
     }
-    el('shield-input').value = ''; persist(); render();
+    tab = kind;
+    el('shield-input').value = '';
+    upsert(kind,text);
   };
   el('shield-input').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); el('shield-add').onclick(); } });
   el('dm-keywords-open').onclick = () => { show('block'); el('danmaku-control').dataset.open = 'false'; };
   document.addEventListener('click', e => { if (!el('danmaku-sidebar-menu-items').contains(e.target) && e.target !== el('danmaku-sidebar-menu')) closeMenu(); });
-  render();
+  loadAccount();
+  window.addEventListener('storage', event => {
+    if (event.key !== storageKey) return;
+    loadAccount();
+    onChange();
+  });
+  function upsert(kind,text) {
+    let entry = rules.find(r => r.kind === kind && r.text === text);
+    if (!entry) { entry = {kind,text,enabled:true}; rules.push(entry); }
+    else entry.enabled = true;
+    persist(entry);
+  }
   function setUserBlocked(id, block) {
-    const users = new Set(getUsers()); if (block) { users.add(id); settings.enabled = true; } else users.delete(id);
-    settings.disabledUsers = settings.disabledUsers.filter(value=>value!==id); setUsers(users); persist(); render();
+    const text = String(id);
+    if (block) { settings.enabled = true; upsert('user',text); }
+    else {
+      rules = rules.filter(r => r.kind !== 'user' || r.text !== text);
+      persist({kind:'user',text,deleted:true});
+    }
   }
   function shieldDanmaku(danmaku) {
     const escaped = danmaku.content.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
     const text = '/^' + escaped + '$/';
-    const existing = rules.find(rule => rule.kind === 'regex' && rule.text === text);
-    if (existing) existing.enabled = true;
-    else rules.push({kind:'regex', text, enabled:true});
+    upsert('regex',text);
     setUserBlocked(danmaku.userId, true);
   }
   return {
+    accountChanged() {
+      if (owner && owner === String(getViewer() ?? '')) return;
+      loadAccount();
+      onChange();
+    },
+    blockSender(id) {
+      tab = 'user';
+      setUserBlocked(id, true);
+    },
     allowed, isBlocked, matchesContentRule, setUserBlocked, shieldDanmaku,
     isOwnView: () => view === 'mine',
     leaveOwnView() { if (view === 'mine') show('list', false); }
