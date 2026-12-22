@@ -940,6 +940,8 @@ function setupVideoInteractions(id, author, player, duration, onDanmaku, authorN
   };
 
   let viewer, progressToken, lastSaved, saving = false, progressReady = false, played = false;
+  let playSessionId = null, playSessionUid = null, sessionStarting = false;
+  let watchedSeconds = 0, lastMediaTime = null, watchSent = false, watchSending = false;
   let soughtBeforeResume = false;
   const sourceQuery = new URLSearchParams(location.search);
   if (sourceQuery.has('danmaku') && sourceQuery.has('at') && location.pathname === '/video/' + id) {
@@ -967,14 +969,67 @@ function setupVideoInteractions(id, author, player, duration, onDanmaku, authorN
       if (viewer === uid) lastSaved = value;
     } catch {} finally { saving = false; }
   }
-  const record = () => { played = true; saveProgress(); };
+  function resetWatch() {
+    playSessionId = null;
+    playSessionUid = null;
+    sessionStarting = false;
+    watchedSeconds = 0;
+    lastMediaTime = null;
+    watchSent = false;
+    watchSending = false;
+  }
+  async function ensurePlaySession() {
+    const uid = viewer;
+    if (!uid || !progressToken || !played || (playSessionId && playSessionUid === uid) || sessionStarting) return;
+    if (!historyRecordingEnabled(uid)) return;
+    sessionStarting = true;
+    try {
+      const result = await interaction(resource + '/play', 'POST', {}, false, progressToken);
+      if (viewer === uid && result?.playSessionId != null) {
+        playSessionId = result.playSessionId;
+        playSessionUid = uid;
+      }
+    } catch {} finally {
+      if (viewer === uid) sessionStarting = false;
+    }
+  }
+  async function submitWatch(final = false) {
+    const uid = viewer;
+    if (!uid || !duration || watchedSeconds * 5 < duration * 4 || watchSent || watchSending) return;
+    if (!historyRecordingEnabled(uid)) return;
+    if (!playSessionId || playSessionUid !== uid) await ensurePlaySession();
+    if (viewer !== uid || !playSessionId || playSessionUid !== uid || watchSent || watchSending) return;
+    watchSending = true;
+    try {
+      await interaction(resource + '/watch', 'PUT', {
+        sessionId: Number(playSessionId),
+        watchedSeconds: Math.min(duration, Math.round(watchedSeconds * 1000) / 1000)
+      }, final, progressToken);
+      if (viewer === uid && playSessionUid === uid) watchSent = true;
+    } catch {} finally {
+      if (viewer === uid) watchSending = false;
+    }
+  }
+  const record = () => {
+    played = true;
+    lastMediaTime = player.paused ? null : player.currentTime;
+    ensurePlaySession();
+    saveProgress();
+  };
   listen(player, 'play', record);
   listen(player, 'timeupdate', () => {
+    if (!player.paused && lastMediaTime != null) {
+      const delta = player.currentTime - lastMediaTime;
+      if (delta > 0 && delta <= 5) watchedSeconds += delta;
+    }
+    lastMediaTime = player.currentTime;
     if (lastSaved === undefined || Math.abs(currentPosition() - lastSaved) >= 10) saveProgress();
+    submitWatch();
   });
-  listen(player, 'pause', () => saveProgress());
-  listen(player, 'seeked', () => { if (player.paused) saveProgress(); });
-  listen(window, 'pagehide', () => saveProgress(true));
+  listen(player, 'pause', () => { lastMediaTime = player.currentTime; saveProgress(); submitWatch(); });
+  listen(player, 'seeked', () => { lastMediaTime = player.currentTime; if (player.paused) saveProgress(); });
+  listen(player, 'ended', () => { lastMediaTime = player.currentTime; saveProgress(); submitWatch(true); });
+  listen(window, 'pagehide', () => { saveProgress(true); submitWatch(true); });
 
   async function refresh() {
     const uid = currentAccount?.uid;
@@ -991,6 +1046,8 @@ function setupVideoInteractions(id, author, player, duration, onDanmaku, authorN
       lastSaved = undefined;
       progressReady = false;
       played = !player.paused;
+      resetWatch();
+      lastMediaTime = played ? player.currentTime : null;
     }
     const revision = favoriteRevision;
     const [state, csrf] = await Promise.all([interaction(resource + '/state'), uid ? authApi('csrf') : undefined]);
@@ -1007,9 +1064,11 @@ function setupVideoInteractions(id, author, player, duration, onDanmaku, authorN
       if (!soughtBeforeResume && position > 0 && position < duration && position < player.duration) {
         player.currentTime = position;
         lastSaved = position;
+        watchedSeconds = Math.max(watchedSeconds, position);
         onResume(position);
       }
       progressReady = true;
+      ensurePlaySession();
       saveProgress();
     };
     if (player.readyState >= 1) restore();
@@ -1020,6 +1079,7 @@ function setupVideoInteractions(id, author, player, duration, onDanmaku, authorN
   refreshQuietly();
   return () => {
     saveProgress(true);
+    submitWatch(true);
     lifecycle.abort();
     finishSend();
     likeBindings.delete(like);

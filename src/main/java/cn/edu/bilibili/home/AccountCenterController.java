@@ -26,7 +26,7 @@ import static org.springframework.http.HttpStatus.*;
 @RequestMapping("/api/account-center")
 class AccountCenterController {
     private static final ZoneId SHANGHAI = ZoneId.of("Asia/Shanghai");
-    private static final BigDecimal RENAME_COST = BigDecimal.valueOf(6);
+    static final BigDecimal RENAME_COST = BigDecimal.valueOf(6);
     private final AuthController auth;
     private final JdbcClient jdbc;
     private final OssMedia oss;
@@ -114,10 +114,6 @@ class AccountCenterController {
                     WHERE UID=CAST(:uid AS UNSIGNED)
                     """).param("gender", input.gender())
                     .param("birthday", input.birthday(), java.sql.Types.DATE).param("uid", uid).update();
-            jdbc.sql("""
-                    INSERT INTO coinrecordtable(UID,CoinChange,ChangeReason)
-                    VALUES (CAST(:uid AS UNSIGNED),:cost,'修改昵称')
-                    """).param("uid", uid).param("cost", RENAME_COST.negate()).update();
         } else {
             jdbc.sql("""
                     UPDATE usertable SET Signature=:signature,Gender=:gender,Birthday=:birthday,UpdateTime=NOW()

@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.transaction.support.TransactionTemplate;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
 
@@ -492,15 +493,47 @@ class AdminController {
                 }else if(section.equals("profiles")){
                     String oldName=scalar("SELECT u.Name FROM audittable a JOIN userprofileaudittable p ON p.UserProfileAuditID=a.TargetID JOIN usertable u ON u.UID=p.UID WHERE a.TargetType=0 AND a.AuditID=?",id);
                     String newName=scalar("SELECT p.Name FROM audittable a JOIN userprofileaudittable p ON p.UserProfileAuditID=a.TargetID WHERE a.TargetType=0 AND a.AuditID=?",id);
+                    boolean nameChanged=!Objects.equals(oldName,newName);
+                    boolean charged=nameChanged&&db.queryForObject("""
+                            SELECT EXISTS(SELECT 1 FROM coinrecordtable c
+                              JOIN userprofileaudittable p ON p.UID=c.UID
+                              JOIN audittable a ON a.TargetType=0 AND a.TargetID=p.UserProfileAuditID
+                              WHERE a.AuditID=? AND c.CoinChange=? AND c.ChangeReason='修改昵称' AND c.ChangeTime>=p.SubmitTime)
+                            """,Boolean.class,id,AccountCenterController.RENAME_COST.negate());
+                    if(result==1&&nameChanged&&!charged){
+                        BigDecimal balance=db.queryForObject("""
+                                SELECT COALESCE(SUM(c.CoinChange),0) FROM coinrecordtable c
+                                JOIN userprofileaudittable p ON p.UID=c.UID
+                                JOIN audittable a ON a.TargetType=0 AND a.TargetID=p.UserProfileAuditID
+                                WHERE a.AuditID=?
+                                """,BigDecimal.class,id);
+                        if(balance.compareTo(AccountCenterController.RENAME_COST)<0)throw fail(HttpStatus.CONFLICT,"用户当前硬币余额不足，无法通过昵称修改");
+                    }
                     if(result==1)AdminOperationLogs.describe(r,"通过用户「{}」的昵称修改申请，新昵称「{}」，审核意见：{}",oldName,newName,reason);
                     else AdminOperationLogs.describe(r,"退回用户「{}」的昵称修改申请，审核意见：{}",oldName,reason);
                     db.update("CALL sp_admin_review_profile_audit(?,?,?,?)",id,admin,result,reason);
+                    if(result==1&&nameChanged&&!charged)db.update("""
+                            INSERT INTO coinrecordtable(UID,CoinChange,ChangeReason)
+                            SELECT p.UID,?,'修改昵称' FROM audittable a JOIN userprofileaudittable p ON p.UserProfileAuditID=a.TargetID
+                            WHERE a.TargetType=0 AND a.AuditID=?
+                            """,AccountCenterController.RENAME_COST.negate(),id);
+                    else if(result==2&&nameChanged&&charged)db.update("""
+                            INSERT INTO coinrecordtable(UID,CoinChange,ChangeReason)
+                            SELECT p.UID,?,'修改昵称退回' FROM audittable a JOIN userprofileaudittable p ON p.UserProfileAuditID=a.TargetID
+                            WHERE a.TargetType=0 AND a.AuditID=?
+                            """,AccountCenterController.RENAME_COST,id);
                     if(result==1)db.update("""
                             INSERT INTO systemnotificationtable(ReceiverUID,NotificationContent)
                             SELECT p.UID,CONCAT('昵称修改审核通过，你的昵称已更新为「',p.Name,'」')
                             FROM userprofileaudittable p JOIN audittable a
                               ON a.TargetType=0 AND a.TargetID=p.UserProfileAuditID
                             WHERE a.AuditID=?""",id);
+                    else db.update("""
+                            INSERT INTO systemnotificationtable(ReceiverUID,NotificationContent)
+                            SELECT p.UID,CONCAT('资料审核未通过，原因：',?)
+                            FROM userprofileaudittable p JOIN audittable a
+                              ON a.TargetType=0 AND a.TargetID=p.UserProfileAuditID
+                            WHERE a.AuditID=?""",reason,id);
                 }else{
                     String title=scalar("SELECT p.VideoTitle FROM audittable a JOIN videopendingaudittable p ON p.PendingAuditID=a.TargetID WHERE a.TargetType=1 AND a.AuditID=?",id);
                     if(result==1)AdminOperationLogs.describe(r,"通过视频《{}》的投稿审核，审核意见：{}",title,reason);
