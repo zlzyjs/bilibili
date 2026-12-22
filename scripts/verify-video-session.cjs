@@ -4,6 +4,12 @@ const assert = require('node:assert/strict');
 
 class Element extends EventTarget {
   constructor() { super(); this.value = ''; this.attributes = {}; this.elements = {namedItem: () => ({value:'1'})}; }
+  children = [];
+  classList = {add(){}};
+  append(...items) { this.children.push(...items); }
+  replaceChildren(...items) { this.children = items; }
+  closest() { return this; }
+  querySelector() { return new Element(); }
   setAttribute(key, value) { this.attributes[key] = value; }
   getAttribute(key) { return this.attributes[key]; }
 }
@@ -17,10 +23,20 @@ class Element extends EventTarget {
   const player = new Element();
   Object.assign(player, {currentTime:0, paused:true, readyState:4});
   let deferState, resolveState;
+  let coinForm;
   const context = {
+    URLSearchParams, location:{search:''},
+    node:() => new Element(),
+    interactionPanel(title,build) {
+      const body = new Element();
+      build(body,new Element(),()=>{});
+      coinForm = body.children[0];
+    },
     AbortController, el, window:new EventTarget(), currentAccount:{uid:'9'}, shortCount:String,
     interaction:async (url, method, body) => {
       calls.push({url, method, body});
+      if (url.endsWith('/coins')) return {coinsGiven:1,count:88};
+      if (url.startsWith('/likes/')) return {enabled:true,count:99};
       if (url.endsWith('/state')) {
         if (deferState) return new Promise(resolve => { resolveState = resolve; });
         return {coinsGiven:0, position:0};
@@ -41,6 +57,7 @@ class Element extends EventTarget {
   context.localStorage = { getItem:key=>storage.get(key) ?? null };
   vm.runInContext(source.slice(source.indexOf('function historyRecordingEnabled('), source.indexOf('\nfunction memberAction(')), context);
   vm.runInContext(source.slice(source.indexOf('function setupVideoInteractions('), source.indexOf('\nfunction videoRow(')), context);
+  vm.runInContext(source.slice(source.indexOf('function videoCoinInteraction('), source.indexOf('function videoFavoriteInteraction(')), context);
   const settle = () => new Promise(setImmediate);
   const disposeA = context.setupVideoInteractions('A', '1', player, 100, () => {});
   assert.equal(authorCards[0].anchor, el('watch-author-avatar-link'));
@@ -56,6 +73,8 @@ class Element extends EventTarget {
   el('danmaku-entry').onsubmit({preventDefault(){}});
   assert.equal(timers.size, 1);
   player.currentTime = 20;
+  await el('video-coin').onclick();
+  assert.ok(coinForm);
   disposeA();
   assert.equal(authorCards[0].signal.aborted, true, 'switching videos disposes the previous profile card');
   assert.equal(timers.size, 0, 'leaving cancels the old video send countdown');
@@ -67,6 +86,15 @@ class Element extends EventTarget {
   assert.equal(authorCards[1].author, '2');
   assert.equal(authorCards[1].signal.aborted, false);
   await settle();
+  el('coin-count').textContent = '6';
+  el('like-count').textContent = '10';
+  await coinForm.onsubmit({preventDefault(){}});
+  assert.ok(calls.some(c => c.url === '/videos/A/coins' && c.method === 'POST' && c.body.value === 1));
+  assert.ok(calls.some(c => c.url === '/likes/video/A' && c.method === 'PUT'));
+  assert.equal(el('coin-count').textContent,'6');
+  assert.equal(el('like-count').textContent,'10');
+  assert.equal(el('video-coin').getAttribute('aria-pressed'),'false');
+  console.log('PASS: confirming after autoplay credits A without changing B');
   player.currentTime = 35;
   player.dispatchEvent(new Event('play'));
   player.dispatchEvent(new Event('timeupdate'));

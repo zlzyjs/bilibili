@@ -12,7 +12,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 class MysqlVideoCatalog {
     private static final String VIDEO_SELECT = """
-            SELECT v.VideoID, v.VideoTitle, v.VideoDescription, u.UID, u.Name, v.CategoryID, c.CategoryName,
+            SELECT v.VideoID, v.VideoTitle, v.VideoDescription, v.Statement, u.UID, u.Name, v.CategoryID, c.CategoryName,
                    v.VideoDuration, COALESCE(p.PlayCount, 0) AS Plays, v.UploadTime,
                    v.CoverUrl, v.VideoContent, co.CompilationTitle, co.CompilationDescription, co.UID AS CompilationOwner,
                    (SELECT COUNT(*) FROM danmakutable d
@@ -546,7 +546,7 @@ class MysqlVideoCatalog {
                 rs.getInt("VideoDuration"), rs.getLong("Plays"), rs.getLong("Danmaku"),
                 rs.getObject("UploadTime", LocalDateTime.class), rs.getString("CoverUrl"),
                 rs.getString("VideoContent"), rs.getString("CompilationTitle"), rs.getString("CompilationOwner"),
-                rs.getString("CompilationDescription"));
+                rs.getString("CompilationDescription"), rs.getInt("Statement"));
     }
 
     static LocalDate today() {
@@ -592,6 +592,6 @@ class MysqlVideoCatalog {
 
     record Video(String id, String title, String description, String author, String authorId, String categoryId,
                  String category, int duration, long plays, long danmaku, LocalDateTime publishedAt,
-                 String coverPath, String videoPath, String compilation, String compilationOwner, String compilationDescription) {}
+                 String coverPath, String videoPath, String compilation, String compilationOwner, String compilationDescription, int statement) {}
     record Query(String categoryId, String authorId, String compilationId, String keyword, String tag, Sort sort, int offset, int limit) {}
 }

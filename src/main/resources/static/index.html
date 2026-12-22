@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/nav-brand.css?v=1">
   <link rel="stylesheet" href="/home.css?v=103">
   <link rel="stylesheet" href="/level.css?v=15">
-  <link rel="stylesheet" href="/watch.css?v=20261219-1">
+  <link rel="stylesheet" href="/watch.css?v=20261222-7">
   <link rel="stylesheet" href="/watch-fullscreen.css?v=4">
   <link rel="stylesheet" href="/banner-leaves.css?v=3">
   <script src="/banner-leaves.js?v=7" defer></script>
@@ -24,16 +24,16 @@
   <script src="/personal-space.js?v=46" defer></script>
   <link rel="stylesheet" href="/search.css?v=11">
   <script src="/search.js?v=9" defer></script>
-  <script src="/watch-preferences.js?v=14" defer></script>
-  <script src="/watch-sidebar.js?v=8" defer></script>
+  <script src="/watch-preferences.js?v=15" defer></script>
+  <script src="/watch-sidebar.js?v=10" defer></script>
   <script src="/viewer-presence.js?v=20261128" defer></script>
   <script src="/message-emoji.js?v=1" defer></script>
   <script src="/comment-mentions.js?v=20261129" defer></script>
   <script src="/watch-comments.js?v=20261129-16" defer></script>
-  <script src="/watch.js?v=20261221-2" defer></script>
+  <script src="/watch.js?v=20261222-9" defer></script>
   <script src="/home.js?v=57" defer></script>
   <script src="/login.js?v=32" defer></script>
-  <script src="/interactions.js?v=20261220-2" defer></script>
+  <script src="/interactions.js?v=20261222-1" defer></script>
   <link rel="stylesheet" href="/messages.css?v=20261220-13">
   <link rel="stylesheet" href="/report-center.css?v=5">
   <script src="/messages.js?v=20261220-12" defer></script>
@@ -270,6 +270,38 @@
         <div class="watch-player-block"><div id="player-shell-home"></div><div id="player-shell" class="player-shell" tabindex="0" aria-label="视频播放器"><div id="fullscreen-title" class="fullscreen-title"></div>
           <div id="mini-drag-handle" class="mini-drag-handle" aria-label="拖动小窗"></div><button id="mini-close" class="mini-close" aria-label="关闭小窗">×</button><button id="mini-play-toggle" class="mini-play-toggle" aria-label="播放或暂停小窗视频"><svg class="watch-icon mini-when-paused" aria-hidden="true"><use href="/assets/watch-icons.svg#big-play"/></svg><svg class="watch-icon mini-when-playing" aria-hidden="true"><use href="/assets/watch-icons.svg#big-pause"/></svg></button><video id="player" playsinline preload="metadata"></video>
           <div id="danmaku-overlay" class="danmaku-overlay" aria-hidden="true"></div>
+          <section id="end-screen" aria-label="播放结束" hidden>
+            <div class="end-content">
+              <div class="end-header">
+                <a id="end-avatar-link"><img id="end-avatar" alt="UP主头像"></a>
+                <div class="end-profile">
+                  <a id="end-author"></a>
+                  <div class="end-buttons">
+                    <button id="end-charge"><svg aria-hidden="true"><use href="/assets/watch-icons.svg#charge"/></svg>充电</button>
+                    <button id="end-follow" data-interaction="follow"><span data-follow-label>关注</span></button>
+                  </div>
+                </div>
+                <div class="end-actions">
+                  <button id="end-replay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 8a9 9 0 1 0 0 9M20 4v4h-4"/></svg>重播</button>
+                  <button id="end-like"><svg aria-hidden="true"><use href="/assets/watch-icons.svg#action-like"/></svg>好评</button>
+                  <button id="end-coin"><svg aria-hidden="true"><use href="/assets/watch-icons.svg?v=4#action-coin"/></svg>投币</button>
+                  <button id="end-favorite"><svg aria-hidden="true"><use href="/assets/watch-icons.svg#action-favorite"/></svg>收藏</button>
+                  <button id="end-share"><svg aria-hidden="true"><use href="/assets/watch-icons.svg#action-share"/></svg>分享</button>
+                </div>
+              </div>
+              <div class="end-grid-wrap">
+                <div id="end-cards"></div>
+                <div id="end-countdown" hidden>
+                  <button id="end-cancel">取消连播</button>
+                  <svg viewBox="0 0 60 60" aria-hidden="true">
+                    <circle cx="30" cy="30" r="28" fill="#ffffff42" stroke="#0007" stroke-width="4"/>
+                    <circle class="end-ring" cx="30" cy="30" r="28" fill="none" stroke="white" stroke-width="4" stroke-linecap="round" pathLength="100" transform="rotate(-90 30 30)"/>
+                    <path fill="white" d="M21 17Q21 15 23 16L43 29Q45 30 43 31L23 44Q21 45 21 43Z"/>
+                  </svg>
+                </div>
+              </div>
+            </div>
+          </section>
           <div id="resume-tip" class="resume-tip" hidden>
             <button id="resume-close" aria-label="关闭续播提示"><svg class="watch-icon" aria-hidden="true"><use href="/assets/watch-icons.svg#close"/></svg></button>
             <span id="resume-position" role="status"></span>
@@ -311,7 +343,10 @@
                 <span id="seek-preview-time" class="seek-preview-time"></span>
               </span>
             </div>
-            <div class="control-row"><button id="fullscreen-prev" class="fullscreen-only" data-tooltip="上一集" aria-label="上一集"><svg class="watch-icon" aria-hidden="true"><use href="/assets/watch-icons.svg#previous"/></svg></button><button id="play-toggle" aria-label="播放或暂停"><svg class="watch-icon when-paused" aria-hidden="true"><use href="/assets/watch-icons.svg#play"/></svg><svg class="watch-icon when-playing" aria-hidden="true"><use href="/assets/watch-icons.svg#pause"/></svg></button><button id="fullscreen-next" class="fullscreen-only" data-tooltip="下一集" aria-label="下一集"><svg class="watch-icon" aria-hidden="true"><use href="/assets/watch-icons.svg#next"/></svg></button><span id="play-time">00:00 / 00:00</span><div id="fullscreen-danmaku-slot"></div><span class="control-spacer"></span>
+            <div class="control-row"><button id="fullscreen-prev" class="fullscreen-only" data-tooltip="上一集" aria-label="上一集"><svg class="watch-icon" aria-hidden="true"><use href="/assets/watch-icons.svg#previous"/></svg></button><button id="play-toggle" aria-label="播放或暂停"><svg class="watch-icon when-paused" aria-hidden="true"><use href="/assets/watch-icons.svg#play"/></svg><svg class="watch-icon when-playing" aria-hidden="true"><use href="/assets/watch-icons.svg#pause"/></svg></button><button id="fullscreen-next" class="fullscreen-only" data-tooltip="下一集" aria-label="下一集"><svg class="watch-icon" aria-hidden="true"><use href="/assets/watch-icons.svg#next"/></svg></button><span class="play-clock">
+              <span id="play-time" role="button" tabindex="0" title="双击输入时间跳转">00:00 / 00:00</span>
+              <input id="play-time-input" type="text" aria-label="跳转时间，输入秒数或分:秒，回车确认" autocomplete="off" spellcheck="false" maxlength="12" hidden>
+            </span><div id="fullscreen-danmaku-slot"></div><span class="control-spacer"></span>
               <button id="quality" title="当前使用原始视频清晰度">自动</button><div id="episodes-control" class="control-popover fullscreen-only"><button id="fullscreen-episodes" aria-haspopup="true">选集</button><div id="fullscreen-collection" class="fullscreen-collection hover-panel"><strong>选集</strong><div id="fullscreen-collection-list">当前视频未加入合集</div></div></div>
               <div id="speed-control" class="control-popover">
                 <button id="playback-rate" type="button" aria-describedby="speed-panel">倍速</button>
@@ -337,7 +372,7 @@
           <div id="danmaku-report-feedback" class="danmaku-report-feedback" role="status" hidden></div>
           <span id="control-notice" class="control-notice" role="status" hidden></span>
         </div>
-        <div id="danmaku-compose-home"></div><div id="danmaku-compose" class="danmaku-compose"><span id="online-viewers" aria-live="polite">—人正在看</span><button id="danmaku-toggle" type="button" aria-label="弹幕" aria-keyshortcuts="D" aria-pressed="true" data-tooltip="关闭弹幕 (d)"><svg class="watch-icon " aria-hidden="true"><use href="/assets/watch-icons.svg#danmaku"/></svg><svg class="watch-icon dm-badge" aria-hidden="true"><use href="/assets/watch-icons.svg#check"/></svg><svg class="watch-icon dm-badge dm-off-badge" aria-hidden="true"><use href="/assets/watch-icons.svg?v=2#dm-off"/></svg></button><div id="danmaku-control" class="control-popover"><button id="danmaku-settings" type="button" aria-label="弹幕设置"><svg class="watch-icon " aria-hidden="true"><use href="/assets/watch-icons.svg#danmaku"/></svg><svg class="watch-icon dm-badge" aria-hidden="true"><use href="/assets/watch-icons.svg#dm-gear"/></svg></button><div class="hover-panel danmaku-settings-panel"><strong>按类型过滤</strong><div class="dm-filter-types"><button id="dm-filter-scroll"><svg class="dm-type-icon" aria-hidden="true"><use href="/assets/watch-icons.svg#dm-scroll"/></svg><span>滚动</span></button><button id="dm-filter-fixed"><svg class="dm-type-icon" aria-hidden="true"><use href="/assets/watch-icons.svg#dm-fixed"/></svg><span>固定</span></button><button id="dm-filter-color"><svg class="dm-type-icon" aria-hidden="true"><use href="/assets/watch-icons.svg#dm-color"/></svg><span>彩色</span></button></div><div class="dm-checks"><label><input id="dm-scale" type="checkbox"> 弹幕随屏幕缩放</label><label><input id="dm-subtitle-safe" type="checkbox"> 防挡字幕</label><label><input id="dm-smart" type="checkbox" checked> 智能防挡弹幕</label></div><div class="dm-filter-actions"><button id="dm-keywords-open">弹幕观看屏蔽词</button><button data-login="同步屏蔽列表" data-login-only>同步屏蔽列表</button></div>
+        <div id="danmaku-compose-home"></div><div id="danmaku-compose" class="danmaku-compose"><span id="online-viewers" aria-live="polite">—人正在看</span><button id="danmaku-toggle" type="button" aria-label="弹幕" aria-keyshortcuts="D" aria-pressed="true" data-tooltip="关闭弹幕 (d)"><svg class="watch-icon " aria-hidden="true"><use href="/assets/watch-icons.svg#danmaku"/></svg><svg class="watch-icon dm-badge" aria-hidden="true"><use href="/assets/watch-icons.svg#check"/></svg><svg class="watch-icon dm-badge dm-off-badge" aria-hidden="true"><use href="/assets/watch-icons.svg?v=2#dm-off"/></svg></button><div id="danmaku-control" class="control-popover"><button id="danmaku-settings" type="button" aria-label="弹幕设置"><svg class="watch-icon " aria-hidden="true"><use href="/assets/watch-icons.svg#danmaku"/></svg><svg class="watch-icon dm-badge" aria-hidden="true"><use href="/assets/watch-icons.svg#dm-gear"/></svg></button><div class="hover-panel danmaku-settings-panel"><strong>按类型过滤</strong><div class="dm-filter-types"><button id="dm-filter-scroll"><svg class="dm-type-icon" aria-hidden="true"><use href="/assets/watch-icons.svg#dm-scroll"/></svg><span>滚动</span></button><button id="dm-filter-fixed"><svg class="dm-type-icon" aria-hidden="true"><use href="/assets/watch-icons.svg#dm-fixed"/></svg><span>固定</span></button><button id="dm-filter-color"><svg class="dm-type-icon" aria-hidden="true"><use href="/assets/watch-icons.svg#dm-color"/></svg><span>彩色</span></button></div><div class="dm-checks"><label><input id="dm-scale" type="checkbox"> 弹幕随屏幕缩放</label><label class="dm-safe"><input id="dm-subtitle-safe" type="checkbox" aria-describedby="dm-safe-tip"> 防挡字幕<span id="dm-safe-tip" role="tooltip">视频底部15%部分为空白保留区</span></label><label><input id="dm-smart" type="checkbox" checked> 智能防挡弹幕</label></div><div class="dm-filter-actions"><button id="dm-keywords-open">弹幕观看屏蔽词</button><span class="sync-wrap"><button type="button" id="dm-sync">同步屏蔽列表</button><span class="sync-tip" role="status" id="dm-sync-tip" hidden></span></span></div>
 <label class="dm-slider">显示区域<input id="dm-area" type="range" min="25" max="100" step="25" value="100"><output id="dm-area-value">100%</output></label>
 <div class="dm-density"><span>弹幕密度</span><button id="dm-density-normal">正常</button><button id="dm-density-more">较多</button><button id="dm-density-overlap">最多</button></div>
 <label class="dm-slider">不透明度<input id="dm-opacity" type="range" min="10" max="100" value="80"><output id="dm-opacity-value">80%</output></label>
@@ -403,15 +438,17 @@
         </div>
       </article>
       <aside class="watch-sidebar">
-        <div class="watch-author"><a id="watch-author-avatar-link"><img id="watch-avatar" alt="UP主头像"></a><div class="watch-author-heading"><a id="watch-author-link"><strong id="watch-author-name"></strong></a><button data-interaction="message" class="author-message"><svg class="watch-icon " aria-hidden="true"><use href="/assets/watch-icons.svg#message"/></svg> 发消息</button></div><p id="watch-signature"></p><div class="watch-author-actions"><button data-login="充电" data-login-only data-interaction="charge" class="charge-button"><svg class="watch-icon " aria-hidden="true"><use href="/assets/watch-icons.svg#charge"/></svg><span class="watch-charge-label">充电</span></button><button data-interaction="follow" class="follow-button"><svg class="watch-icon " aria-hidden="true"><use href="/assets/watch-icons.svg#plus"/></svg><span class="watch-follow-label"><span data-follow-label>关注</span> <span id="watch-followers"></span></span></button></div></div>
-        <div class="watch-sidebar-content"><div class="watch-danmaku-slot"><div><details id="danmaku-panel" class="danmaku-panel"><summary><span id="danmaku-sidebar-title">弹幕列表</span><span class="sidebar-menu-wrap"><button id="danmaku-sidebar-menu" aria-label="切换弹幕面板" aria-expanded="false"><svg class="watch-icon" aria-hidden="true"><use href="/assets/watch-icons.svg#more"/></svg></button><span id="danmaku-sidebar-menu-items" class="sidebar-menu" hidden><button id="sidebar-view-list">弹幕列表</button><button id="sidebar-view-block">屏蔽设定</button><button id="sidebar-view-mine" type="button">我的弹幕</button></span></span><i></i></summary><div id="sidebar-list-view"><div class="danmaku-columns"><span>时间</span><span id="danmaku-content-heading">弹幕内容</span><span>发送时间</span></div><div id="danmaku-list" class="danmaku-list"></div><div id="danmaku-history" class="danmaku-history"><button id="danmaku-history-toggle" class="history-danmaku" type="button" aria-expanded="false" aria-controls="danmaku-history-calendar">查看历史弹幕</button>
+        <div class="watch-author"><a id="watch-author-avatar-link"><img id="watch-avatar" alt="UP主头像"></a><div class="watch-author-heading"><a id="watch-author-link"><strong id="watch-author-name"></strong></a><button data-interaction="message" class="author-message"><svg class="watch-icon " aria-hidden="true"><use href="/assets/watch-icons.svg#message"/></svg> 发消息</button></div><p id="watch-signature"></p><div class="watch-author-actions"><button data-login="充电" data-login-only data-interaction="charge" class="charge-button" id="watch-charge"><svg class="watch-icon " aria-hidden="true"><use href="/assets/watch-icons.svg#charge"/></svg><span class="watch-charge-label">充电</span></button><button data-interaction="follow" class="follow-button"><svg class="watch-icon " aria-hidden="true"><use href="/assets/watch-icons.svg#plus"/></svg><span class="watch-follow-label"><span data-follow-label>关注</span> <span id="watch-followers"></span></span></button></div></div>
+        <div class="watch-sidebar-content"><div class="watch-danmaku-slot"><div><details id="danmaku-panel" class="danmaku-panel"><summary><span id="danmaku-sidebar-title">弹幕列表</span><span class="sidebar-menu-wrap"><button id="danmaku-sidebar-menu" aria-label="切换弹幕面板" aria-expanded="false"><svg class="watch-icon" aria-hidden="true"><use href="/assets/watch-icons.svg#more"/></svg></button><span id="danmaku-sidebar-menu-items" class="sidebar-menu" hidden><button id="sidebar-view-list">弹幕列表</button><button id="sidebar-view-block">屏蔽设定</button><button id="sidebar-view-mine" type="button">我的弹幕</button></span></span><i></i></summary><div id="sidebar-list-view">
+  <div id="sender-filter" hidden><span id="sender-count" aria-live="polite"></span><button id="sender-clear" type="button" aria-label="返回弹幕列表"></button></div>
+  <div class="danmaku-columns"><span>时间</span><span id="danmaku-content-heading">弹幕内容</span><span>发送时间</span></div><div id="danmaku-list" class="danmaku-list"></div><div id="danmaku-history" class="danmaku-history"><button id="danmaku-history-toggle" class="history-danmaku" type="button" aria-expanded="false" aria-controls="danmaku-history-calendar">查看历史弹幕</button>
 <div id="danmaku-history-calendar" class="danmaku-history-calendar" role="group" aria-label="历史弹幕日期" hidden>
   <div class="danmaku-history-month"><button type="button" id="danmaku-history-previous" aria-label="上个月">‹</button><span id="danmaku-history-month" aria-live="polite"></span><button type="button" id="danmaku-history-next" aria-label="下个月">›</button></div>
   <div class="danmaku-history-grid" aria-hidden="true"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
   <div id="danmaku-history-days" class="danmaku-history-grid"></div>
   <button type="button" id="danmaku-history-reset" hidden>返回当前弹幕</button>
 </div></div></div>
-<div id="sidebar-block-view" class="sidebar-block-view" hidden><div class="block-heading"><label>屏蔽列表 <input id="shield-enabled" type="checkbox" role="switch" checked></label></div><div id="shield-body"><div class="shield-input"><input id="shield-input" maxlength="100" placeholder='添加屏蔽词，正则以"/"开头"/"结尾'><button id="shield-add">添加</button></div><div class="shield-tabs" role="tablist"><button id="shield-tab-text" role="tab">屏蔽文本</button><button id="shield-tab-regex" role="tab">屏蔽正则</button><button id="shield-tab-user" role="tab">屏蔽用户</button></div><div class="shield-table"><div class="shield-table-head"><span id="shield-count">内容（-）</span><span>状态</span><span>操作</span></div><div id="shield-rows"></div></div></div></div>
+<div id="sidebar-block-view" class="sidebar-block-view" hidden><div class="block-heading"><label>屏蔽列表 <input id="shield-enabled" type="checkbox" role="switch" checked></label><span class="sync-wrap"><button type="button" id="shield-sync"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 12a7 7 0 0 1 7-11M14 4a7 7 0 0 1-7 11M11 5V2h3M5 11v3H2"/></svg>同步屏蔽列表</button><span class="sync-tip" id="shield-sync-tip" role="status" hidden></span></span></div><div id="shield-body"><div class="shield-input"><input id="shield-input" maxlength="100" placeholder='添加屏蔽词，正则以"/"开头"/"结尾'><button id="shield-add">添加</button></div><div class="shield-tabs" role="tablist"><button id="shield-tab-text" title="屏蔽包含指定文字的弹幕，例如「来了」" role="tab">屏蔽文本</button><button id="shield-tab-regex" title="用斜杠包围匹配模式，例如 /^哈{3,}$/ 匹配整条只有三个或更多哈的弹幕" role="tab">屏蔽正则</button><button id="shield-tab-user" role="tab">屏蔽用户</button></div><div class="shield-table"><div class="shield-table-head"><span id="shield-count">内容（-）</span><span>状态</span><span>操作</span><span>同步</span></div><div id="shield-rows"></div></div></div></div>
         </details></div></div>
         <section id="video-collection" class="video-collection" aria-labelledby="collection-title" hidden><div class="collection-heading"><span id="collection-title"></span><small id="collection-position"></small><div id="folder-playback-modes" class="folder-playback-modes" role="group" aria-label="收藏夹播放方式" hidden><button id="folder-playback-sequence" type="button" aria-label="顺序播放" data-tooltip="顺序播放" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="folder-playback-order-icon" d="M10 6h11M10 12h11M10 18h11M5 6v12m-3-3 3 3 3-3"/></svg></button><button id="folder-playback-loop" type="button" aria-label="列表循环" data-tooltip="列表循环" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="folder-playback-cycle-icon" d="M3 11a5 5 0 0 1 5-5h12m-3-3 3 3-3 3m4 4a5 5 0 0 1-5 5H4m3-3-3 3 3 3"/></svg></button></div><button id="collection-expand" type="button" aria-label="展开合集列表" aria-expanded="false" aria-controls="collection-list"><svg class="collection-expand-pair" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 5 4-4 4 4"/><path d="m4 11 4 4 4-4"/></svg><svg class="folder-expand-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 6 4.5 4.5L12.5 6"/></svg></button></div><div id="collection-meta" class="collection-meta"><span id="collection-plays"></span><button id="video-subscribe" type="button" aria-pressed="false">订阅合集</button><a id="folder-more" hidden>更多</a></div><div id="collection-list" class="collection-list"></div></section><div id="related-heading" class="related-heading"><h2>接下来播放</h2><label>自动连播 <input id="autoplay-next" type="checkbox" role="switch"></label></div><div id="related-videos"></div><button id="related-expand" class="related-expand" hidden>展开</button><div id="related-extra" hidden></div><button id="related-collapse" class="related-expand" hidden>收起</button>
         </div>
@@ -578,5 +615,10 @@
   </dialog>
   <div id="comment-notice" role="status"></div>
   <p id="account-notice" class="account-notice" role="status" hidden></p>
+<div id="danmaku-row-menu" role="group" aria-label="弹幕操作" hidden>
+  <button id="row-block" type="button">屏蔽发送者</button>
+  <button id="row-copy" type="button">复制选中弹幕</button>
+  <button id="row-sender" type="button">查看该发送者的所有弹幕</button>
+</div>
 </body>
 </html>
