@@ -227,6 +227,8 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:30px 0}
 .card-cover[data-fallback],.slide[data-fallback]{background:radial-gradient(ellipse at 75% 18%,#a8dbea,transparent 56%),linear-gradient(130deg,#4c8ba7,#4b638d);color:white}
 .card-cover[data-fallback]::before,.slide[data-fallback]::before{content:attr(data-fallback);position:absolute;left:8%;top:27%;font-weight:750;font-size:clamp(16px,2vw,30px)}
 .inner-page:not(.popular-page) .banner{display:none}
+.watch-page .layout > :is(.channels,.feed){display:none}
+.watch-page .layout:has(> #video-page[hidden])::before{content:"正在加载视频…";display:block;color:var(--muted);text-align:center;padding:48px 0}
 body:not(.inner-page) .home-link{gap:6px;font-size:16px}
 body:not(.inner-page) .home-tv{display:block}
 body:not(.inner-page) .home-logo{display:none}

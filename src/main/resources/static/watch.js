@@ -108,10 +108,23 @@ async function loadWatchPage() {
     timeInput.hidden = true;
     playTime.focus();
   });
-  function updateSeek(value, time) {
+  function updateSeek(value, time, total = player.duration) {
     seekValue = value;
     seekBar.style.setProperty('--seek-progress', value + '%');
-    seek.setAttribute('aria-valuetext', clock(time) + ' / ' + clock(player.duration));
+    seek.setAttribute('aria-valuetext', clock(time) + ' / ' + clock(total));
+  }
+  function resetTimeline() {
+    seekHovered = false;
+    finishSeek();
+    if (seekPreviewFrame.src) {
+      seekPreviewFrame.removeAttribute('src');
+      seekPreviewFrame.load();
+    }
+    seekBar.style.setProperty('--seek-hover', '0%');
+    seek.value = '0';
+    updateSeek(0, 0, 0);
+    timeInput.hidden = true;
+    playTime.textContent = clock(0) + ' / ' + clock(0);
   }
   function finishSeek() {
     delete seekBar.dataset.scrubbing;
@@ -352,6 +365,8 @@ async function loadWatchPage() {
     }
     signedIn = Boolean(event.detail);
     viewerId = event.detail?.uid ?? null;
+    bindCreator(id,videoAuthor,viewerId);
+    if (videoAuthor && typeof setupCreatorTools === 'function') reloadDanmaku();
     watchSidebar.accountChanged();
     viewerName = event.detail?.name ?? '';
     if (!signedIn) {
@@ -660,8 +675,17 @@ async function loadWatchPage() {
     }
   });
   const danmakuToggle = el('danmaku-toggle');
+  let creatorClosed = false, viewerEnabled = true, dmRequest = 0;
   function toggleDanmaku() {
-    enabled = !enabled;
+    if (creatorClosed) return;
+    viewerEnabled = !viewerEnabled;
+    updateDanmakuControls();
+  }
+  function updateDanmakuControls() {
+    enabled = viewerEnabled && !creatorClosed;
+    danmakuToggle.disabled = creatorClosed;
+    el('danmaku-control').inert = creatorClosed;
+    el('danmaku-off-label').textContent = creatorClosed ? 'UP主已关闭弹幕' : '已关闭弹幕';
     danmakuToggle.setAttribute('aria-pressed', String(enabled));
     danmakuToggle.dataset.tooltip = enabled ? '关闭弹幕 (d)' : '开启弹幕 (d)';
     el('danmaku-settings').disabled = !enabled;
@@ -671,6 +695,27 @@ async function loadWatchPage() {
     if (!enabled) clearOnscreenDanmaku();
   }
   danmakuToggle.onclick = toggleDanmaku;
+  function applyFlags(flags = {}) {
+    creatorClosed = Boolean(flags.danmakuClosed);
+    el('danmaku-panel').hidden = creatorClosed;
+    el('video-comments').classList.toggle('creator-closed',Boolean(flags.commentsClosed));
+    updateDanmakuControls();
+  }
+  const bindCreator = typeof setupCreatorTools === 'function' ? setupCreatorTools(flags => {
+    const changed = creatorClosed !== flags.danmakuClosed;
+    applyFlags(flags);
+    if (changed) reloadDanmaku();
+    else setupWatchComments(id, () => videoAuthor);
+  }) : () => {};
+  function reloadDanmaku() {
+    clearOnscreenDanmaku();
+    hideDanmakuActions();
+    shown.clear();
+    danmaku = [];
+    renderDanmaku();
+    updateHeatmap();
+    fetchDanmaku();
+  }
   const watchPreferences = setupWatchPreferences(player, { read, save, onDanmakuChange(key) {
     // Keep existing animations (including paused frames). New lines use the updated scale and lane limits.
     if (key === 'scale' || key === 'smart' || key === 'opacity') return;
@@ -840,13 +885,26 @@ async function loadWatchPage() {
   descriptionToggle.onclick = () => setDescriptionExpanded(descriptionToggle.getAttribute('aria-expanded') !== 'true');
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(updateDescriptionToggle).observe(descriptionText);
 
-  async function loadVideo() {
+  function fetchDanmaku() {
+    const token = ++dmRequest, revision = videoRevision;
+    const current = () => token === dmRequest && revision === videoRevision;
+    if (creatorClosed) return;
+    api('/videos/' + id + '/danmaku').then(rows => { if (!current()) return;
+      danmaku = [...new Map([...rows, ...danmaku].filter(row => !withdrawn.has(row.id)).map(row => [row.id, row])).values()];
+      updateHeatmap();
+      renderDanmaku();
+      showTimedDanmaku(true);
+    }).catch(() => { if (current()) el('danmaku-list').append(node('p', 'status', '弹幕加载失败，请刷新重试')); });
+  }
+  async function loadVideo({ resumeHistory = true } = {}) {
     const revision = ++videoRevision, videoId = id;
     const current = () => revision === videoRevision;
     try {
-    const { video, description, tags, mustWatch, bestSiteRank, statement } = await api('/videos/' + encodeURIComponent(videoId));
+    const { video, description, tags, mustWatch, bestSiteRank, statement, interactionFlags } = await api('/videos/' + encodeURIComponent(videoId));
     if (!current()) return false;
     videoAuthor = video.authorId;
+    bindCreator(id,videoAuthor,viewerId);
+    applyFlags(interactionFlags);
     syncSubscriptionButton();
     loadReportedDanmaku();
     stopPresence = startViewerPresence(videoId);
@@ -895,12 +953,7 @@ async function loadWatchPage() {
       });
     }
     api('/videos/' + id + '/engagement').then(stats => { if (!current()) return; for (const key of ['like','coin','favorite','share']) el(key + '-count').textContent = shortCount(stats[key]); }).catch(() => { if (!current()) return; document.querySelector('.video-actions').title = '互动数据暂时加载失败'; });
-    api('/videos/' + id + '/danmaku').then(rows => { if (!current()) return;
-      danmaku = [...new Map([...rows, ...danmaku].filter(row => !withdrawn.has(row.id)).map(row => [row.id, row])).values()];
-      updateHeatmap();
-      renderDanmaku();
-      showTimedDanmaku(true);
-    }).catch(() => { if (current()) el('danmaku-list').append(node('p', 'status', '弹幕加载失败，请刷新重试')); });
+    fetchDanmaku();
     if (typeof setupVideoInteractions === 'function') {
       disposeInteractions = setupVideoInteractions(id, video.authorId, player, video.duration, row => {
         if (!current()) return;
@@ -913,7 +966,7 @@ async function loadWatchPage() {
         if ((!historicalRows || historicalRows.includes(row)) && enabled && !player.seeking && time >= row.timestamp && time < end
             && watchSidebar.allowed(row) && watchPreferences.allows(mode, row.color)
             && displayDanmaku(row, mode)) shown.add(row.id);
-      }, video.author, showReportReceipt, showResume);
+      }, video.author, showReportReceipt, showResume, { resumeHistory });
     }
     return true;
   } catch (error) { if (!current()) return false; el('video-title').textContent = error.message === '404' ? '视频不存在或已下架' : '视频加载失败'; el('player-status').hidden = false; el('player-status').textContent = '请返回首页选择其他视频'; }
@@ -1164,15 +1217,15 @@ async function loadWatchPage() {
   function playAdjacentVideo(step) {
     return playQueueVideo(adjacentVideo(step));
   }
-  function playQueueVideo(target) {
+  function playQueueVideo(target, options) {
     if (!target) return false;
     if (String(target.id) === id) {
       player.currentTime = 0;
       player.play().catch(() => {});
-    } else switchVideo(target.id, playbackUrl(target));
+    } else switchVideo(target.id, playbackUrl(target), options);
     return true;
   }
-  async function switchVideo(nextId, href, push = true) {
+  async function switchVideo(nextId, href, { push = true, resumeHistory = true } = {}) {
     const query = new URL(href, location.href).searchParams;
     const nextPlaylist = query.get('playlist') || (query.get('fav') ? 'folder-' + query.get('fav') : null);
     if (String(nextId) === id && nextPlaylist === playlist) return;
@@ -1200,6 +1253,8 @@ async function loadWatchPage() {
     uploadsPlaylist = parseUploadsPlaylist(playlist);
     activePlaylist = playlist === 'collection' || folderPlaylist || uploadsPlaylist ? playlist : '';
     videoAuthor = null;
+    bindCreator(id,null,viewerId);
+    applyFlags();
     const revision = videoRevision + 1;
     ++queueRequest;
     clearOnscreenDanmaku(); hideDanmakuActions();
@@ -1211,6 +1266,7 @@ async function loadWatchPage() {
     lastVideoTime = 0;
     if (folderIndex < 0) nextVideo = null;
     player.removeAttribute('src'); player.load();
+    resetTimeline();
     el('player-status').hidden = true;
     el('player-author-avatar').hidden = false;
     el('danmaku-report-feedback').hidden = true;
@@ -1219,7 +1275,7 @@ async function loadWatchPage() {
     for (const key of ['like','coin','favorite','share']) el(key + '-count').textContent = '—';
     // Invalidate old comment requests immediately, before fetching the new video.
     setupWatchComments(id, () => videoAuthor);
-    const loaded = await loadVideo();
+    const loaded = await loadVideo({ resumeHistory });
     if (revision !== videoRevision) return;
     if (folderIndex >= 0) {
       switching = false;
@@ -1246,7 +1302,7 @@ async function loadWatchPage() {
   el('fullscreen-collection-list').addEventListener('click', queueClick);
   window.addEventListener('popstate', () => {
     const match = /^\/video\/([^/]+)$/.exec(location.pathname);
-    if (match) switchVideo(decodeURIComponent(match[1]), location.href, false);
+    if (match) switchVideo(decodeURIComponent(match[1]), location.href, { push: false });
   });
   el('fullscreen-prev').onclick = () => { if (!playAdjacentVideo(-1)) notice('没有上一集'); };
   el('fullscreen-next').onclick = () => { if (!playAdjacentVideo(1)) notice('没有下一集'); };
@@ -1317,7 +1373,7 @@ async function loadWatchPage() {
       countdown.hidden = false;
       nextTimer = setTimeout(() => {
         closeEndScreen();
-        playQueueVideo(next);
+        playQueueVideo(next, { resumeHistory: false });
       }, countdownMs);
     }
   });

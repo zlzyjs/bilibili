@@ -6,13 +6,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>dilidili · 第二组课程项目</title>
   <link rel="stylesheet" href="/nav-brand.css?v=1">
-  <link rel="stylesheet" href="/home.css?v=103">
+  <link rel="stylesheet" href="/home.css?v=104">
   <link rel="stylesheet" href="/level.css?v=15">
-  <link rel="stylesheet" href="/watch.css?v=20261222-7">
-  <link rel="stylesheet" href="/watch-fullscreen.css?v=4">
+  <link rel="stylesheet" href="/watch.css?v=20261223-1">
+  <link rel="stylesheet" href="/watch-fullscreen.css?v=5">
   <link rel="stylesheet" href="/banner-leaves.css?v=3">
   <script src="/banner-leaves.js?v=7" defer></script>
-  <link rel="stylesheet" href="/watch-comments.css?v=33">
+  <link rel="stylesheet" href="/watch-comments.css?v=35">
   <link rel="stylesheet" href="/interactions.css?v=20">
   <link rel="stylesheet" href="/space.css?v=28">
   <link rel="stylesheet" href="/charge.css">
@@ -29,11 +29,13 @@
   <script src="/viewer-presence.js?v=20261128" defer></script>
   <script src="/message-emoji.js?v=1" defer></script>
   <script src="/comment-mentions.js?v=20261129" defer></script>
-  <script src="/watch-comments.js?v=20261129-16" defer></script>
-  <script src="/watch.js?v=20261222-9" defer></script>
+  <script src="/watch-comments.js?v=20261222-2" defer></script>
+  <link rel="stylesheet" href="/watch-creator.css?v=4">
+  <script src="/watch-creator.js?v=4" defer></script>
+  <script src="/watch.js?v=20261222-12" defer></script>
   <script src="/home.js?v=57" defer></script>
   <script src="/login.js?v=32" defer></script>
-  <script src="/interactions.js?v=20261222-1" defer></script>
+  <script src="/interactions.js?v=20261222-2" defer></script>
   <link rel="stylesheet" href="/messages.css?v=20261220-13">
   <link rel="stylesheet" href="/report-center.css?v=5">
   <script src="/messages.js?v=20261220-12" defer></script>
@@ -47,6 +49,12 @@
   <script src="/wallet.js?v=3" defer></script>
 </head>
 <body>
+  <script>
+    // Set the watch layout before the shared homepage header can paint.
+    if (location.pathname.startsWith('/video/')) {
+      document.body.classList.add('inner-page', 'watch-page');
+    }
+  </script>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="i-home-outline" viewBox="0 0 24 24"><path d="m2 11 10-8 10 8m-18 0v9h16v-9M8 13c1 2 2 3 4 3s3-1 4-3"/></symbol>
     <symbol id="i-settings-outline" viewBox="0 0 24 24"><path d="m12 2 8 5v10l-8 5-8-5V7z"/><circle cx="12" cy="12" r="3"/></symbol>
@@ -397,13 +405,18 @@
   </div>
   <input id="danmaku-text" aria-label="弹幕内容" placeholder="发个友善的弹幕见证当下" maxlength="100" autocomplete="off">
   <button id="danmaku-send" type="submit" aria-live="polite">发送</button>
-</form><button id="danmaku-guest-send" type="button" disabled>发送</button><span class="danmaku-off-message" role="status">已关闭弹幕</span><button class="danmaku-off-send" type="button" disabled>发送</button></div></div>
+</form><button id="danmaku-guest-send" type="button" disabled>发送</button><span id="danmaku-off-label" class="danmaku-off-message" role="status">已关闭弹幕</span><button class="danmaku-off-send" type="button" disabled>发送</button></div></div>
         <p id="player-status" class="status" role="status" hidden></p></div>
         <div class="watch-details"><div class="video-actions">
           <button id="video-like" aria-label="点赞"><svg class="action-icon" aria-hidden="true"><use href="/assets/watch-icons.svg#action-like"/></svg><span id="like-count">—</span></button>
           <button id="video-coin" aria-label="投币" aria-pressed="false"><svg class="action-icon" aria-hidden="true"><use href="/assets/watch-icons.svg?v=4#action-coin"/></svg><span id="coin-count">—</span></button>
           <button id="video-favorite" aria-label="收藏视频" aria-pressed="false"><svg class="action-icon" aria-hidden="true"><use href="/assets/watch-icons.svg#action-favorite"/></svg><span id="favorite-count">—</span></button>
           <button id="video-share" aria-label="转发"><svg class="action-icon" aria-hidden="true"><use href="/assets/watch-icons.svg#action-share"/></svg><span id="share-count">—</span></button>
+<div id="creator-tools" hidden>
+  <a id="creator-edit" aria-label="编辑稿件"><svg viewBox="0 0 20 20"><path d="M10 3H6Q3 3 3 6v8q0 3 3 3h8q3 0 3-3v-4M8 12l.5-3L15 2.5q1-1 2.5.5t.5 2.5L11 12Z"/></svg></a>
+  <a href="/studio/analytics" aria-label="更多数据"><svg viewBox="0 0 20 20"><rect x="2" y="3.5" width="16" height="13" rx="3"/><path d="m5 12 3-3 2.5 2 4.5-4"/></svg></a>
+  <button id="creator-settings" aria-label="互动设置" aria-haspopup="dialog"><svg viewBox="0 0 20 20"><path d="M3 17q1-3 3.5-4A6 6 0 1 1 15 8m-2 5v-1a2 2 0 0 1 4 0v1"/><rect x="11" y="13" width="8" height="6" rx="1.5" fill="currentColor" stroke="none"/><path d="M15 15.5v1" stroke="white"/></svg></button>
+</div>
           <span class="control-spacer"></span><button id="video-report"><svg class="watch-icon " aria-hidden="true"><use href="/assets/watch-icons.svg#report"/></svg><span>稿件举报</span></button>
         </div>
         <div class="watch-description">
@@ -413,6 +426,7 @@
         <div id="video-tags" class="video-tags"></div>
         <section id="video-comments" class="video-comments" aria-label="评论"><div class="comments-heading"><h2>评论 <span id="comment-total"></span></h2><button id="comments-hot" aria-pressed="true">最热</button><span class="comments-divider">|</span><button id="comments-latest" aria-pressed="false">最新</button></div><div id="comment-compose-slot"><div id="comment-compose" class="comment-compose">
   <img id="comment-current-avatar" class="guest-avatar" src="/api/avatar/default" onerror="this.onerror=null;this.src='/assets/guest-avatar.gif'" alt="" width="48" height="48">
+  <div class="creator-comment-off">UP主已关闭评论区</div>
   <button id="comment-guest" type="button" aria-label="登录后发表评论">与其赞同别人的话语，不如自己畅所欲言。</button>
   <form id="comment-entry-form" class="comment-entry-form" data-has-content="false" hidden>
     <div class="comment-editor">
@@ -434,7 +448,7 @@
       <button id="comment-send" class="comment-send" type="submit">发布</button>
     </div>
   </form>
-</div></div><div id="comment-list" aria-live="polite"></div><div id="comments-tail" aria-hidden="true" hidden></div><button id="comments-more" class="comments-more" type="button" hidden>登录后查看更多评论</button></section>
+</div></div><div id="comment-list" aria-live="polite"></div><div id="comments-tail" aria-hidden="true" hidden></div><button id="comments-more" class="comments-more" type="button" hidden>登录后查看更多评论</button><div class="creator-comments-end">没有更多评论</div></section>
         </div>
       </article>
       <aside class="watch-sidebar">
@@ -615,6 +629,30 @@
   </dialog>
   <div id="comment-notice" role="status"></div>
   <p id="account-notice" class="account-notice" role="status" hidden></p>
+<dialog id="comment-viewer" aria-label="查看评论图片">
+  <img id="comment-viewer-photo" alt="评论图片" draggable="false">
+  <button id="photo-close" aria-label="关闭图片" autofocus>×</button>
+  <div class="photo-controls">
+    <button id="photo-minus" aria-label="缩小">−</button>
+    <button id="photo-reset" aria-label="还原大小" title="还原大小">100%</button>
+    <button id="photo-plus" aria-label="放大">＋</button>
+  </div>
+</dialog>
+<dialog id="creator-panel" class="creator-dialog" aria-labelledby="creator-heading">
+  <button class="creator-close" aria-label="关闭互动设置"></button>
+  <aside>
+    <h2 id="creator-heading">互动设置</h2>
+    <div aria-current="page">当前稿件互动</div>
+  </aside>
+  <div class="creator-body">
+    <h2 id="creator-title">当前稿件互动</h2>
+    <div id="creator-switches">
+      <label>关闭弹幕<input type="checkbox" role="switch" id="close-danmaku"></label>
+      <label>关闭评论<input type="checkbox" role="switch" id="close-comment"></label>
+    </div>
+  </div>
+  <div id="creator-toast" role="status" hidden></div>
+</dialog>
 <div id="danmaku-row-menu" role="group" aria-label="弹幕操作" hidden>
   <button id="row-block" type="button">屏蔽发送者</button>
   <button id="row-copy" type="button">复制选中弹幕</button>

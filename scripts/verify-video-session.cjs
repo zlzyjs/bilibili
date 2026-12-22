@@ -140,5 +140,25 @@ class Element extends EventTarget {
   await settle();
   assert.equal(favorite.getAttribute('aria-pressed'), 'new-video-state', 'late state cannot overwrite a new session');
   assert.equal(player.currentTime, 35, 'late resume cannot seek the new video');
+  for (const [id, resumeHistory, position, expected] of [
+    ['auto', false, 99, 0], ['auto-middle', false, 42, 0],
+    ['manual', true, 42, 42], ['complete', true, 99, 0]
+  ]) {
+    Object.assign(player, {currentTime:0, duration:99.8, paused:false});
+    const resumed = [];
+    const dispose = context.setupVideoInteractions(id, '1', player, 100, () => {}, '', null,
+      value => resumed.push(value), {resumeHistory});
+    await settle();
+    resolveState({coinsGiven:0, position});
+    await settle();
+    assert.equal(player.currentTime, expected, id);
+    assert.deepEqual(resumed, expected ? [expected] : []);
+    player.currentTime = 15;
+    player.dispatchEvent(new Event('pause'));
+    await settle();
+    assert.ok(calls.some(c => c.url === '/videos/' + id + '/progress' && c.body.value === 15));
+    dispose();
+  }
+  console.log('PASS: autoplay ignores history, manual resume skips completed videos, new progress is saved');
   console.log('PASS: video session progress isolation, final progress save, countdown cleanup and stale state protection');
 })().catch(error => { console.error(error); process.exitCode = 1; });

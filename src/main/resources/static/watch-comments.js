@@ -9,9 +9,87 @@ function commentLevelBadge(level) {
   return badge;
 }
 
+function setupCommentViewer(signal) {
+  const dialog = el('comment-viewer'), image = el('comment-viewer-photo');
+  const minus = el('photo-minus'), plus = el('photo-plus'), reset = el('photo-reset');
+  let scale = 1, x = 0, y = 0, drag;
+  function draw() {
+    const limitX = Math.max(0, (image.offsetWidth * scale - dialog.clientWidth) / 2);
+    const limitY = Math.max(0, (image.offsetHeight * scale - dialog.clientHeight) / 2);
+    x = Math.max(-limitX, Math.min(limitX, x));
+    y = Math.max(-limitY, Math.min(limitY, y));
+    image.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+    image.style.cursor = drag ? 'grabbing' : limitX || limitY ? 'grab' : 'zoom-in';
+    reset.textContent = Math.round(scale * 100) + '%';
+    minus.disabled = scale <= 0.25;
+    plus.disabled = scale >= 8;
+  }
+  function zoom(value, dx = 0, dy = 0) {
+    const next = Math.min(8, Math.max(0.25, value));
+    x = dx + (x - dx) * next / scale;
+    y = dy + (y - dy) * next / scale;
+    scale = next;
+    draw();
+  }
+  function fit() {
+    drag = null;
+    x = y = 0;
+    scale = 1;
+    draw();
+  }
+  minus.onclick = () => zoom(scale / 1.25);
+  plus.onclick = () => zoom(scale * 1.25);
+  reset.onclick = fit;
+  el('photo-close').onclick = () => dialog.close();
+  dialog.onclick = event => { if (event.target === dialog) dialog.close(); };
+  dialog.onkeydown = event => {
+    event.stopPropagation();
+    if (event.ctrlKey || event.metaKey) return;
+    if (event.key === '+' || event.key === '=') plus.click();
+    if (event.key === '-') minus.click();
+    if (event.key === '0') fit();
+  };
+  dialog.onwheel = event => {
+    event.preventDefault();
+    if (event.deltaY) zoom(scale * (event.deltaY < 0 ? 1.15 : 1 / 1.15),
+      event.clientX - dialog.clientWidth / 2, event.clientY - dialog.clientHeight / 2);
+  };
+  image.onpointerdown = event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    image.setPointerCapture(event.pointerId);
+    drag = {id:event.pointerId, startX:event.clientX, startY:event.clientY, x, y};
+  };
+  image.onpointermove = event => {
+    if (drag?.id !== event.pointerId) return;
+    const dx = event.clientX - drag.startX, dy = event.clientY - drag.startY;
+    if (Math.hypot(dx, dy) > 3) drag.moved = true;
+    x = drag.x + dx;
+    y = drag.y + dy;
+    draw();
+  };
+  image.onpointerup = event => {
+    if (drag?.id !== event.pointerId) return;
+    if (!drag.moved) {
+      if (scale > 1) fit();
+      else zoom(2, event.clientX - dialog.clientWidth / 2, event.clientY - dialog.clientHeight / 2);
+    }
+  };
+  image.onlostpointercapture = () => { drag = null; draw(); };
+  image.onload = draw;
+  window.addEventListener('resize', () => { if (dialog.open) draw(); }, {signal});
+  dialog.onclose = () => { if (!dialog.open) image.removeAttribute('src'); };
+  signal.addEventListener('abort', () => { if (dialog.open) dialog.close(); }, {once:true});
+  return src => {
+    image.src = src;
+    dialog.showModal();
+    fit();
+  };
+}
+
 async function setupWatchComments(videoId, getUploaderId) {
   commentsLifecycle?.abort();
   const lifecycle = commentsLifecycle = new AbortController();
+  const viewPhoto = setupCommentViewer(lifecycle.signal);
   const current = () => !lifecycle.signal.aborted;
   const listen = (target, name, fn) => target.addEventListener(name, fn, { signal: lifecycle.signal });
   const listenDocument = (name, fn) => document.addEventListener(name, fn, { signal: lifecycle.signal });
@@ -330,7 +408,12 @@ async function setupWatchComments(videoId, getUploaderId) {
       attachment.src = '/api/interactions/comments/' + encodeURIComponent(entry.id) + '/image';
       attachment.alt = '评论图片';
       attachment.loading = 'lazy';
-      body.append(attachment);
+      const open = node('button', 'comment-photo-button');
+      open.type = 'button';
+      open.setAttribute('aria-label', '查看评论图片');
+      open.onclick = () => viewPhoto(attachment.src);
+      open.append(attachment);
+      body.append(open);
     }
     body.append(actions);
     article.append(avatar(entry), body);
@@ -689,7 +772,7 @@ function setupWatchCommentDock(masthead) {
     const bounds = slot.getBoundingClientRect();
     const headerBottom = masthead.getBoundingClientRect().bottom;
     const signedIn = typeof currentAccount !== 'undefined' && Boolean(currentAccount);
-    const shouldDock = signedIn && window.innerWidth >= 801 && !document.fullscreenElement && bounds.width > 0
+    const shouldDock = signedIn && !section.classList.contains('creator-closed') && window.innerWidth >= 801 && !document.fullscreenElement && bounds.width > 0
       && bounds.bottom <= headerBottom && section.getBoundingClientRect().bottom > headerBottom;
     if (shouldDock && !docked) slot.style.setProperty('--comment-compose-height', composer.offsetHeight + 'px');
     if (docked !== shouldDock) {

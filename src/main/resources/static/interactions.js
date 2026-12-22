@@ -811,7 +811,7 @@ function videoFavoriteInteraction(resource, uid, applyFavorite) {
   });
 }
 
-function setupVideoInteractions(id, author, player, duration, onDanmaku, authorName, onReported, onResume) {
+function setupVideoInteractions(id, author, player, duration, onDanmaku, authorName, onReported, onResume, { resumeHistory = true } = {}) {
   const lifecycle = new AbortController();
   const signal = lifecycle.signal;
   const listen = (target, name, fn, options = {}) => target.addEventListener(name, fn, { ...options, signal });
@@ -1061,7 +1061,9 @@ function setupVideoInteractions(id, author, player, duration, onDanmaku, authorN
       if (signal.aborted || viewer !== uid || progressReady) return;
       progressToken = csrf.token;
       const position = state.position;
-      if (!soughtBeforeResume && position > 0 && position < duration && position < player.duration) {
+      // Progress is stored in whole seconds, including the final fractional second.
+      const end = Math.floor(Math.min(duration, player.duration));
+      if (resumeHistory && !soughtBeforeResume && position > 0 && position < end) {
         player.currentTime = position;
         lastSaved = position;
         watchedSeconds = Math.max(watchedSeconds, position);

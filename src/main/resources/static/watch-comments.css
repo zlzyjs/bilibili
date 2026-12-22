@@ -121,7 +121,20 @@
 .comment-image-preview { display:flex;align-items:flex-start;gap:6px;margin-top:8px; }
 .comment-image-preview img { display:block;max-width:120px;max-height:100px;border-radius:5px; }
 .comment-image-preview button { padding:0 5px;color:#61666d;font-size:18px; }
-.comment-attachment { display:block;max-width:min(280px,100%);max-height:280px;object-fit:contain;border-radius:6px;margin:8px 0 12px; }
+.comment-photo-button { display:block; max-width:100%; margin:8px 0 12px; border:0; padding:0; background:none; cursor:zoom-in; }
+html:has(#comment-viewer[open]) { overflow:hidden; }
+#comment-viewer { position:fixed; inset:0; margin:0; padding:0; border:0; width:100%; height:100%; max-width:none; max-height:none; background:transparent; overflow:hidden; touch-action:none; }
+#comment-viewer[open] { display:grid; place-items:center; }
+#comment-viewer::backdrop { background:rgba(0,0,0,.80); }
+#comment-viewer-photo { max-width:94vw; max-height:min(80dvh,calc(100dvh - 112px)); user-select:none; }
+#comment-viewer button { color:white; padding:0; border:0; background:transparent; cursor:pointer; width:42px; height:42px; border-radius:50%; font:22px/1 sans-serif; }
+#comment-viewer #photo-close, #comment-viewer .photo-controls { position:absolute; background:rgba(0,0,0,.55); border-radius:24px; }
+#comment-viewer #photo-close { top:16px; right:16px; font-size:28px; }
+#comment-viewer .photo-controls { bottom:12px; left:50%; transform:translateX(-50%); display:flex; align-items:center; }
+#comment-viewer #photo-reset { font-size:14px; width:60px; border-radius:8px; }
+#comment-viewer button:enabled:hover { color:#55ceff; }
+#comment-viewer button:disabled { opacity:.4; cursor:default; }
+.comment-attachment { display:block;max-width:min(280px,100%);max-height:280px;object-fit:contain;border-radius:6px; }
 .comment-entry { display:flex;gap:16px;padding-left:16px;margin:0 0 22px; }
 .comment-avatar { width:48px;height:48px;flex:0 0 48px;border-radius:50%;overflow:hidden;background:#f1f2f3;display:grid;place-items:center;color:#9499a0;font-size:18px; }
 .comment-avatar img { width:100%;height:100%;object-fit:cover; }
@@ -255,7 +268,7 @@ body:has(> .player-shell.scroll-mini) .watch-layout.has-short-comment-column:not
 @media(max-width:800px){.comment-compose{width:100%;}}
 
 .floating-actions:has(.watch-mini-toggle:not([hidden])) { z-index:90; }
-.watch-mini-toggle { display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:42px;height:56px;padding:6px;border:1px solid #e3e5e7;border-radius:9px;background:#fff;color:#18191c;font-size:12px;cursor:pointer; }
+.watch-mini-toggle { display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:38px;height:56px;padding:6px 5px;border:1px solid #e3e5e7;border-radius:9px;background:#fff;color:#18191c;font-size:12px;cursor:pointer; }
 .watch-mini-toggle svg { width:25px;height:25px; }
 .watch-mini-toggle:hover { background:#f6fbfd; }
 #episodes-control .fullscreen-collection { bottom:100%;left:50%;right:auto;max-height:min(55vh,400px);width:260px;font-size:12px; }
