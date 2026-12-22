@@ -409,6 +409,8 @@ class MysqlVideoCatalog {
         boolean member = viewer != null;
         long total = jdbc.sql("SELECT COUNT(*) FROM commenttable c WHERE VideoID=CAST(:id AS UNSIGNED) AND CommentStatus='active' AND "
                 + visibleComment("c", "CommentID", 2)).param("id", videoId).param("viewer", viewer, java.sql.Types.VARCHAR).query(Long.class).single();
+        if (jdbc.sql("SELECT EXISTS(SELECT 1 FROM videotable WHERE VideoID=:id AND CommentsClosed)")
+                .param("id",videoId).query(Boolean.class).single()) return new CommentPage(total,List.of());
         var comments = jdbc.sql("""
                 SELECT c.CommentID, c.UID, u.Name, l.LevelName, %s AS Content, %s AS Tags, c.CommentTime,
                   u.AccountStatus='banned' AS AuthorDeleted, c.UID=v.UID AS AuthorIsUploader,

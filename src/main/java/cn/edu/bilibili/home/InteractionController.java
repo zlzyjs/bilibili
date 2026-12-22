@@ -500,6 +500,7 @@ class InteractionController {
                                MessageStore.Image image) {
         var selected = validatedCommentTags(text, member.uid(), tags);
         String mentions = commentMentionRecipients(text, member.uid(), selected);
+        requireOpen(id, "CommentsClosed", "UP主已关闭评论区");
         String path = image == null ? null
                 : oss.putImage("media/comment/" + member.uid() + "/", image.mime(), image.bytes());
         jdbc.sql("""
@@ -618,6 +619,7 @@ class InteractionController {
                 || !Set.of("small", "standard").contains(size) || !color.matches("#[0-9a-fA-F]{6}")) {
             throw error(BAD_REQUEST, "无效的弹幕样式");
         }
+        requireOpen(id, "DanmakuClosed", "UP主已关闭弹幕");
         String normalizedColor = color.toUpperCase(Locale.ROOT);
         var keys = new org.springframework.jdbc.support.GeneratedKeyHolder();
         jdbc.sql("""
@@ -1351,6 +1353,12 @@ class InteractionController {
         return member;
     }
 
+    private void requireOpen(String id, String column, String message) {
+        if (jdbc.sql("SELECT " + column + " FROM videotable WHERE VideoID=CAST(:id AS UNSIGNED)")
+                .param("id", id).query(Boolean.class).single())
+            throw new ResponseStatusException(FORBIDDEN, message);
+    }
+
     private void requireTarget(Target target, String id) {
         requireTarget(target, id, "0");
     }
@@ -1362,11 +1370,11 @@ class InteractionController {
             case VIDEO -> "SELECT 1 FROM videotable v WHERE v.VideoID=CAST(:id AS UNSIGNED) AND " + publicVideo;
             case DANMAKU -> """
                     SELECT 1 FROM danmakutable d JOIN videotable v USING(VideoID)
-                    WHERE d.DanmakuID=CAST(:id AS UNSIGNED) AND d.DanmakuStatus='active' AND
+                    WHERE d.DanmakuID=CAST(:id AS UNSIGNED) AND d.DanmakuStatus='active' AND NOT v.DanmakuClosed AND
                     """ + " " + publicVideo;
             case COMMENT -> """
                     SELECT 1 FROM commenttable c JOIN videotable v USING(VideoID)
-                    WHERE c.CommentID=CAST(:id AS UNSIGNED) AND c.CommentStatus='active' AND
+                    WHERE c.CommentID=CAST(:id AS UNSIGNED) AND c.CommentStatus='active' AND NOT v.CommentsClosed AND
                     """ + " " + publicVideo;
             case REPLY -> """
                     WITH RECURSIVE chain AS (
@@ -1376,7 +1384,7 @@ class InteractionController {
                       ON t.ReplyTargetType=0 AND t.ReplyTargetID=r.ReplyID WHERE r.ReplyStatus='active' AND t.depth<30
                     )
                     SELECT 1 FROM chain t JOIN commenttable c ON t.ReplyTargetType=1 AND t.ReplyTargetID=c.CommentID
-                    JOIN videotable v USING(VideoID) WHERE c.CommentStatus='active' AND
+                    JOIN videotable v USING(VideoID) WHERE c.CommentStatus='active' AND NOT v.CommentsClosed AND
                     """ + " " + publicVideo;
             case MESSAGE -> """
                     SELECT 1 FROM privatemessagetable m

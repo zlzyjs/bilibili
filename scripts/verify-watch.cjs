@@ -59,9 +59,9 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
       if (endpoint.endsWith('/reasons')) return [{id:'10015',name:'色情低俗'}, {id:'10016',name:'引战不友善言论'}];
     },
     cancelCardPreview: null,
-    setupVideoInteractions:(_id,_author,_player,_duration,callback,_name,onReported,onResume)=>{
+    setupVideoInteractions:(_id,_author,_player,_duration,callback,_name,onReported,onResume,{resumeHistory})=>{
       postDanmaku=callback;
-      if (playlist.hooks) Object.assign(playlist.hooks,{onReported,onResume});
+      if (playlist.hooks) Object.assign(playlist.hooks,{onReported,onResume,resumeHistory});
     },
     node:(tag,cls,text)=>Object.assign(new Element(),{className:cls,textContent:text}),
     link:(href,label,className)=>Object.assign(new Element(),{href,className,textContent:label}),
@@ -123,6 +123,27 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   console.log('PASS: audible playback, statements, sidebar seek, copy, sender filter, restore and blocking');
 
   const hooks = {};
+  const closed = await setup(new Map(), undefined, {}, {
+    account:{uid:'1'}, related:[{id:'10002'}],
+    videoRequest:async path => ({
+      video:{id:path.split('/').at(-1),title:'稿件',authorId:'1',streamUrl:'/test.mp4'}, tags:[],
+      interactionFlags:{danmakuClosed:path.endsWith('/10001'), commentsClosed:path.endsWith('/10001')}
+    })
+  });
+  assert.ok(closed.el('danmaku-toggle').disabled);
+  assert.equal(closed.el('danmaku-off-label').textContent,'UP主已关闭弹幕');
+  assert.ok(closed.el('danmaku-panel').hidden);
+  assert.ok(closed.el('video-comments').classList.contains('creator-closed'));
+  closed.el('danmaku-toggle').onclick();
+  assert.equal(closed.el('danmaku-toggle').getAttribute('aria-pressed'),'false');
+  closed.p.emit('ended');
+  closed.finishCountdown();
+  await new Promise(setImmediate);
+  assert.equal(closed.location.pathname,'/video/10002');
+  assert.equal(closed.el('danmaku-toggle').getAttribute('aria-pressed'),'true');
+  assert.equal(closed.el('danmaku-panel').hidden,false);
+  assert.equal(closed.el('video-comments').classList.contains('creator-closed'),false);
+  console.log('PASS: creator restrictions apply only to the selected video and survive viewer toggles');
   const feedback = await setup(new Map(), undefined, {}, { hooks, account:{uid:'7'}, related:[{id:'10002'}] });
   feedback.p.currentTime = 34;
   hooks.onResume(34);
@@ -757,6 +778,21 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   assert.equal(member.p.paused, true);
   assert.equal(member.prompts(), 1);
   assert.equal(member.el('trial-ended').hidden, false);
+  const seriesHooks = {};
+  const series = await setup(new Map(), {
+    title:'重看合集', items:[{id:'10001'},{id:'10002'},{id:'10003'}]
+  }, {}, {hooks:seriesHooks, search:'?playlist=collection', account:{uid:'9'}});
+  assert.equal(seriesHooks.resumeHistory,true);
+  for (const episode of ['10002','10003']) {
+    series.p.currentTime = 100;
+    series.p.emit('ended');
+    series.finishCountdown();
+    await new Promise(setImmediate);
+    assert.equal(series.location.pathname,'/video/' + episode);
+    assert.equal(seriesHooks.resumeHistory,false);
+    assert.equal(series.p.currentTime,0);
+  }
+  console.log('PASS: consecutive collection autoplay starts each episode from zero');
   const folderOptions = {
     search: '?playlist=folder-42', account: {uid:'9',name:'Folder owner'},
     space: {folders:[{id:'41',name:'Other folder'},{id:'42',name:'Selected folder'}]},
@@ -949,7 +985,15 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
       return id === '10003' ? new Promise(resolve => { finishSlowVideo = resolve; }) : detail(id);
     }
   });
+  rapid.el('player').currentTime = 65;
+  rapid.el('player').emit('timeupdate');
+  assert.equal(rapid.el('seek-bar').style['--seek-progress'], '65%');
+  rapid.el('seek').emit('pointermove', {clientX:50});
   rapid.el('fullscreen-next').onclick();
+  assert.equal(rapid.el('seek-bar').style['--seek-progress'], '0%', 'clear progress before the next video resolves');
+  assert.equal(Number(rapid.el('seek').value), 0);
+  assert.equal(rapid.el('play-time').textContent, '00:00 / 00:00');
+  assert.equal(rapid.el('seek-preview').hidden, true);
   let prevented = false;
   const click = {
     button:0, target:{closest:() => ({href:'http://localhost/video/10004?playlist=folder-42'})},

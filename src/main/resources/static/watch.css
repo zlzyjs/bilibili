@@ -22,14 +22,15 @@
 .player-shell { container-type: inline-size; }
 .player-shell .resume-tip:not([hidden]) {
   position: absolute; z-index: 12; left: 1.3cqw; bottom: max(56px, 7.5cqw);
-  display: flex; align-items: center; justify-content: space-between; gap: 1.2cqw; padding: 0 1.9cqw;
-  min-width: 30.6cqw; box-sizing: border-box;
-  min-height: clamp(36px, 5.15cqw, 80px); border-radius: 5px;
+  display: flex; align-items: center; gap: 8px; padding: 0 12px 0 6px;
+  width: fit-content; box-sizing: border-box;
+  min-height: 32px; border-radius: 4px;
   color: #fff; background: rgb(24 25 28 / 86%); white-space: nowrap;
-  font-size: clamp(12px, 1.65cqw, 26px); font-weight: 500;
+  font-size: 12px; line-height: 18px; font-weight: 400;
 }
 .player-shell .resume-tip button { padding: 0; font: inherit; color: inherit; background: transparent; }
-.player-shell .resume-tip .watch-icon { width: 1.35em; height: 1.35em; }
+.player-shell #resume-close { display: grid; place-items: center; width: 24px; height: 28px; }
+.player-shell .resume-tip .watch-icon { width: 14px; height: 14px; }
 .player-shell #resume-restart { color: #ff6699; margin-left: .25em; }
 .player-shell .report-receipt:not([hidden]) {
   position: absolute; inset: 0; z-index: 100; display: flex; flex-direction: column;
@@ -127,10 +128,15 @@
 #mute-toggle:hover + #volume, #mute-toggle:focus-visible + #volume, #volume:hover, #volume:focus-visible { opacity: 1; pointer-events: auto; }
 .big-play { right: 4.2cqw; bottom: 8cqw; padding: 0; opacity: .9; filter: drop-shadow(0 2px 2px #0004); }
 .player-shell .big-play .watch-icon { width: clamp(48px, 6.7cqw, 108px); height: clamp(50px, 7cqw, 112px); }
-.trial-tip { z-index: 2; bottom: 7.5cqw; left: 1.4cqw; padding: .65cqw 1cqw; gap: 1cqw; font-size: clamp(13px, 1.65cqw, 26px); font-weight: 500; background: #202329eb; }
-.trial-tip button { padding: 0; font-size: inherit; gap: .35em; }
-.trial-tip #trial-start { padding: .5em .6em; border-radius: 5px; font-weight: 500; }
-.trial-tip #close-trial .watch-icon { width: 1.3em; height: 1.3em; }
+.trial-tip {
+  z-index: 2; bottom: max(70px, 7.5cqw); left: 12px;
+  padding: 4px 8px 4px 4px; gap: 8px; background: #202329eb;
+  font-size: 12px; line-height: 18px; font-weight: 400;
+}
+.trial-tip button { padding: 0; font: inherit; gap: .35em; white-space: nowrap; }
+.trial-tip #trial-start { padding: 3px 8px; border-radius: 4px; }
+.trial-tip #close-trial { width: 24px; height: 24px; font-size: inherit; flex: none; }
+.trial-tip #close-trial .watch-icon { width: 14px; height: 14px; }
 .danmaku-compose { min-height: clamp(48px, 5.6cqw, 90px); box-sizing: border-box; gap: 1.7cqw; padding: .8cqw 1.45cqw; font-size: clamp(13px, 1.6cqw, 25px); box-shadow: 0 3px 10px #00000008; font-weight: 400; }
 .danmaku-compose > span { white-space: nowrap; font-size: inherit; }
 .danmaku-compose > button { position: relative; padding: 0; display: flex; align-items: center; font-size: inherit; flex-shrink: 0; }
@@ -284,9 +290,6 @@
 .player-shell #fullscreen-toggle[data-tooltip]::after { left: auto; right: 0; transform: none; }
 .player-shell .big-play[data-tooltip], .player-shell .player-tools [data-tooltip] { position: absolute; }
 .player-shell .player-tools [data-tooltip] { position: relative; }
-.player-shell .trial-tip #close-trial { width: clamp(20px, 2.6cqw, 40px); height: clamp(20px, 2.6cqw, 40px); font-size: inherit; padding: 0; flex-shrink: 0; }
-.player-shell .trial-tip #close-trial .watch-icon { width: clamp(14px, 1.8cqw, 28px); height: clamp(14px, 1.8cqw, 28px); }
-.trial-tip { gap: 1.2cqw; }
 .danmaku-compose > button > .watch-icon { width: clamp(24px, 2.65cqw, 42px); height: clamp(24px, 2.65cqw, 42px); }
 .video-actions { gap: clamp(24px, 4.3cqw, 68px); }
 .video-actions .action-icon { width: clamp(24px, 2.8cqw, 44px); height: clamp(24px, 2.8cqw, 44px); fill: none; }
@@ -896,11 +899,7 @@ body:has(.watch-layout:not([hidden])) .layout { max-width: 2440px; width: 84%; m
 .fullscreen-layout .player-follow img { width:28px; height:28px; }
 .fullscreen-layout .player-follow .watch-icon { width:16px; height:16px; }
 .fullscreen-layout .fullscreen-title { font-size:18px; font-weight:500; }
-.fullscreen-layout .trial-tip { font-size:14px; gap:12px; padding:8px 12px; bottom:84px; left:16px; }
-.fullscreen-layout .trial-tip button { font-size:14px; font-weight:400; }
-.fullscreen-layout .trial-tip #trial-start { padding:7px 10px; }
-.fullscreen-layout .trial-tip #close-trial { width:22px; height:22px; }
-.fullscreen-layout .trial-tip #close-trial .watch-icon { width:16px; height:16px; }
+.fullscreen-layout .trial-tip { bottom:84px; left:16px; }
 .fullscreen-layout .hover-panel { font-size:14px; }
 .fullscreen-layout .hover-panel button { font-size:14px; line-height:1.5; }
 
@@ -1006,7 +1005,37 @@ html:has(body.watch-web-fullscreen), body.watch-web-fullscreen { overflow:hidden
 .wide-mode .watch-heading { grid-area:heading; min-width:0; }
 .wide-mode .watch-author { grid-area:author; min-width:0; margin-bottom:0; }
 .wide-mode .watch-player-block { grid-area:player; min-width:0; container-type:inline-size; }
+.wide-mode .player-shell:not(.fullscreen-layout,.mini-player,.scroll-mini) {
+  & .player-controls { padding:36px 12px 8px; }
+  & .seek-bar { margin-bottom:1px; }
+  & .control-row { min-height:32px; }
+  & .play-clock { font-size:12px; }
+  & .big-play .watch-icon { width:56px; height:56px; }
+}
+/* Widen the text field only. Fullscreen moves the composer into the player. */
+.wide-mode .watch-player-block > .danmaku-compose {
+  min-height:46px;
+  padding:7px 12px;
+  gap:12px;
+  font-size:13px;
+}
+.wide-mode .watch-player-block > .danmaku-compose #online-viewers { margin-right:12px; }
+.wide-mode .watch-player-block > .danmaku-compose :is(#danmaku-toggle, #danmaku-control, #danmaku-control > #danmaku-settings) { height:28px; }
+.wide-mode .watch-player-block > .danmaku-compose :is(#danmaku-toggle, #danmaku-control > #danmaku-settings) > .watch-icon { width:24px; height:24px; }
+.wide-mode .watch-player-block > .danmaku-compose .danmaku-input { height:32px; border-radius:8px; }
+.wide-mode .watch-player-block > .danmaku-compose #dm-style-toggle { padding:0 10px; }
+.wide-mode .watch-player-block > .danmaku-compose :is(#danmaku-send, #danmaku-guest-send, .danmaku-off-send) {
+  flex:none;
+  inline-size:62px;
+  padding:0;
+}
 .wide-mode .watch-details { grid-area:details; min-width:0; container-type:inline-size; }
+@media (min-width:801px) {
+  .wide-mode .watch-details { margin-top:-16px; }
+  .wide-mode .video-actions { min-height:57px; padding:10px 0; --action-step:100px; }
+  .wide-mode .video-actions > :is(#video-like, #video-coin, #video-favorite, #video-share) { font-size:13px; gap:8px; }
+  .wide-mode .video-actions > :is(#video-like, #video-coin, #video-favorite, #video-share) svg { width:24px; height:24px; }
+}
 .wide-mode .watch-sidebar-content { grid-area:sidebar; min-width:0; }
 .watch-layout.wide-mode {
   grid-template-columns:minmax(0,2.335fr) minmax(0,1fr);
@@ -1038,9 +1067,9 @@ body:has(.wide-mode) #watch-mini-toggle { display:none; }
 }
 
 .player-shell .control-row {
-  --control-icon-size:clamp(17px,2.2cqw,20px);
+  --control-icon-size:clamp(16px,2.2cqw,18px);
   --control-icon-slot:clamp(21px,3.4cqw,28px);
-  --control-label-size:clamp(12px,1.7cqw,14px);
+  --control-label-size:clamp(12px,1.7cqw,13px);
   gap:clamp(5px,1cqw,8px);
 }
 .player-shell.fullscreen-layout .control-row {
