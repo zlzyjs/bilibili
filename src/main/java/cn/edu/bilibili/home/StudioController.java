@@ -257,7 +257,42 @@ class StudioController {
         result.put("duration", original.duration());
         result.put("tags", jdbc.sql("SELECT t.TagName FROM videotagtable vt JOIN tagtable t ON t.TagID=vt.TagID WHERE vt.VideoID=CAST(:id AS UNSIGNED) ORDER BY t.TagID")
                 .param("id", id).query(String.class).list());
+        jdbc.sql("""
+                SELECT p.VideoTitle,p.VideoDescription,p.PendingTags FROM videopendingaudittable p
+                JOIN audittable a ON a.TargetType=1 AND a.TargetID=p.PendingAuditID AND a.AuditStatus=0
+                WHERE p.VideoID=CAST(:id AS UNSIGNED) ORDER BY p.SubmitTime DESC,p.PendingAuditID DESC LIMIT 1
+                """).param("id", id).query((rs, row) -> new String[]{rs.getString(1), rs.getString(2), rs.getString(3)})
+                .optional().ifPresent(pending -> {
+                    result.put("title", pending[0]);
+                    result.put("description", pending[1]);
+                    if (pending[2] != null) {
+                        try {
+                            var pendingTags = new com.fasterxml.jackson.databind.ObjectMapper().readTree(pending[2]);
+                            var names = new java.util.ArrayList<String>();
+                            pendingTags.forEach(tag -> names.add(tag.asText()));
+                            result.put("tags", names);
+                        } catch (java.io.IOException error) {
+                            throw new ResponseStatusException(INTERNAL_SERVER_ERROR, "待审核稿件标签读取失败", error);
+                        }
+                    }
+                });
         return result;
+    }
+
+    @DeleteMapping("/videos/{id}")
+    ResponseEntity<Void> deleteVideo(@PathVariable String id, HttpServletRequest request) {
+        var account = member(request);
+        if (!auth.validCsrf(request)) throw new ResponseStatusException(FORBIDDEN);
+        ownVideo(account.uid(), id);
+        try {
+            jdbc.sql("CALL sp_delete_own_video(:uid,:id)").param("uid", account.uid()).param("id", id).update();
+        } catch (DataAccessException error) {
+            if (error.getMostSpecificCause() instanceof java.sql.SQLException sql && "45000".equals(sql.getSQLState())) {
+                throw new ResponseStatusException(CONFLICT, "视频不存在或无权删除，请刷新后重试");
+            }
+            throw error;
+        }
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/videos/{id}")
@@ -364,15 +399,16 @@ class StudioController {
     private OwnedVideo ownVideo(String uid, String id) {
         if (!AuthController.validUid(id)) throw new ResponseStatusException(NOT_FOUND);
         return jdbc.sql("""
-            SELECT CASE WHEN v.VideoStatus='draft' THEN COALESCE(p.CoverUrl,v.CoverUrl) ELSE v.CoverUrl END,
-                   CASE WHEN v.VideoStatus='draft' THEN COALESCE(p.VideoContent,v.VideoContent) ELSE v.VideoContent END,
-                   CASE WHEN v.VideoStatus='draft' THEN COALESCE(p.Statement,v.Statement) ELSE v.Statement END,
-                   CASE WHEN v.VideoStatus='draft' THEN COALESCE(p.CategoryID,v.CategoryID) ELSE v.CategoryID END,
-                   CASE WHEN v.VideoStatus='draft' AND p.PendingAuditID IS NOT NULL THEN p.CompilationID ELSE v.CompilationID END,
-                   CASE WHEN v.VideoStatus='draft' THEN COALESCE(p.VideoDuration,v.VideoDuration) ELSE v.VideoDuration END,
+            SELECT CASE WHEN (v.VideoStatus='draft' OR active.AuditID IS NOT NULL) THEN COALESCE(p.CoverUrl,v.CoverUrl) ELSE v.CoverUrl END,
+                   CASE WHEN (v.VideoStatus='draft' OR active.AuditID IS NOT NULL) THEN COALESCE(p.VideoContent,v.VideoContent) ELSE v.VideoContent END,
+                   CASE WHEN (v.VideoStatus='draft' OR active.AuditID IS NOT NULL) THEN COALESCE(p.Statement,v.Statement) ELSE v.Statement END,
+                   CASE WHEN (v.VideoStatus='draft' OR active.AuditID IS NOT NULL) THEN COALESCE(p.CategoryID,v.CategoryID) ELSE v.CategoryID END,
+                   CASE WHEN (v.VideoStatus='draft' OR active.AuditID IS NOT NULL) AND p.PendingAuditID IS NOT NULL THEN p.CompilationID ELSE v.CompilationID END,
+                   CASE WHEN (v.VideoStatus='draft' OR active.AuditID IS NOT NULL) THEN COALESCE(p.VideoDuration,v.VideoDuration) ELSE v.VideoDuration END,
                    v.VideoStatus='removed'
             FROM videotable v LEFT JOIN videopendingaudittable p
                 ON p.PendingAuditID=(SELECT h.PendingAuditID FROM videopendingaudittable h WHERE h.VideoID=v.VideoID ORDER BY h.SubmitTime DESC,h.PendingAuditID DESC LIMIT 1)
+            LEFT JOIN audittable active ON active.TargetType=1 AND active.TargetID=p.PendingAuditID AND active.AuditStatus=0
             WHERE v.UID=CAST(:uid AS UNSIGNED) AND v.VideoID=CAST(:id AS UNSIGNED)
             """).param("uid", uid).param("id", id).query((rs, row) -> new OwnedVideo(rs.getString(1),
                 rs.getString(2),rs.getInt(3),rs.getString(4),rs.getString(5),rs.getInt(6),rs.getBoolean(7)))

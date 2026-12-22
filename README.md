@@ -36,6 +36,8 @@ OSS 媒体路径使用 `oss://bilibili-media/media/videos/分区名视频/文件
 
 Lv2 用户可以在 `/studio/upload` 提交 MP4 视频（最多 5 GB，时长不超过 10 小时）。视频按 8 MB 分片上传到 OSS 的 `media/videos/studio/`，支持暂停和断点续传。整页刷新后可恢复任务及表单，重新选择原视频并校验分片后继续上传。封面可从视频画面生成，也可以上传不超过 5 MB 的 JPG 或 PNG，处理后保存到 `media/covers/studio/`。后台通过 OSS 范围读取校验视频，再提交现有审核流程；「稿件管理 → 进行中」以灰色标签显示正在提交审核和等待审核状态。后端 RAM 身份需拥有投稿目录的 `oss:GetObject`、`oss:PutObject`、`oss:ListParts` 和 `oss:AbortMultipartUpload` 权限。已有本地稿件仍可从 `BILI_MEDIA_ROOT` 读取。
 
+稿件管理支持编辑待审核稿件，修改会更新同一条待审核申请。视频删除需要两次确认，确认后通过 `sp_delete_own_video` 永久删除稿件；投币和经验流水保留，视频关联置空，未完成的审核记录标为已取消（`AuditStatus=3`）。数据库分发需包含这些存储过程、外键和审核状态约束。已有数据库可由管理员明确批准后使用 `scripts/VideoManuscriptMigration.java --apply` 手动更新，该工具会先将原始定义备份到 `.local/`。
+
 新评论图片和私信图片分别上传到 OSS 的 `media/comment/` 和 `media/message/`。评论正文必填，图片地址保存在可空的 `commenttable.ImageUrl`，类型与 `videotable.VideoContent` 一致。新版启动时会迁移旧图片地址。私信图片仍用 `MessageType=1`，OSS 地址存入 `MessageContent`，经会话访问权限校验后由后端读取。后端的 RAM 身份需要对相应前缀拥有 `oss:PutObject` 和 `oss:GetObject`，Bucket 保持私有。
 
 首页分区直接读取分区表；尚无视频的分区保留入口。用户搜索支持昵称关键词、粉丝与等级排序、分页；可用“小满”“星河”“晚风”展示多条匹配，用“的”展示分页。公开视频按数据库中的标签、合集、上传者与互动记录展示。

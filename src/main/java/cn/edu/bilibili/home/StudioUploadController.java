@@ -157,6 +157,12 @@ class StudioUploadController {
         return submissions.status(uploadKey(request, token, false));
     }
 
+    @DeleteMapping("/upload/{token}/submission")
+    ResponseEntity<Void> discardFailedSubmission(HttpServletRequest request, @PathVariable String token) {
+        submissions.discardFailed(uploadKey(request, token, true));
+        return ResponseEntity.noContent().build();
+    }
+
     private Map<String, String> submit(String uid, MultipartFile video, MultipartFile cover, String videoKey,
             String coverKey, String title, String description, String category, int statement,
             String visibility, String tags, String editId, StudioController.OwnedVideo original, boolean ossVideo, String lock,

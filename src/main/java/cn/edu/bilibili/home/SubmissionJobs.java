@@ -77,5 +77,11 @@ class SubmissionJobs {
         if (bytes == null) throw new ResponseStatusException(NOT_FOUND);
         return bytes;
     }
+    synchronized void discardFailed(String key) {
+        Job job = jobs.get(key);
+        if (job == null) return;
+        if (!job.status.state().equals("failed")) throw new ResponseStatusException(CONFLICT, "视频正在处理，请完成处理后再删除");
+        jobs.remove(key, job);
+    }
     @PreDestroy void close() { executor.shutdown(); }
 }

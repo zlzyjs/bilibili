@@ -367,18 +367,24 @@ async function videos() {
     const details = group('studio-video-info', heading, metadata, counters);
     if (video.submissionTask?.message) metadata.title = video.submissionTask.message;
     const tools = group('studio-tools');
-    if (video.state === 'pending') {
-      const checkProgress = action('查询进度', async () => {
-        checkProgress.disabled = true;
-        await refresh(videos);
-        checkProgress.disabled = false;
-      });
-      checkProgress.classList.add('manuscript-check-progress');
-      tools.append(checkProgress);
-      if (video.submissionTask?.state === 'failed') tools.append(link('/studio/upload'
-        + (video.submissionTask.editId ? '?edit=' + encodeURIComponent(video.submissionTask.editId) : ''), '返回重试', 'studio-btn'));
-    }
-    if (account.level === 'Lv2' && !['pending','removed'].includes(video.state)) tools.append(action('编辑', () => editVideo(video)));
+    const edit = action('编辑', () => editVideo(video));
+    const processing = video.submissionTask && video.submissionTask.state !== 'failed';
+    edit.disabled = account.level !== 'Lv2' || video.state === 'removed' || Boolean(processing);
+    if (processing) edit.title = '视频正在处理，完成后可编辑';
+    const remove = action('', () => confirmDeleteVideo(video, async () => {
+      if (location.pathname !== '/studio/videos') return;
+      if (items.length === 1 && videoQuery.page > 0) videoQuery.page--;
+      await refresh(videos);
+    }));
+    remove.classList.add('manuscript-delete');
+    remove.title = '删除视频';
+    remove.setAttribute('aria-label', '删除视频：' + video.title);
+    const trash = svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+    trash.append(svg('path', { d: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7' }));
+    remove.append(trash);
+    remove.disabled = Boolean(processing);
+    if (processing) remove.title = '视频正在处理，完成后可删除';
+    tools.append(edit, remove);
     const cover = studioCover(video, true);
     if (video.visibility === 'private' && video.state !== 'removed') cover.append(node('small', 'manuscript-private', '仅自己可见'));
     row.append(cover, details, tools);
@@ -408,7 +414,7 @@ async function videos() {
     const schedule = () => {
       timer = setTimeout(() => {
         if (disposed || state !== videoQuery.state || q !== videoQuery.q || sort !== videoQuery.sort || page !== videoQuery.page) return;
-        if (result.contains(document.activeElement) && document.activeElement.matches('input,textarea,select')) schedule();
+        if (document.querySelector('dialog[open]') || (result.contains(document.activeElement) && document.activeElement.matches('input,textarea,select'))) schedule();
         else refresh(videos);
       }, 3000);
     };
@@ -924,7 +930,63 @@ function pickStudioCollectionVideos(item, onAdded = () => refresh(studioCollecti
 }
 
 function editVideo(video) {
+  if (video.submissionTask) {
+    navigateStudio('/studio/upload' + (video.submissionTask.editId ? '?edit=' + encodeURIComponent(video.submissionTask.editId) : ''));
+    return;
+  }
   navigateStudio('/studio/upload?edit=' + encodeURIComponent(video.id));
+}
+
+function confirmDeleteVideo(video, onDeleted) {
+  const { dialog, error, close } = collectionDialog('确定要删除视频吗？');
+  dialog.classList.add('studio-delete-video');
+  const heading = dialog.querySelector('h2');
+  const description = node('p', 'studio-delete-video-description', '“' + video.title + '”删除后无法恢复。');
+  description.id = 'studio-delete-video-description';
+  dialog.setAttribute('aria-describedby', description.id);
+  let confirmed = false;
+  let confirmReady = false;
+  let busy = false;
+  const remove = action('确定', async () => {
+    if (busy) return;
+    if (!confirmed) {
+      confirmed = true;
+      heading.textContent = '确定要永久删除吗？';
+      description.textContent = '即将永久删除“' + video.title + '”。此操作不可撤销，请确认删除。';
+      remove.textContent = '确认删除';
+      remove.disabled = true;
+      setTimeout(() => { confirmReady = true; remove.disabled = false; }, 350);
+      close.focus();
+      return;
+    }
+    if (!confirmReady) return;
+    busy = true;
+    remove.disabled = close.disabled = true;
+    error.textContent = '';
+    try {
+      const path = video.submissionTask ? '/upload/' + encodeURIComponent(video.submissionTask.token) + '/submission'
+        : '/videos/' + encodeURIComponent(video.id);
+      await fanMutation(path, 'DELETE');
+      if (video.submissionTask) {
+        const draftKey = 'studio-upload-draft:' + account.uid + ':' + (video.submissionTask.editId || 'new');
+        try {
+          if (JSON.parse(localStorage.getItem(draftKey) || 'null')?.token === video.submissionTask.token) localStorage.removeItem(draftKey);
+        } catch { /* Deletion remains successful when local storage is unavailable. */ }
+      }
+      dialog.close();
+      const notice = node('div', 'studio-video-toast', '删除成功');
+      notice.setAttribute('role', 'status');
+      document.body.append(notice);
+      setTimeout(() => notice.remove(), 2500);
+      await onDeleted();
+    } catch (failure) { error.textContent = failure.message; }
+    finally { busy = false; remove.disabled = close.disabled = false; }
+  });
+  remove.classList.add('studio-primary');
+  dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+  dialog.append(description, error, group('studio-tools studio-delete-video-actions', remove, close));
+  dialog.showModal();
+  close.focus();
 }
 
 let fanPage = 0;

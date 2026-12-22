@@ -20,6 +20,7 @@ async function check(state, expectedLabel) {
   const tasks = state === 'submitted' ? [] : [{ token: 'task', title: 'video', state, editId: '', visibility: 'public', hasCover: false }];
   const context = {
     node, group, panel: (...children) => group('panel', ...children),
+    svg: tag => node(tag),
     action: (text, handler) => Object.assign(node('button', '', text), { onclick: handler }),
     link: (href, text) => Object.assign(node('a', '', text), { href }), studioCover: () => group('cover'),
     manuscriptCollectionMode: false, videoQuery: { state: 'pending', q: '', sort: 'latest', page: 0 },
@@ -36,7 +37,10 @@ async function check(state, expectedLabel) {
   assert(elements.some(element => element.cls === 'manuscript-state' && element.text === expectedLabel));
   assert(elements.some(element => element.tag === 'button' && element.text === '进行中 1'));
   assert.equal(timers.length, state === 'processing' ? 1 : 0);
-  if (state === 'failed') assert(elements.some(element => element.tag === 'a' && element.text === '返回重试'));
+  assert(!elements.some(element => element.tag === 'button' && element.text === '查询进度'));
+  const edit = elements.find(element => element.tag === 'button' && element.text === '编辑');
+  assert(edit);
+  assert.equal(edit.disabled, state === 'processing');
 }
 (async () => {
   await check('processing', '正在提交审核');
