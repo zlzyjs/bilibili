@@ -659,6 +659,40 @@ class InteractionController {
         return ResponseEntity.noContent().build();
     }
 
+    @PostMapping("/videos/{id}/play")
+    Map<String, Object> startPlay(@PathVariable String id, HttpServletRequest request) {
+        var member = write(request, "历史记录", "Lv0");
+        requireId(id);
+        try {
+            return jdbc.sql("CALL sp_start_video_play(:uid,:id)").param("uid", member.uid()).param("id", id)
+                    .query((rs, row) -> Map.<String, Object>of("resumePosition", rs.getInt("ResumePosition"),
+                            "playCount", rs.getInt("PlayCount"),
+                            "playSessionId", String.valueOf(rs.getLong("PlaySessionID")))).single();
+        } catch (DataAccessException ex) {
+            if (!(ex.getMostSpecificCause() instanceof SQLException sql) || !"45000".equals(sql.getSQLState())) throw ex;
+            throw error(CONFLICT, "视频当前无法播放");
+        }
+    }
+
+    @PutMapping("/videos/{id}/watch")
+    Map<String, Object> recordWatch(@PathVariable String id, @RequestBody WatchInput input, HttpServletRequest request) {
+        var member = write(request, "历史记录", "Lv0");
+        requireId(id);
+        if (input.sessionId() == null || input.watchedSeconds() == null || input.watchedSeconds().signum() < 0) {
+            throw error(BAD_REQUEST, "缺少有效的观看记录");
+        }
+        try {
+            return jdbc.sql("CALL sp_record_video_session_watch(:uid,:session,:watched)")
+                    .param("uid", member.uid()).param("session", input.sessionId())
+                    .param("watched", input.watchedSeconds())
+                    .query((rs, row) -> Map.<String, Object>of("playCountAdded", rs.getInt("PlayCountAdded"),
+                            "experienceGained", rs.getInt("ExperienceGained"))).single();
+        } catch (DataAccessException ex) {
+            if (!(ex.getMostSpecificCause() instanceof SQLException sql) || !"45000".equals(sql.getSQLState())) throw ex;
+            throw error(CONFLICT, "观看记录无效");
+        }
+    }
+
     @GetMapping("/history")
     List<VideoLink> history(HttpServletRequest request) {
         return jdbc.sql("""
@@ -1459,6 +1493,7 @@ class InteractionController {
     record MentionUser(String uid, String name, boolean followed, long followers) {}
     record MentionProfile(MysqlVideoCatalog.Author author, long likes) {}
     record NumberInput(Integer value) {}
+    record WatchInput(Long sessionId, BigDecimal watchedSeconds) {}
     record HistoryDeletion(List<String> videoIds) {}
     record TimedText(String value, Integer position, String mode, String size, String color) {}
     record Report(String reason, String description, Boolean blockAuthor) {}
