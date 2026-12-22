@@ -629,8 +629,7 @@ function videoCoinInteraction(id, uid, remaining, applyCoins, applyLike, showCoi
         submitting = choices.disabled = alsoLike.disabled = closeButton.disabled = submit.disabled = false;
         return;
       }
-      el('coin-count').textContent = shortCount(result.count);
-      if (currentAccount?.uid === uid) applyCoins(result.coinsGiven);
+      if (currentAccount?.uid === uid) applyCoins(result.coinsGiven, result.count);
       let feedback = '投币成功，感谢您的支持';
       if (shouldLike && currentAccount?.uid === uid) {
         try {
@@ -820,12 +819,15 @@ function setupVideoInteractions(id, author, player, duration, onDanmaku, authorN
   const resource = '/videos/' + id;
   const like = el('video-like'), coin = el('video-coin'), favorite = el('video-favorite'), subscribe = el('video-subscribe');
   let coinViewer, coinsGiven = 0;
-  const applyCoins = total => {
-    if (signal.aborted) return 0;
+  // A dialog belongs to the video that opened it, even after autoplay advances.
+  const applyCoins = (total, count) => {
     const uid = currentAccount?.uid;
     coinsGiven = coinViewer === uid ? Math.max(coinsGiven, total) : total;
     coinViewer = uid;
-    pressInteraction(coin, coinsGiven > 0);
+    if (!signal.aborted) {
+      pressInteraction(coin, coinsGiven > 0);
+      if (count != null) el('coin-count').textContent = shortCount(count);
+    }
     return Math.max(0, Math.floor(2 - coinsGiven));
   };
   const showCoinLimit = () => accountNotice('对本稿件的投币枚数已用完', 'coin-limit', coin);
@@ -857,7 +859,7 @@ function setupVideoInteractions(id, author, player, duration, onDanmaku, authorN
     const uid = currentAccount.uid;
     if (coinViewer === uid && coinsGiven > 1) return showCoinLimit();
     const state = await interaction(resource + '/state');
-    if (signal.aborted || currentAccount?.uid !== uid) return;
+    if (currentAccount?.uid !== uid) return;
     const remaining = applyCoins(state.coinsGiven);
     if (remaining === 0) return showCoinLimit();
     videoCoinInteraction(id, uid, remaining, applyCoins, applyCoinLike, showCoinLimit);

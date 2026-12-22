@@ -87,8 +87,10 @@ class MessageEvents {
     private String events(String category) {
         String visible = """
                 NOT EXISTS(SELECT 1 FROM message_event_state s
-                  WHERE s.uid=CAST(:uid AS UNSIGNED) AND s.category=:category
-                    AND (s.event_id='*' OR s.event_id=e.id) AND s.dismissed=1)
+                  WHERE s.uid=CAST(:uid AS UNSIGNED)
+                    AND s.category=CONVERT(:category USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                    AND (s.event_id='*' OR s.event_id=CONVERT(e.id USING utf8mb4) COLLATE utf8mb4_unicode_ci)
+                    AND s.dismissed=1)
                 """;
         if (!category.equals("system")) visible = """
                 EXISTS(SELECT 1 FROM videotable v WHERE v.VideoID=e.video
@@ -140,7 +142,8 @@ class MessageEvents {
                 SELECT COUNT(*) FROM events e
                 WHERE e.sentAt > COALESCE(
                   (SELECT r.ReadUntil FROM notificationreadtable r
-                   WHERE r.UID=CAST(:uid AS UNSIGNED) AND r.Category=:category),
+                   WHERE r.UID=CAST(:uid AS UNSIGNED)
+                     AND r.Category=CONVERT(:category USING utf8mb4) COLLATE utf8mb4_unicode_ci),
                   (SELECT u.RegistrationTime FROM usertable u WHERE u.UID=CAST(:uid AS UNSIGNED)))
                 """).param("uid", uid).param("category", category).query(Integer.class).single();
     }

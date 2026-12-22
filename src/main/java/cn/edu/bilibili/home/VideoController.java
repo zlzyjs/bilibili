@@ -173,7 +173,7 @@ class VideoController {
     VideoDetail detail(@PathVariable String id) {
         var video = find(id);
         return new VideoDetail(card(video), video.description(), video.compilation(), catalog.tags(id),
-                catalog.isMustWatch(video.id()), catalog.bestSiteRank(video.id(), WEEKLY_RANK_LIMIT));
+                catalog.isMustWatch(video.id()), catalog.bestSiteRank(video.id(), WEEKLY_RANK_LIMIT), video.statement());
     }
 
     @GetMapping("/videos/{id}/comments")
@@ -345,7 +345,7 @@ class VideoController {
 
     record VideoPage(List<VideoCard> items, boolean hasMore, Long totalVideos) {}
     record VideoDetail(VideoCard video, String description, String compilation, List<String> tags,
-                       boolean mustWatch, Long bestSiteRank) {}
+                       boolean mustWatch, Long bestSiteRank, int statement) {}
     record VideoCard(String id, String title, String author, String authorId, String categoryId, String category,
                      int duration, long plays, long danmaku, LocalDateTime publishedAt,
                      String coverUrl, String streamUrl, String description) {}
