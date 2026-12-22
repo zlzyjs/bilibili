@@ -43,6 +43,20 @@
     tip.className = 'charge-tip' + (kind ? ' ' + kind : '');
   }
 
+  let toastTimer;
+  function toast() {
+    let box = dialog.querySelector('.charge-toast');
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'charge-toast';
+      box.textContent = '充电成功';
+      dialog.append(box);
+    }
+    box.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => box.classList.remove('show'), 1500);
+  }
+
   async function open() {
     if (!currentAccount) return openLogin(triggers[0]);
     const uid = resolveUid();
@@ -95,9 +109,8 @@
       const result = await interaction('/charges/' + targetUid, 'POST', { amount, simulate: true });
       document.getElementById('charge-count').textContent = result.supporters;
       balanceText.textContent = Number(result.balance).toFixed(2);
-      message('充电成功，感谢支持！', 'ok');
+      toast();
       if (typeof loadAccountCard === 'function' && currentAccount) loadAccountCard(currentAccount.uid);
-      setTimeout(() => dialog.close(), 1200);
     } catch (error) {
       message(error.message || '充电失败，请稍后重试', 'error');
     } finally {
