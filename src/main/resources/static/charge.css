@@ -188,6 +188,22 @@
 .charge-tip { margin: 0 !important; color: #9499a0 !important; font-size: 10px !important; }
 .charge-tip.error { color: #f85a54 !important; }
 .charge-tip.ok { color: #2ac36a !important; }
+.charge-toast {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  padding: 9px 16px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, .78);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.4;
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  transition: opacity .2s;
+  pointer-events: none;
+}
+.charge-toast.show { opacity: 1; }
 
 @media (max-width: 560px) {
   .charge-head { padding: 20px 20px 24px; }
