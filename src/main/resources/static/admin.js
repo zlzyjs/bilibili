@@ -81,8 +81,8 @@
   function empty(title,detail,action){const box=node('div',null,'admin-empty');box.append(icon('empty'),node('strong',title),node('p',detail));if(action)box.append(button('重新加载',action));return box;}
   function variants(){
     if(section==='video-list')return [['','全部视频'],['published','已发布'],['removed','已下架']];
-    if(['profiles','videos'].includes(section))return [['','全部申请'],['0','待审核'],['1','已通过'],['2','已退回']];
-    if(section.startsWith('report-')&&section!=='report-types')return [['','全部举报'],['0','待处理'],['1','已处理']];
+    if(['profiles','videos'].includes(section))return [['','全部申请'],['0','待审核'],['overdue','超时待处理'],['1','已通过'],['2','已退回']];
+    if(section.startsWith('report-')&&section!=='report-types')return [['','全部举报'],['0','待处理'],['overdue','超时待处理'],['1','已处理']];
     if(['admins','users'].includes(section))return [['','全部账号'],['active','已启用'],['banned','已禁用']];
     if(section==='report-types')return [['','全部类型'],['1','已启用'],['0','已禁用']];return [];
   }
@@ -381,12 +381,9 @@
     $('admin-records').hidden = statistics;
     dashboard.hidden = !statistics;
     if (statistics) {
-      window.AdminStatistics(dashboard, api, (key, reports) => {
-        if(key==='reportType')return pendingReportQueues().includes(reportQueues.get(reports)) ? reportQueues.get(reports) : null;
-        if(key!=='reports')return account.permissions.includes(key) ? key : null;
-        const queues=pendingReportQueues();
-        return reports.filter(item=>item.count>0).map(item=>reportQueues.get(item.type))
-          .find(queue=>queues.includes(queue)) || queues[0];
+      window.AdminStatistics(dashboard, api, (key, type) => {
+        const section = key === 'reportType' ? reportQueues.get(type) : key;
+        return account.permissions.includes(section) ? section : null;
       }, updateDashboardAlert);
       // Fullscreen only includes descendants of the dashboard.
       dashboard.prepend(reportAlert);
@@ -1004,7 +1001,7 @@
     function selectTab(value,reason=''){
       state=value;
       for(const tab of tabs.children)tab.setAttribute('aria-pressed',String(tab.dataset.state===state));
-      action.hidden=state!=='0'||!canDecide(row);
+      action.hidden=state!=='0'&&state!=='overdue'||!canDecide(row);
       filters.replaceChildren();
       if(state==='history'){
         filters.hidden=false;
@@ -1021,7 +1018,9 @@
       }
       selectType(reason);
     }
-    for(const [value,label,count] of [['0','待处理',waiting],['1','已处理',total-waiting],['history','处理记录']]){
+    const ranges=[['0','待处理',waiting],['1','已处理',total-waiting],['history','处理记录']];
+    if(state==='overdue')ranges.unshift(['overdue','超时待处理',Number(row.OverdueCount)]);
+    for(const [value,label,count] of ranges){
       const tab=button(label,()=>selectTab(value));
       if(count!==undefined)tab.append(node('small',count.toLocaleString('zh-CN')));
       tab.dataset.state=value;
@@ -1033,13 +1032,13 @@
   function scopedTypes(row,state){
     const types=reportTypes(row.TypeCounts);
     if(!state)return types;
-    return types.map(t=>({name:t.name,count:state==='0'?t.pending:t.count-t.pending}))
+    return types.map(t=>({name:t.name,count:state==='overdue'?t.overdue:state==='0'?t.pending:t.count-t.pending}))
       .filter(t=>t.count>0).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'zh'));
   }
   function typeList(row,filter){
     const box=node('div',null,'report-type-list'),types=scopedTypes(row,filter);
     for(const type of types){
-      const entry=button('',()=>openReports(row,type.name),'report-type-count');
+      const entry=button('',()=>openReports(row,type.name,filter==='overdue'?'overdue':''),'report-type-count');
       entry.title=type.name+' · '+type.count+' 次，点击查看举报记录';
       entry.setAttribute('aria-label',entry.title);
       const short=type.name.replace(/（[^）]*）$/u,'').trim();
@@ -1076,9 +1075,9 @@
     return box;
   }
   function renderReports(root){
-    const filter=$('admin-state').value,all=filter==='',queue=filter==='0';
-    const columns=[['被举报'+reportSubjects[section],'subject'],[queue?'待处理举报':'累计举报 ↓','total'],
-      [queue?'待处理类型及次数':'举报类型及次数','types']];
+    const filter=$('admin-state').value,all=filter==='',overdue=filter==='overdue',queue=filter==='0'||overdue;
+    const columns=[['被举报'+reportSubjects[section],'subject'],[overdue?'超时举报':queue?'待处理举报':'累计举报 ↓','total'],
+      [overdue?'超时类型及次数':queue?'待处理类型及次数':'举报类型及次数','types']];
     if(all)columns.push(['待处理数','pending']);
     columns.push(['处理状态','status']);
     columns.push([queue?'提交时间':'处理时间','time']);
@@ -1090,9 +1089,10 @@
       const total=Number(row.TotalCount),waiting=Number(row.PendingCount);
       const [level,text]=urgency(total);
       const metric=node('div',null,'report-metric level-'+level);
-      const count=button((queue?waiting:total).toLocaleString('zh-CN'),()=>openReports(row),'report-number');
-      count.title=queue?'查看待处理举报':'查看举报记录';
-      count.setAttribute('aria-label',count.title+'，共 '+(queue?waiting:total)+' 条');
+      const amount=overdue?Number(row.OverdueCount):queue?waiting:total;
+      const count=button(amount.toLocaleString('zh-CN'),()=>openReports(row,'',overdue?'overdue':''),'report-number');
+      count.title=overdue?'查看超时举报':queue?'查看待处理举报':'查看举报记录';
+      count.setAttribute('aria-label',count.title+'，共 '+amount+' 条');
       const badge=node('span',text);
       badge.title='按历史累计举报次数分级。1–50 次普通，51–100 次优先，超过 100 次紧急';
       metric.append(count);
@@ -1124,14 +1124,14 @@
         action.title='统一处理该对象的 '+waiting+' 条待处理举报';
         actions.append(action);
       }else{
-        actions.append(button(waiting?'查看记录':'处理记录',()=>openReports(row,'',waiting?'0':'history'),'report-action'));
+        actions.append(button(waiting?'查看记录':'处理记录',()=>openReports(row,'',overdue?'overdue':waiting?'0':'history'),'report-action'));
       }
       cells(body,...values,actions);
     }
   }
   function reportTypes(value){
     const types=typeof value==='string'?JSON.parse(value):value;
-    return types.map(t=>({name:t.name,count:Number(t.count),pending:Number(t.pending)}))
+    return types.map(t=>({name:t.name,count:Number(t.count),pending:Number(t.pending),overdue:Number(t.overdue||0)}))
       .filter(t=>t.count>0).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'zh'));
   }
   function reportEvidence(item){
@@ -1168,7 +1168,7 @@
       try{
         const data=await api(path+'page='+index);
         list.replaceChildren(...data.rows.map(history?reportDecision:reportEvidence));
-        if(!data.rows.length)list.append(node('p',history?'暂无处理记录':state==='0'?'暂无待处理举报':'暂无已处理举报','report-empty'));
+        if(!data.rows.length)list.append(node('p',history?'暂无处理记录':state==='overdue'?'暂无超时举报':state==='0'?'暂无待处理举报':'暂无已处理举报','report-empty'));
         if(index>1||data.hasMore){
           const nav=node('nav',null,'report-history-pages');
           if(index>1)nav.append(button('上一页',()=>showPage(index-1)));
@@ -1324,6 +1324,9 @@
     const types=reportTypes(row.TypeCounts).filter(t=>t.pending>0).sort((a,b)=>b.pending-a.pending);
     const onlyOne=Number(row.PendingCount)===1;
     summary.append(node('strong',onlyOne?'本次处理 1 条待处理举报':'本次合并处理全部 '+row.PendingCount+' 条待处理举报'));
+    if($('admin-state').value==='overdue' && Number(row.OverdueCount)<Number(row.PendingCount)){
+      summary.append(node('p','其中 '+row.OverdueCount+' 条已超时，其余未超时举报也会一并处理。'));
+    }
     const list=node('div',null,'decision-types');
     for(const type of types){
       const entry=node('span',type.name);
@@ -1432,7 +1435,7 @@
   function navigate(next,{state,urgency,uid='',mode='push'}={}){
     const pendingOnly=state==='0';
     if($('admin-save').disabled)return;
-    const explicit=pendingOnly||uid;
+    const explicit=pendingOnly||state==='overdue'||uid;
     if(next===section&&!explicit&&mode==='push')return;
     rememberView();
     $('admin-dialog').close();
@@ -1442,7 +1445,7 @@
     if(pendingOnly&&urgency==='high'&&reportSubjects[next]&&mode!=='pop')view.urgency='high';
     workspace.set(next,view);
     if(mode!=='pop'){
-      const query=view.uid?'?uid='+encodeURIComponent(view.uid):pendingOnly?'?state=0'+(view.urgency==='high'?'&urgency=high':''):'';
+      const query=view.uid?'?uid='+encodeURIComponent(view.uid):state==='overdue'?'?state=overdue':pendingOnly?'?state=0'+(view.urgency==='high'?'&urgency=high':''):'';
       history[mode==='replace'?'replaceState':'pushState']({},'','/admin/'+next+query);
     }
     page=view.page||1;

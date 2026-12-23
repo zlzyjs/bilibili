@@ -874,20 +874,22 @@ function setupVideoInteractions(id, author, player, duration, onDanmaku, authorN
   const quizPrompt = el('danmaku-quiz');
   quizPrompt.onclick = () => location.assign('/quiz');
   const needsQuiz = () => /^(?:lv)?0$/i.test(currentAccount?.level);
+  const levelPrompt = el('danmaku-level-lock');
   const composer = el('danmaku-entry'), danmaku = el('danmaku-text'), send = el('danmaku-send');
   const color = setupDanmakuStyle();
   let pending = null;
   function finishSend() {
     if (pending) clearInterval(pending.timer);
     pending = null;
-    send.disabled = false;
+    send.disabled = !hasLevelTwoAccess();
     send.textContent = '发送';
   }
   composer.onsubmit = (event) => {
     event.preventDefault();
-    if (composer.inert || needsQuiz()) return;
+    if (composer.inert) return;
     const uid = currentAccount?.uid;
     if (!uid) return openLogin(send);
+    if (!hasLevelTwoAccess()) return;
     const value = danmaku.value.trim();
     if (pending || !value) return;
     const mode = composer.elements.namedItem('mode').value;
@@ -913,6 +915,7 @@ function setupVideoInteractions(id, author, player, duration, onDanmaku, authorN
       try {
         const { token } = await authApi('csrf');
         if (pending !== queued || currentAccount?.uid !== uid) return;
+        if (!hasLevelTwoAccess()) return;
         const row = await interaction(resource + '/danmaku', 'POST', { value, position, ...style }, false, token);
         if (pending === queued) onDanmaku(row);
       } catch (error) {
@@ -929,16 +932,6 @@ function setupVideoInteractions(id, author, player, duration, onDanmaku, authorN
   let playSessionId = null, playSessionUid = null, sessionStarting = false;
   let watchedSeconds = 0, lastMediaTime = null, watchSent = false, watchSending = false;
   let soughtBeforeResume = false;
-  const sourceQuery = new URLSearchParams(location.search);
-  if (sourceQuery.has('danmaku') && sourceQuery.has('at') && location.pathname === '/video/' + id) {
-    const at = Number(sourceQuery.get('at'));
-    if (Number.isFinite(at) && at >= 0 && at < duration) {
-      soughtBeforeResume = true;
-      const locate = () => { player.currentTime = at; };
-      if (player.readyState >= 1) locate();
-      else listen(player, 'loadedmetadata', locate, { once: true });
-    }
-  }
   listen(player, 'seeking', () => {
     if (!progressReady) soughtBeforeResume = true;
   });
@@ -1021,11 +1014,16 @@ function setupVideoInteractions(id, author, player, duration, onDanmaku, authorN
     const uid = currentAccount?.uid;
     if (coinViewer !== uid) applyCoins(0);
     const quiz = Boolean(uid) && needsQuiz();
-    if (pending && (pending.uid !== uid || quiz)) finishSend();
+    const allowed = Boolean(uid) && hasLevelTwoAccess();
+    if (pending && (pending.uid !== uid || !allowed)) finishSend();
     guestPrompt.hidden = Boolean(uid);
     quizPrompt.hidden = !quiz;
-    guestSend.hidden = Boolean(uid) && !quiz;
-    composer.hidden = !uid || quiz;
+    levelPrompt.hidden = !uid || quiz || allowed;
+    guestSend.hidden = allowed;
+    composer.hidden = !allowed;
+    danmaku.disabled = !allowed;
+    send.disabled = !allowed || Boolean(pending);
+    if (!allowed || viewer !== uid) danmaku.value = '';
     if (viewer !== uid) {
       viewer = uid;
       progressToken = undefined;
@@ -1072,6 +1070,11 @@ function setupVideoInteractions(id, author, player, duration, onDanmaku, authorN
     finishSend();
     likeBindings.delete(like);
   };
+}
+
+function hasLevelTwoAccess() {
+  const level = /^(?:lv)?(\d+)$/i.exec(currentAccount?.level);
+  return Boolean(level && Number(level[1]) >= 2);
 }
 
 function videoRow(v, note) {
