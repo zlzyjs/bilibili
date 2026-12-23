@@ -233,6 +233,9 @@ body:not(.inner-page) .home-link{gap:6px;font-size:16px}
 body:not(.inner-page) .home-tv{display:block}
 body:not(.inner-page) .home-logo{display:none}
 .inner-page:not(.popular-page) .navbar{position:relative;color:var(--ink);border-bottom:1px solid var(--line);background:#fff}
+.inner-page:not(.author-page) .masthead{position:sticky;top:0;z-index:40;min-height:var(--site-header-height);background:#fff}
+.inner-page .navbar.channel-nav-stuck{animation:none}
+.personal-space-page .space-nav{top:var(--site-header-height)}
 .inner-page .layout{padding-top:24px}
 @media(max-width:700px){.banner-logo{left:22px;bottom:18px}}
 @media(max-width:480px){.inner-page .home-label,.channel-nav-stuck .home-label{display:none}.inner-page .home-logo{--nav-brand-width:64px}.navbar .search{padding-left:7px}}
@@ -247,7 +250,8 @@ body:not(.inner-page) .home-logo{display:none}
 .channel-nav-logo{--nav-brand-width:80px}
 .navbar.channel-nav-stuck{position:fixed;z-index:8;color:var(--ink);background:#fff;box-shadow:0 2px 8px #00000012;animation:channel-nav-enter .22s ease-out}
 .channel-nav-stuck .channel-nav-logo{display:block}
-.navbar:is(.channel-nav-stuck,.channel-nav-inline) .channel-nav-toggle{display:grid;place-items:center}
+.navbar.channel-nav-stuck .channel-nav-toggle{display:grid;place-items:center}
+.channel-nav-stuck .home-link{gap:10px;font-size:18px}
 .channel-nav-stuck .home-link :is(.home-tv,.home-logo){display:none}
 .channel-nav-stuck .channel-nav-trigger{margin-inline-start:clamp(4px,.55vw,8px)}
 .channel-nav-stuck .search{background:var(--wash);border-color:var(--line)}
@@ -352,9 +356,10 @@ body:not(.inner-page) .home-logo{display:none}
 .password-field{column-gap:8px}
 .password-toggle{display:grid;flex:none;place-items:center;width:36px;height:36px;border-radius:6px;color:var(--muted)}
 .password-toggle:hover{background:var(--wash);color:var(--ink)}
-.password-toggle[aria-pressed="false"] .password-toggle-slash{display:none}
+.password-toggle[aria-pressed="true"] .password-toggle-slash{display:none}
 .login-message{min-height:20px;margin:10px 0;color:#f25d8e;font-size:13px;line-height:20px}
-#register-message{color:#b42318}
+#register-message,#login-message{color:#b42318}
+#register-message,#login-message{min-width:0;overflow-wrap:anywhere}
 .login-actions{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .login-actions .secondary{display:grid;place-items:center;font-size:16px;border-radius:8px}
 .login-actions :disabled{opacity:.6;cursor:wait}
@@ -527,9 +532,3 @@ body:not(.inner-page) .home-logo{display:none}
   body:not(.inner-page) .channels{min-height:130px}
   body:not(.inner-page) .categories a{font-size:15px}
 }
-
-/* Keep registration errors inside the existing input area. Focus reveals the value for editing. */
-:is(#register-form,#login-form) .registration-input{position:relative;flex:1;min-width:0}
-:is(#register-form,#login-form) .registration-input-error{position:absolute;inset:0;display:flex;align-items:center;background:#fff;color:#b42318;font-size:12px;line-height:1.35;pointer-events:none;overflow-wrap:anywhere}
-:is(#register-form,#login-form) .registration-input-error[hidden],:is(#register-form,#login-form) .registration-input:focus-within .registration-input-error{display:none}
-:is(#register-form,#login-form) input[aria-invalid="true"]::placeholder{color:#b42318}

@@ -163,7 +163,30 @@ async function refresh(load) {
   content.setAttribute('aria-busy', 'true');
   try {
     const elements = await load();
-    if (token === request) setContent(...elements);
+    if (token === request) {
+      const current = [videos, studioCollections].includes(load) ? content.querySelector('.manuscript-list-page') : null;
+      const next = elements[0];
+      if (current && next?.classList.contains('manuscript-list-page')) {
+        const tabs = current.querySelector('.manuscript-tabs');
+        const nextTabs = next.querySelector('.manuscript-tabs');
+        const links = tabs.querySelectorAll(':scope > a');
+        nextTabs.querySelectorAll(':scope > a').forEach((link, index) => {
+          links[index].className = link.className;
+          if (link.classList.contains('is-active')) links[index].setAttribute('aria-current', 'page');
+          else links[index].removeAttribute('aria-current');
+        });
+        const search = tabs.querySelector('form');
+        const nextSearch = nextTabs.querySelector('form');
+        if (search) {
+          search.hidden = !nextSearch;
+          if (nextSearch) search.querySelector('input').value = nextSearch.querySelector('input').value;
+        } else if (nextSearch) tabs.append(nextSearch);
+        current.dispatchEvent(new Event('studio:leave'));
+        current.className = next.className;
+        current.replaceChildren(tabs, ...[...next.children].filter(child => child !== nextTabs));
+        current.addEventListener('studio:leave', () => next.dispatchEvent(new Event('studio:leave')), { once: true });
+      } else setContent(...elements);
+    }
   } catch (error) {
     if (token !== request) return;
     if (error.status === 401) {
@@ -263,7 +286,8 @@ async function overview() {
 }
 
 function studioCover(video, clickable = false) {
-  const cover = clickable && video.playable
+  const cover = clickable && video.localDraft ? link(savedUploadDraftUrl(video.localDraft), null, 'studio-video-image')
+    : clickable && video.playable
     ? link('/video/' + encodeURIComponent(video.id), null, 'studio-video-image')
     : group('studio-video-image');
   if (clickable && video.playable) cover.setAttribute('aria-label', '查看视频：' + video.title);
@@ -271,13 +295,17 @@ function studioCover(video, clickable = false) {
   image.alt = '';
   image.loading = 'lazy';
   image.onerror = () => image.hidden = true;
-  if (video.submissionTask) {
+  if (video.localDraft) {
+    if (/^data:image\/(jpeg|png);base64,/.test(video.localDraft.cover || '')) image.src = video.localDraft.cover;
+    else if (video.localDraft.editId) image.src = '/api/studio/videos/' + encodeURIComponent(video.localDraft.editId) + '/cover';
+    else image.hidden = true;
+  } else if (video.submissionTask) {
     if (video.submissionTask.hasCover) image.src = '/api/studio/upload/' + encodeURIComponent(video.submissionTask.token) + '/submission/cover';
     else image.hidden = true;
   } else image.src = '/api/studio/videos/' + encodeURIComponent(video.id) + '/cover';
   const duration = [Math.floor(video.duration / 60), video.duration % 60].map(value => String(value).padStart(2, '0')).join(':');
   cover.append(image);
-  if (!video.submissionTask) cover.append(node('span', '', duration));
+  if (!video.submissionTask && !video.localDraft) cover.append(node('span', '', duration));
   return cover;
 }
 
@@ -304,6 +332,23 @@ async function videos() {
   const { state, q, sort, page } = videoQuery;
   const submissions = account.level === 'Lv2' ? await api('/upload/submissions') : [];
   const data = await api('/videos?' + new URLSearchParams({ state, q, sort, page }));
+  const localDrafts = savedUploadDrafts().filter(draft => !q ||
+    (draft.fields.title || draft.file?.name || '').toLocaleLowerCase().includes(q.toLocaleLowerCase()));
+  const draftItems = localDrafts.map(draft => ({
+    id: 'local-draft-' + draft.token, title: draft.fields.title || draft.file?.name || '未命名草稿',
+    state: 'draft', visibility: draft.fields.visibility, uploadTime: draft.savedAt || null,
+    playable: false, duration: 0, metrics: {}, localDraft: draft,
+  }));
+  data.counts.draft = (data.counts.draft || 0) + draftItems.length;
+  if (state === 'draft' && draftItems.length) {
+    const otherPages = await Promise.all(Array.from({ length: Math.ceil(data.total / 12) }, (_, index) => index)
+      .filter(index => index !== page)
+      .map(index => api('/videos?' + new URLSearchParams({ state, q, sort, page: index }))));
+    const merged = [...draftItems, ...data.items, ...otherPages.flatMap(result => result.items)]
+      .sort((a, b) => String(b.uploadTime || '').localeCompare(String(a.uploadTime || '')));
+    data.total = merged.length;
+    data.items = merged.slice(page * 12, (page + 1) * 12);
+  }
   const tasks = submissions.filter(task => (!q || task.title.toLocaleLowerCase().includes(q.toLocaleLowerCase()))
     && !data.items.some(video => video.id === task.editId && video.state === 'pending'));
   const total = ['pending', 'published', 'rejected', 'removed'].reduce((sum, key) => sum + (data.counts[key] || 0), 0)
@@ -333,12 +378,12 @@ async function videos() {
   const primaryFilters = group('manuscript-primary-filters');
   const secondaryFilters = group('manuscript-secondary-filters');
   for (const [key, label] of Object.entries(states)) {
-    const button = action(label + (key === 'draft' ? '' : ' ' + (key === 'all' ? total : data.counts[key] || 0)), () => change({ state: key }));
+    const button = action(label + ' ' + (key === 'all' ? total : data.counts[key] || 0), () => change({ state: key }));
     button.setAttribute('aria-pressed', String(state === key));
     (['all', 'draft'].includes(key) ? primaryFilters : secondaryFilters).append(button);
   }
   filters.append(primaryFilters, secondaryFilters);
-  if (account.level === 'Lv2') {
+  if (account.level === 'Lv2' && state !== 'draft') {
     const addCollection = action('＋ 添加合集', () => {
       manuscriptCollectionMode = true;
       manuscriptCollectionPage = 0;
@@ -353,10 +398,11 @@ async function videos() {
   for (const video of items) {
     const row = node('li', 'studio-video');
     const heading = node('h3');
-    heading.append(video.playable ? link('/video/' + encodeURIComponent(video.id), video.title) : video.title);
+    heading.append(video.localDraft ? link(savedUploadDraftUrl(video.localDraft), video.title)
+      : video.playable ? link('/video/' + encodeURIComponent(video.id), video.title) : video.title);
     const date = video.uploadTime ? iso(video.uploadTime).replace(/^(\d{4})-(\d{2})-(\d{2}) /, '$1年$2月$3日 ') : '—';
     const metadata = group('manuscript-metadata', node('time', '', date));
-    if (['pending', 'rejected', 'draft', 'removed'].includes(video.state)) metadata.append(node('span', 'manuscript-state',
+    if (['pending', 'rejected', 'removed'].includes(video.state)) metadata.append(node('span', 'manuscript-state',
       manuscriptStateLabel(video)));
     const counters = group('manuscript-counters', ...Object.entries(overviewMetrics).map(([key, symbol]) => {
       const counter = group('manuscript-counter', overviewIcon(symbol, 'manuscript-icon'), node('span', '', number.format(video.metrics[key] || 0)));
@@ -364,7 +410,8 @@ async function videos() {
       counter.setAttribute('aria-label', metrics[key] + ' ' + (video.metrics[key] || 0));
       return counter;
     }));
-    const details = group('studio-video-info', heading, metadata, counters);
+    const details = group('studio-video-info', heading, metadata);
+    if (video.state !== 'draft') details.append(counters);
     if (video.submissionTask?.message) metadata.title = video.submissionTask.message;
     const tools = group('studio-tools');
     const edit = action('编辑', () => editVideo(video));
@@ -386,7 +433,7 @@ async function videos() {
     if (processing) remove.title = '视频正在处理，完成后可删除';
     tools.append(edit, remove);
     const cover = studioCover(video, true);
-    if (video.visibility === 'private' && video.state !== 'removed') cover.append(node('small', 'manuscript-private', '仅自己可见'));
+    if (video.visibility === 'private' && !['removed', 'draft'].includes(video.state)) cover.append(node('small', 'manuscript-private', '仅自己可见'));
     row.append(cover, details, tools);
     list.append(row);
   }
@@ -405,16 +452,27 @@ async function videos() {
   };
   const displayedTotal = state === 'all' ? total : data.counts[state] || 0;
   pagination.append(node('span', '', '共' + pages + '页 / ' + displayedTotal + '个，跳转至'), jump, node('span', '', '页'));
-  const tabs = group('manuscript-tabs', node('span', 'is-active', '视频管理'), link('/studio/collections', '合集管理'), search);
+  const tabs = group('manuscript-tabs', link('/studio/videos', '视频管理', 'is-active'), link('/studio/collections', '合集管理'), search);
+  tabs.firstChild.setAttribute('aria-current', 'page');
   const result = panel(tabs, filters, list.childElementCount ? list : node('p', 'studio-empty', '没有符合条件的稿件'), pagination);
-  result.classList.add('studio-manuscripts');
+  if (state === 'draft') {
+    result.classList.add('is-draft');
+    const help = node('span', 'manuscript-draft-help', '?');
+    help.setAttribute('aria-label', '草稿保存说明');
+    help.title = '部分草稿可能会过期，仅保存部分字段';
+    const notice = group('manuscript-draft-notice',
+      group('manuscript-draft-expiry', node('span', '', '部分草稿可能会过期，仅保存部分字段'), help),
+      node('span', '', '草稿箱最多保存30个稿件'));
+    pagination.before(notice);
+  }
+  result.classList.add('studio-manuscripts', 'manuscript-list-page');
   if (tasks.some(task => task.state !== 'failed')) {
     let disposed = false;
     let timer;
     const schedule = () => {
       timer = setTimeout(() => {
         if (disposed || state !== videoQuery.state || q !== videoQuery.q || sort !== videoQuery.sort || page !== videoQuery.page) return;
-        if (document.querySelector('dialog[open]') || (result.contains(document.activeElement) && document.activeElement.matches('input,textarea,select'))) schedule();
+        if (document.querySelector('dialog[open]') || (content.contains(document.activeElement) && document.activeElement.matches('input,textarea,select'))) schedule();
         else refresh(videos);
       }, 3000);
     };
@@ -634,7 +692,8 @@ async function studioCollections() {
     : studioCollectionSort === 'videos' ? b.videos-a.videos
     : studioCollectionSort === 'newest' ? Number(b.id)-Number(a.id)
     : String(b.updatedTime || '').localeCompare(String(a.updatedTime || '')) || Number(b.id)-Number(a.id));
-  const tabs = group('manuscript-tabs',link('/studio/videos','视频管理'),node('span','is-active','合集管理'));
+  const tabs = group('manuscript-tabs',link('/studio/videos','视频管理'),link('/studio/collections','合集管理','is-active'));
+  tabs.lastChild.setAttribute('aria-current', 'page');
   const sort = select('合集排序',[['modified','修改时间'],['newest','创建时间'],['title','合集名称'],['videos','视频数量']],studioCollectionSort);
   sort.onchange = () => { studioCollectionSort=sort.value; refresh(studioCollections); };
   const add = action('＋ 添加合集',()=>navigateStudio('/studio/collections?action=create'),true);
@@ -660,7 +719,7 @@ async function studioCollections() {
   }
   if (!items.length) list.append(group('studio-collection-empty',node('span','studio-collection-empty-icon','▤'),node('p','','当前没有合集记录')));
   const result = panel(tabs,group('studio-collection-toolbar',sort,add),list);
-  result.classList.add('studio-manuscripts','studio-collections');
+  result.classList.add('studio-manuscripts','studio-collections','manuscript-list-page');
   await Promise.all(previewSlots.map(async ({item,previews,destination})=>{
     try {
       const data = await api('/api/videos?'+new URLSearchParams({compilationId:item.id,authorId:account.uid,sort:'sequence',size:3}));
@@ -930,6 +989,10 @@ function pickStudioCollectionVideos(item, onAdded = () => refresh(studioCollecti
 }
 
 function editVideo(video) {
+  if (video.localDraft) {
+    navigateStudio(savedUploadDraftUrl(video.localDraft));
+    return;
+  }
   if (video.submissionTask) {
     navigateStudio('/studio/upload' + (video.submissionTask.editId ? '?edit=' + encodeURIComponent(video.submissionTask.editId) : ''));
     return;
@@ -964,9 +1027,12 @@ function confirmDeleteVideo(video, onDeleted) {
     remove.disabled = close.disabled = true;
     error.textContent = '';
     try {
-      const path = video.submissionTask ? '/upload/' + encodeURIComponent(video.submissionTask.token) + '/submission'
-        : '/videos/' + encodeURIComponent(video.id);
-      await fanMutation(path, 'DELETE');
+      if (video.localDraft) removeSavedUploadDraft(video.localDraft);
+      else {
+        const path = video.submissionTask ? '/upload/' + encodeURIComponent(video.submissionTask.token) + '/submission'
+          : '/videos/' + encodeURIComponent(video.id);
+        await fanMutation(path, 'DELETE');
+      }
       if (video.submissionTask) {
         const draftKey = 'studio-upload-draft:' + account.uid + ':' + (video.submissionTask.editId || 'new');
         try {
@@ -1365,8 +1431,12 @@ async function renderStudioRoute() {
   }
   document.title = route[0] + ' · dilidili 创作中心';
   content.setAttribute('aria-busy', 'true');
-  leaveStudioView();
-  content.replaceChildren();
+  const preserveManagement = account && content.querySelector('.manuscript-list-page')
+    && [videos, studioCollections].includes(route[1]) && !params.has('action') && !params.has('edit');
+  if (!preserveManagement) {
+    leaveStudioView();
+    content.replaceChildren();
+  }
   if (!account) {
     try {
       accountRequest ??= api('/api/auth/me').finally(() => { accountRequest = undefined; });
@@ -1381,19 +1451,24 @@ async function renderStudioRoute() {
       return;
     }
   }
-  const profile = document.getElementById('studio-account');
-  const avatar = profile.querySelector('img');
-  avatar.onerror = () => { avatar.onerror = null; avatar.src = '/assets/guest-avatar.gif'; };
-  avatar.src = '/api/authors/' + encodeURIComponent(account.uid) + '/avatar';
-  profile.querySelector('span').textContent = account.name;
-  profile.hidden = false;
+  if (!preserveManagement) {
+    const profile = document.getElementById('studio-account');
+    const avatar = profile.querySelector('img');
+    avatar.onerror = () => { avatar.onerror = null; avatar.src = '/assets/guest-avatar.gif'; };
+    avatar.src = '/api/authors/' + encodeURIComponent(account.uid) + '/avatar';
+    profile.querySelector('span').textContent = account.name;
+    profile.hidden = false;
+  }
   return refresh(route[1]);
 }
 
 function navigateStudio(href) {
   const destination = new URL(href, location.href);
+  const preserveManagement = content.querySelector('.manuscript-list-page')
+    && ['/studio/videos', '/studio/collections'].includes(destination.pathname)
+    && !destination.searchParams.has('action') && !destination.searchParams.has('edit');
   if (destination.href !== location.href) history.pushState(null, '', destination);
-  window.scrollTo(0, 0);
+  if (!preserveManagement) window.scrollTo(0, 0);
   return renderStudioRoute();
 }
 

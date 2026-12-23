@@ -1,3 +1,40 @@
+function savedUploadDraftKey(token) {
+  return 'studio-upload-saved:' + account.uid + ':' + token;
+}
+
+function savedUploadDrafts() {
+  const drafts = new Map();
+  const prefixes = ['studio-upload-saved:' + account.uid + ':', 'studio-upload-draft:' + account.uid + ':'];
+  try {
+    for (let index = 0; index < localStorage.length; index++) {
+      const key = localStorage.key(index);
+      if (!prefixes.some(prefix => key?.startsWith(prefix))) continue;
+      try {
+        const draft = JSON.parse(localStorage.getItem(key));
+        if (draft?.version !== 1 || !draft.saved || !/^[a-f0-9]{32}$/.test(draft.token)
+            || !draft.fields || !Array.isArray(draft.tags)) continue;
+        if (!drafts.has(draft.token) || key.startsWith(prefixes[0])) drafts.set(draft.token, draft);
+      } catch { /* Ignore one damaged draft without hiding the others. */ }
+    }
+  } catch { /* Browsers may disable local storage. */ }
+  return [...drafts.values()];
+}
+
+function savedUploadDraftUrl(draft) {
+  const params = new URLSearchParams({ draft: draft.token });
+  if (draft.editId) params.set('edit', draft.editId);
+  return '/studio/upload?' + params;
+}
+
+function removeSavedUploadDraft(draft) {
+  const keys = [savedUploadDraftKey(draft.token),
+    'studio-upload-draft:' + account.uid + ':' + (draft.editId || 'new')];
+  for (const key of keys) {
+    const value = JSON.parse(localStorage.getItem(key) || 'null');
+    if (value?.token === draft.token) localStorage.removeItem(key);
+  }
+}
+
 async function uploadVideo() {
   if (account.level !== 'Lv2') {
     return [panel(node('h2', '', '视频投稿需要 Lv2'),
@@ -23,6 +60,8 @@ async function uploadVideo() {
   let savedCoverBlob;
   let submitted = false;
   let draftSaveVersion = 0;
+  let draftSaved = false;
+  let draftSavedAt;
   let selectionVersion = 0;
   const status = node('p', 'upload-status');
   status.setAttribute('role', 'status');
@@ -128,8 +167,51 @@ async function uploadVideo() {
   });
   tagInput.addEventListener('blur', addTag);
   renderTags();
-  const visibility = select('可见范围', [['public', '审核通过后公开'], ['private', '仅自己可见']], 'public');
+  const visibility = node('input');
+  visibility.type = 'hidden';
+  visibility.value = 'public';
+  const visibilityOptions = group('upload-visibility', visibility);
+  visibilityOptions.setAttribute('role', 'radiogroup');
+  const visibilityRadios = [];
+  for (const [value, text] of [['public', '公开可见'], ['private', '仅自己可见']]) {
+    const radio = node('input');
+    radio.type = 'radio';
+    radio.name = 'upload-visibility';
+    radio.value = value;
+    radio.checked = value === visibility.value;
+    radio.addEventListener('change', () => { if (radio.checked) visibility.value = value; });
+    visibilityRadios.push(radio);
+    const label = node('label');
+    label.append(radio, node('span', '', text));
+    const option = group('upload-visibility-option', label);
+    visibilityOptions.append(option);
+    if (value === 'private') {
+      const note = node('span', 'upload-visibility-note', '将不支持分享、商业推广和充电设置');
+      note.id = 'upload-private-note';
+      radio.setAttribute('aria-describedby', note.id);
+      option.append(note);
+    }
+  }
+  function syncVisibility() {
+    visibilityRadios.forEach(radio => { radio.checked = radio.value === visibility.value; });
+  }
   const submit = node('button', 'studio-btn studio-primary', '立即投稿');
+  const draftNotice = node('p', 'upload-draft-notice');
+  draftNotice.setAttribute('role', 'status');
+  const saveDraft = action('存草稿', async () => {
+    if (busy || submitted || leaving) return;
+    saveDraft.disabled = true;
+    draftNotice.textContent = '';
+    try {
+      draftSaved = true;
+      draftSavedAt = new Date().toISOString();
+      await persistDraft();
+      const saved = JSON.parse(localStorage.getItem(draftKey) || 'null');
+      if (!saved?.saved || saved.token !== token) throw new Error('草稿保存失败，请重试。');
+      await navigateStudio('/studio/videos?state=draft');
+    } catch (error) { draftNotice.textContent = error.message; }
+    finally { saveDraft.disabled = false; }
+  });
   const progress = node('progress', 'upload-progress');
   progress.max = 1;
   progress.value = 0;
@@ -141,15 +223,16 @@ async function uploadVideo() {
   let paused = false;
   let uploadPayload;
   let uploadRunning = false;
+  let finalizing = false;
   let leaving = false;
   let multipartReady = false;
   let confirmedBytes = 0;
   let latestTransfer = { loaded: 0, total: 0, started: 0 };
   const pauseUpload = action('', () => {
     if (paused) { if (!uploadRunning) { paused = false; runUpload(); } return; }
-    if (!activeRequest || progress.value >= 1) return;
+    if (!uploadRunning || !hasIncompleteVideo()) return;
     paused = true;
-    activeRequest.abort();
+    activeRequest?.abort();
     status.textContent = '已暂停，已完成的分片保留在 OSS，点击继续上传。';
     fileState.textContent = '已暂停';
     renderTransfer();
@@ -160,6 +243,9 @@ async function uploadVideo() {
     catch (error) { status.textContent = error.message; }
     finally { refreshUpload.disabled = !multipartReady; }
   });
+  const replaceVideo = action('', chooseNewVideo);
+  replaceVideo.classList.add('upload-replace-video');
+  replaceVideo.append(uploadControlIcon('refresh'), node('span', '', '更换视频'));
   pauseUpload.append(uploadControlIcon('pause'));
   pauseUpload.title = '暂停上传';
   pauseUpload.setAttribute('aria-label', pauseUpload.title);
@@ -179,7 +265,8 @@ async function uploadVideo() {
     pauseUpload.replaceChildren(uploadControlIcon(paused ? 'resume' : 'pause'));
     pauseUpload.title = paused ? '继续上传' : '暂停上传';
     pauseUpload.setAttribute('aria-label', pauseUpload.title);
-    pauseUpload.disabled = !busy || !selected || (paused ? uploadRunning : !activeRequest || progress.value >= 1);
+    pauseUpload.disabled = !selected || !hasIncompleteVideo() || (paused ? uploadRunning : !uploadRunning);
+    replaceVideo.disabled = busy || uploadRunning;
   }
 
   const preview = node('video');
@@ -228,8 +315,8 @@ async function uploadVideo() {
     uploadField('标题', group('upload-title-input', title, titleCount)),
     uploadField('创作声明', statementPicker), uploadField('分区', category),
     uploadField('标签', group('upload-tags-control', tagBox, tagError)),
-    uploadField('简介', description), uploadField('可见范围', visibility),
-    group('studio-tools', submit, action('更换视频', chooseNewVideo)));
+    uploadField('简介', description), uploadField('可见范围', visibilityOptions),
+    group('studio-tools upload-submit-actions', saveDraft, submit), draftNotice);
   const fileState = node('small', '', '正在读取视频…');
   const fileCardTitle = node('span');
   const fileCard = group('upload-file-card', fileCardTitle, fileState);
@@ -240,7 +327,7 @@ async function uploadVideo() {
     svg('path', { d: 'M19 1V9H27M10 15L19 21L10 27Z', fill: '#fff' }));
   const transfer = group('upload-transfer', group('upload-file-cards', fileCard),
     group('upload-file-summary', fileIcon, group('upload-file-copy', fileName, fileMeta, transferMetrics),
-      group('upload-transfer-actions', percentage, pauseUpload, refreshUpload)),
+      group('upload-transfer-actions', percentage, pauseUpload, refreshUpload, replaceVideo)),
     group('upload-progress-track', progress), status, videoDetails);
   const recoveryMessage = node('p', 'studio-muted');
   const recovery = group('upload-recovery', recoveryMessage, action('重新选择原视频', () => {
@@ -250,7 +337,25 @@ async function uploadVideo() {
   recovery.hidden = true;
   transfer.append(recovery);
   const form = node('form', 'upload-form');
-  form.append(transfer, fields);
+  const waitingImage = node('img', 'upload-wait-image');
+  waitingImage.src = '/assets/upload-success-hd.png';
+  waitingImage.alt = '';
+  const cancelAutoSubmit = action('取消自动提交', () => {
+    busy = false;
+    uploadPayload = undefined;
+    fields.hidden = false;
+    waiting.hidden = true;
+    videoDetails.hidden = false;
+    footer.hidden = false;
+    submit.disabled = false;
+    renderTransfer();
+    title.focus({ preventScroll: true });
+  });
+  const waiting = group('upload-wait', waitingImage,
+    group('upload-wait-message', node('span', '', '等待视频上传完后会自动提交，请勿关闭当前页面'), cancelAutoSubmit));
+  waiting.setAttribute('aria-live', 'polite');
+  waiting.hidden = true;
+  form.append(transfer, fields, waiting);
   form.hidden = true;
 
   const mark = svg('svg', { viewBox: '0 0 180 140', 'aria-hidden': 'true' });
@@ -310,7 +415,7 @@ async function uploadVideo() {
   coverDialog.addEventListener('cancel', event => { event.preventDefault(); closeCoverDialog(false); });
 
   function selectVideo(file, restoring = false) {
-    if (!file || busy) return;
+    if (!file || busy || uploadRunning) return;
     if (!/\.mp4$/i.test(file.name) || file.size === 0 || file.size > 5 * 1024 * 1024 * 1024) {
       status.textContent = '请选择不超过 5 GB 的 MP4 视频。';
       return;
@@ -322,6 +427,8 @@ async function uploadVideo() {
     }
     selected = file;
     if (!restoring) {
+      draftSaved = false;
+      paused = false;
       recoveredTask = null;
       partHashes = {};
       savedCover = undefined;
@@ -372,7 +479,6 @@ async function uploadVideo() {
       preview.onloadeddata = null;
       frameSlider.max = Math.max(0, preview.duration - 0.1);
       capture.disabled = false;
-      fileState.textContent = '视频已就绪，填写信息后提交';
       fileMeta.textContent = (file.size / 1024 / 1024).toFixed(1) + ' MB · ' + preview.videoWidth + ' × ' + preview.videoHeight + ' · ' + Math.ceil(preview.duration) + ' 秒';
       generateFrames(currentSource, frameGeneration);
       const canvas = node('canvas');
@@ -383,8 +489,7 @@ async function uploadVideo() {
         if (source !== currentSource) return;
         autoCover ||= blob;
         if (autoCover && !suppliedCover) showCover(autoCover);
-        status.textContent = restoring ? '已恢复上传任务，点击立即投稿继续上传。'
-          : blob ? '' : '自动封面生成失败，可手动选择 JPG 或 PNG。';
+        if (!blob && !autoCover) status.textContent = '自动封面生成失败，可手动选择 JPG 或 PNG。';
         submit.disabled = false;
         persistDraft().catch(error => { status.textContent = error.message; });
       };
@@ -401,6 +506,8 @@ async function uploadVideo() {
     };
     preview.src = currentSource;
     persistDraft().catch(error => { status.textContent = error.message; });
+    progress.hidden = false;
+    runUpload();
   }
 
   fileInput.onchange = async () => {
@@ -548,7 +655,28 @@ async function uploadVideo() {
     drop.classList.remove('dragging');
     selectVideo(event.dataTransfer.files[0]);
   };
+  function hasIncompleteVideo() {
+    const size = selected?.size || recoveredTask?.file.size || 0;
+    return !submitted && size > 0 && confirmedBytes < size;
+  }
+  function confirmUploadLeave(event) {
+    if (!hasIncompleteVideo()) return;
+    event.preventDefault();
+    event.returnValue = '';
+  }
+  function discardIncompleteUpload() {
+    if (!hasIncompleteVideo()) return;
+    leaving = true;
+    draftSaveVersion++;
+    activeRequest?.abort();
+    try { removeSavedUploadDraft({ token, editId }); }
+    catch { /* Local storage may be unavailable while the page is closing. */ }
+  }
+  window.addEventListener('beforeunload', confirmUploadLeave);
+  window.addEventListener('pagehide', discardIncompleteUpload);
   result.addEventListener('studio:leave', () => {
+    window.removeEventListener('beforeunload', confirmUploadLeave);
+    window.removeEventListener('pagehide', discardIncompleteUpload);
     persistDraft().catch(() => {});
     statusObserver.disconnect();
     leaving = true;
@@ -583,11 +711,6 @@ async function uploadVideo() {
       return;
     }
     busy = true;
-    for (const control of form.elements) control.disabled = true;
-    submit.disabled = true;
-    progress.value = 0;
-    progress.hidden = false;
-    status.textContent = '正在准备上传…';
     const payload = new FormData();
     for (const [key, input] of Object.entries({ title, description, category, statement, visibility })) {
       payload.set(key, input.value);
@@ -598,7 +721,6 @@ async function uploadVideo() {
     payload.set('submission', token);
     payload.set('tags', JSON.stringify(tags));
     uploadPayload = payload;
-    paused = false;
     try { await persistDraft(); }
     catch (error) {
       busy = false;
@@ -608,10 +730,41 @@ async function uploadVideo() {
       renderTransfer();
       return;
     }
-    await runUpload();
+    if (hasIncompleteVideo()) {
+      fields.hidden = true;
+      waiting.hidden = false;
+      videoDetails.hidden = true;
+      videoDetails.open = false;
+      footer.hidden = true;
+      preview.pause();
+      renderTransfer();
+      if (!paused) runUpload();
+    } else await finishSubmission();
   };
+  async function finishSubmission() {
+    if (!busy || !uploadPayload || finalizing || submitted || leaving || hasIncompleteVideo()) return;
+    finalizing = true;
+    const payload = uploadPayload;
+    try {
+      const { token: csrf } = await api('/api/auth/csrf');
+      if (!busy || uploadPayload !== payload || leaving) return;
+      payload.set('background', 'true');
+      const destination = new URL(location.href);
+      destination.searchParams.set('submission', token);
+      history.replaceState(null, '', destination.pathname + destination.search);
+      submitted = true;
+      setContent(uploadSubmissionComplete(token, payload, csrf));
+    } catch (error) {
+      if (leaving) return;
+      cancelAutoSubmit.click();
+      status.textContent = error.message;
+    } finally {
+      finalizing = false;
+      if (busy && uploadPayload !== payload && !leaving) finishSubmission();
+    }
+  }
   async function persistDraft() {
-    if (submitted || !token || (!selected && !recoveredTask)) return;
+    if (leaving || submitted || !token || (!selected && !recoveredTask && !original)) return;
     const saveVersion = ++draftSaveVersion;
     const saveToken = token;
     const cover = suppliedCover || autoCover;
@@ -622,21 +775,27 @@ async function uploadVideo() {
         reader.onerror = () => resolve(undefined);
         reader.readAsDataURL(cover);
       });
-      if (saveVersion !== draftSaveVersion || saveToken !== token || submitted) return;
+      if (leaving || saveVersion !== draftSaveVersion || saveToken !== token || submitted) return;
       savedCover = coverData;
       savedCoverBlob = cover;
     }
     const draft = {
-      version: 1, token, multipartReady, partHashes,
-      file: selected ? { name: selected.name, size: selected.size, lastModified: selected.lastModified } : recoveredTask.file,
+      version: 1, token, multipartReady, partHashes, complete: !hasIncompleteVideo(), saved: draftSaved, editId,
+      savedAt: draftSavedAt,
+      file: selected ? { name: selected.name, size: selected.size, lastModified: selected.lastModified } : recoveredTask?.file || null,
       fields: { title: title.value, description: description.value, category: category.value,
         statement: statement.value, visibility: visibility.value }, tags: [...tags], cover: savedCover
     };
-    try { localStorage.setItem(draftKey, JSON.stringify(draft)); }
+    function writeDraft() {
+      const value = JSON.stringify(draft);
+      localStorage.setItem(draftKey, value);
+      if (draft.saved) localStorage.setItem(savedUploadDraftKey(draft.token), value);
+    }
+    try { writeDraft(); }
     catch {
       delete draft.cover;
       try {
-        localStorage.setItem(draftKey, JSON.stringify(draft));
+        writeDraft();
         status.textContent = '任务已保存，浏览器空间不足，刷新后需要重新选择封面。';
       } catch {
         throw new Error('浏览器无法保存上传任务，请允许本站使用本地存储后重试。');
@@ -669,10 +828,12 @@ async function uploadVideo() {
     const snapshot = await api('/upload/' + token + '/progress');
     confirmedBytes = snapshot.uploaded;
     if (recoveredTask && !selected) {
-      recoveredTask.complete = snapshot.complete;
-      submit.disabled = !snapshot.complete;
-      recoveryMessage.textContent = snapshot.complete ? '视频已全部上传，可直接提交投稿。'
+      recoveredTask.complete = snapshot.complete || snapshot.uploaded >= snapshot.size;
+      submit.disabled = !recoveredTask.complete;
+      recovery.hidden = recoveredTask.complete;
+      recoveryMessage.textContent = recoveredTask.complete ? ''
         : '上传任务已恢复，重新选择原视频后可继续上传。';
+      if (recoveredTask.complete) fileState.textContent = '上传完成';
     }
     if (!activeRequest || paused) setTransferProgress(snapshot.uploaded);
     if (paused) status.textContent = snapshot.complete ? '视频已全部上传，点击继续完成投稿。'
@@ -680,7 +841,7 @@ async function uploadVideo() {
     return snapshot;
   }
   async function runUpload() {
-    if (uploadRunning || leaving) return;
+    if (uploadRunning || leaving || !selected || !hasIncompleteVideo()) return;
     uploadRunning = true;
     latestTransfer = { loaded: confirmedBytes, total: selected?.size || recoveredTask?.file.size || 0, started: performance.now() };
     fileState.textContent = '上传中…';
@@ -689,13 +850,15 @@ async function uploadVideo() {
     try {
       const { token: csrf } = await api('/api/auth/csrf');
       const headers = { 'X-CSRF-Token': csrf, 'Content-Type': 'application/json' };
+      if (paused || leaving) return;
       if (selected) {
         const base = '/upload/' + token;
         const snapshot = await api(base + '/initialize', {
           method: 'POST', headers, body: JSON.stringify({ size: selected.size })
         });
-        if (leaving) return;
+        if (leaving || paused) return;
         if (recoveredTask) await verifyUploadParts(selected, snapshot, partHashes);
+        if (paused || leaving) return;
         multipartReady = true;
         await persistDraft();
         refreshUpload.disabled = false;
@@ -712,6 +875,7 @@ async function uploadVideo() {
           const baseline = confirmedBytes;
           partHashes[index + 1] = await uploadPartHash(chunk);
           await persistDraft();
+          if (paused || leaving) return;
           await sendVideoPart(chunk, csrf, {
             url: '/api/studio' + base + '/parts/' + (index + 1),
             request: request => { activeRequest = request; renderTransfer(); },
@@ -726,12 +890,6 @@ async function uploadVideo() {
         renderTransfer();
       }
       if (leaving) return;
-      uploadPayload.set('background', 'true');
-      const destination = new URL(location.href);
-      destination.searchParams.set('submission', token);
-      history.replaceState(null, '', destination.pathname + destination.search);
-      submitted = true;
-      setContent(uploadSubmissionComplete(token, uploadPayload, csrf));
     } catch (error) {
       activeRequest = null;
       if (leaving) return;
@@ -740,17 +898,26 @@ async function uploadVideo() {
         return;
       }
       status.textContent = error.message;
-      fileState.textContent = '上传中断，重新提交可继续上传';
-      busy = false;
-      for (const control of form.elements) control.disabled = false;
-      pauseUpload.disabled = true;
+      fileState.textContent = '上传中断，点击继续上传重试';
+      paused = true;
       submit.disabled = false;
       if (original) { statement.disabled = true; statementButton.disabled = true; }
     } finally {
       uploadRunning = false;
       activeRequest = null;
       refreshUpload.disabled = !multipartReady;
-      if (!leaving) renderTransfer();
+      if (!leaving) {
+        if (!hasIncompleteVideo() && !submitted) {
+          paused = false;
+          fileState.textContent = '上传完成';
+          status.textContent = '视频上传完成，填写信息后即可投稿。';
+          try {
+            await persistDraft();
+            await finishSubmission();
+          } catch (error) { status.textContent = error.message; }
+        }
+        renderTransfer();
+      }
     }
   }
   if (original) {
@@ -758,6 +925,7 @@ async function uploadVideo() {
     description.value = original.description || '';
     category.value = original.category;
     visibility.value = original.visibility;
+    syncVisibility();
     statement.value = String(original.statement);
     statementButton.textContent = statements.find(item => item[0] === statement.value)?.[1] || '内容无需标注';
     statement.disabled = true;
@@ -792,17 +960,29 @@ async function uploadVideo() {
     token = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
   }
   try {
-    const draft = new URLSearchParams(location.search).get('new') === '1'
-      ? null : JSON.parse(localStorage.getItem(draftKey) || 'null');
-    if (draft?.version === 1 && /^[a-f0-9]{32}$/.test(draft.token) && draft.file?.size > 0
-        && draft.file.size <= 5 * 1024 * 1024 * 1024 && draft.fields && Array.isArray(draft.tags)) {
-      recoveredTask = draft;
+    const draftToken = new URLSearchParams(location.search).get('draft');
+    let draft = new URLSearchParams(location.search).get('new') === '1'
+      ? null : JSON.parse(localStorage.getItem(draftToken && /^[a-f0-9]{32}$/.test(draftToken)
+        ? savedUploadDraftKey(draftToken) : draftKey) || 'null');
+    // Also clear stale tasks if the browser closed without dispatching pagehide.
+    if (!draftToken && draft?.file && !draft.complete) {
+      removeSavedUploadDraft(draft);
+      draft = null;
+    }
+    if (draft?.version === 1 && /^[a-f0-9]{32}$/.test(draft.token)
+        && ((draft.file?.size > 0 && draft.file.size <= 5 * 1024 * 1024 * 1024)
+          || (original && draft.editId === editId && !draft.file))
+        && draft.fields && Array.isArray(draft.tags)) {
+      recoveredTask = draft.file ? draft : null;
+      draftSaved = draft.saved === true;
+      draftSavedAt = draft.savedAt;
       token = draft.token;
       multipartReady = draft.multipartReady;
       partHashes = draft.partHashes || {};
       for (const [key, input] of Object.entries({ title, description, category, statement, visibility })) {
         if (key !== 'statement' || !original) input.value = draft.fields[key] || '';
       }
+      syncVisibility();
       statementButton.textContent = statements.find(item => item[0] === statement.value)?.[1] || statements[0][1];
       statementMenu.querySelectorAll('button').forEach((button, index) => button.setAttribute('aria-selected', String(statements[index][0] === statement.value)));
       tags.splice(0, tags.length, ...draft.tags);
@@ -818,25 +998,25 @@ async function uploadVideo() {
       guidance.hidden = true;
       drop.hidden = true;
       result.classList.add('is-editing');
-      fileName.textContent = draft.file.name;
-      fileCardTitle.textContent = draft.file.name.replace(/\.mp4$/i, '');
-      fileState.textContent = '任务已恢复';
-      latestTransfer = { loaded: 0, total: draft.file.size, started: 0 };
-      progress.hidden = false;
-      recovery.hidden = false;
-      recoveryMessage.textContent = '上传任务已恢复，重新选择原视频后可继续上传。';
-      submit.disabled = true;
-      if (multipartReady) {
-        try {
-          const snapshot = await refreshTransfer();
-          recoveredTask.complete = snapshot.complete;
-          refreshUpload.disabled = false;
-          if (snapshot.complete) {
-            recoveryMessage.textContent = '视频已全部上传，可直接提交投稿。';
-            submit.disabled = false;
-          }
-        } catch (error) { status.textContent = error.message; }
-      } else renderTransfer();
+      if (draft.file) {
+        fileName.textContent = draft.file.name;
+        fileCardTitle.textContent = draft.file.name.replace(/\.mp4$/i, '');
+        fileState.textContent = draft.complete ? '上传完成' : '任务已恢复';
+        latestTransfer = { loaded: 0, total: draft.file.size, started: 0 };
+        progress.hidden = false;
+        recovery.hidden = Boolean(draft.complete);
+        recoveryMessage.textContent = draft.complete ? '' : '上传任务已恢复，重新选择原视频后可继续上传。';
+        submit.disabled = true;
+        if (multipartReady) {
+          try {
+            const snapshot = await refreshTransfer();
+            refreshUpload.disabled = false;
+            if (recoveredTask.complete) {
+              submit.disabled = false;
+            }
+          } catch (error) { status.textContent = error.message; }
+        } else renderTransfer();
+      }
     }
   } catch {
     status.textContent = '本地上传任务读取失败，请重新选择视频。';
@@ -871,6 +1051,10 @@ function uploadSubmissionComplete(token, payload, csrf) {
     try {
       if (payload) await api('/upload', { method: 'POST', headers: { 'X-CSRF-Token': csrf }, body: payload });
       else await api('/upload/' + token + '/submission');
+      try {
+        const draft = savedUploadDrafts().find(item => item.token === token);
+        if (draft) removeSavedUploadDraft(draft);
+      } catch { /* A received submission must not fail because local storage is unavailable. */ }
       if (disposed) return;
       heading.textContent = '稿件投递成功';
       description.textContent = '稿件已接收，点击查看进度了解审核状态。';
@@ -927,7 +1111,12 @@ async function verifyUploadParts(file, snapshot, hashes) {
 function uploadField(label, input) {
   const field = node('div', 'upload-field');
   const caption = node('label', 'upload-field-label', label);
-  const control = label === '创作声明' ? input.querySelector('button')
+  const radioGroup = input.getAttribute('role') === 'radiogroup';
+  if (radioGroup) {
+    caption.id = 'upload-field-caption-' + label;
+    input.setAttribute('aria-labelledby', caption.id);
+  }
+  const control = radioGroup ? null : label === '创作声明' ? input.querySelector('button')
     : input.matches('input,textarea,select') ? input : input.querySelector('input:not([type="file"]),textarea,select');
   if (control) {
     control.id = 'upload-field-' + label;

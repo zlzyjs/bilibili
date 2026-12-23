@@ -1,4 +1,4 @@
-﻿(() => {
+(() => {
   if (location.pathname !== '/history') return;
   const root = node('section', 'history-record');
   root.setAttribute('aria-label', '历史记录');
@@ -66,7 +66,7 @@
       const passed = index < groups.length - 1 && positions[index + 1] < top + (index + 1) * gap;
       label.classList.toggle('hr-date-small', !narrow && (passed || positions[index] > upper));
     });
-    root.classList.toggle('hr-toolbar-pinned', toolbarRect.top <= 0);
+    root.classList.toggle('hr-toolbar-pinned', toolbarRect.top <= document.querySelector('.masthead').getBoundingClientRect().bottom);
   }
   function scheduleTimeline() {
     if (!timelineFrame) timelineFrame = requestAnimationFrame(updateTimeline);

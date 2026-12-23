@@ -12,6 +12,7 @@ class Element {
   append(...children) { this.children.push(...children); }
   replaceChildren(...children) { this.children = children; }
   setAttribute(key, value) { this[key] = value; }
+  getAttribute(key) { return this[key] ?? null; }
   addEventListener() {}
   after() {}
   querySelector() { return null; }
@@ -20,11 +21,11 @@ class Element {
   get firstChild() { return this.children[0]; }
 }
 
-async function reload(complete) {
+async function reload(complete, navigation = 'reload', saved = false, search = '') {
   const elements = [];
   const key = 'studio-upload-draft:12:new';
   const draft = {
-    version: 1, token: 'a'.repeat(32), multipartReady: true,
+    version: 1, token: 'a'.repeat(32), multipartReady: true, complete, saved,
     file: { name: 'original.mp4', size: 100, lastModified: 1 },
     fields: { title: 'Saved title', description: 'Saved description', category: '2', statement: '2', visibility: 'private' },
     tags: ['saved-tag'], partHashes: { 1: 'saved-hash' }
@@ -34,27 +35,44 @@ async function reload(complete) {
   const group = (cls, ...children) => { const element = node('div', cls); element.append(...children); return element; };
   const calls = [];
   const context = {
-    account: { uid: '12', level: 'Lv2' }, location: { search: '' }, URLSearchParams,
+    account: { uid: '12', level: 'Lv2' }, location: { search }, URLSearchParams,
     node, group, panel: (...children) => group('panel', ...children),
     svg: tag => node(tag), link: () => node('a'),
     action: (label, handler) => Object.assign(node('button', 'studio-btn', label), { onclick: handler }),
     select: (label, options, value) => Object.assign(node('select'), { value }),
     document: { addEventListener() {} },
+    window: { addEventListener() {}, removeEventListener() {} },
     MutationObserver: class { observe() {} },
-    localStorage: { getItem: key => storage.get(key) || null, setItem: (key, value) => storage.set(key, value) },
+    localStorage: { getItem: key => storage.get(key) || null, setItem: (key, value) => storage.set(key, value),
+      removeItem: key => storage.delete(key) },
     api: async path => {
       calls.push(path);
       if (path === '/api/categories') return [{ id: '2', name: 'test' }];
       return { size: 100, partSize: 50, uploaded: complete ? 100 : 50, parts: complete ? [] : [1], complete };
     },
-    crypto: webcrypto, performance, Blob, URL, Math, JSON, Set, queueMicrotask,
+    crypto: webcrypto, performance: { now: () => 0, getEntriesByType: () => [{ type: navigation }] },
+    Blob, URL, Math, JSON, Set, queueMicrotask,
   };
   vm.createContext(context);
   vm.runInContext(source, context);
   await context.uploadVideo();
   const find = cls => elements.find(element => element.className === cls);
+  if (search === '?new=1') {
+    assert(storage.has(key));
+    assert.equal(find('upload-form').hidden, true);
+    assert(!calls.some(path => path.endsWith('/progress')));
+    return;
+  }
+  if (!complete) {
+    assert.equal(storage.has(key), false, 'Reopening must delete incomplete uploads');
+    assert.equal(find('upload-form').hidden, true);
+    assert(!calls.some(path => path.endsWith('/progress')));
+    return;
+  }
+  assert(storage.has(key), 'Completed uploads must be retained');
   assert.equal(find('upload-form').hidden, false);
-  assert.equal(find('upload-recovery').hidden, false);
+  assert.equal(find('upload-recovery').hidden, true, 'Completed uploads must not show reselection controls');
+  assert.equal(find('upload-recovery').children[0].textContent, '');
   assert.equal(find('upload-title-input').children[0].value, 'Saved title');
   assert.equal(find('upload-progress').value, complete ? 1 : 0.5);
   assert.equal(elements.find(element => element.textContent === '立即投稿').disabled, !complete);
@@ -79,7 +97,9 @@ async function fingerprints() {
 async function persistence() {
   const stored = new Map();
   const context = {
-    submitted: false, token: 'b'.repeat(32), draftSaveVersion: 0,
+    leaving: false, submitted: false, token: 'b'.repeat(32), draftSaveVersion: 0,
+    draftSaved: false, draftSavedAt: undefined, editId: null,
+    hasIncompleteVideo: () => true,
     selected: { name: 'saved.mp4', size: 123, lastModified: 1 }, recoveredTask: null,
     suppliedCover: null, autoCover: null, savedCoverBlob: null, savedCover: undefined,
     multipartReady: true, partHashes: { 1: 'part-digest' }, draftKey: 'user:12:new',
@@ -106,10 +126,42 @@ async function persistence() {
   await assert.rejects(context.persistDraft());
 }
 
+function closing() {
+  for (const complete of [false, true]) {
+    const token = 'c'.repeat(32);
+    const key = 'studio-upload-draft:12:new';
+    const savedKey = 'studio-upload-saved:12:' + token;
+    const unrelatedKey = 'studio-upload-saved:12:' + 'd'.repeat(32);
+    const value = JSON.stringify({ token });
+    const stored = new Map([[key, value], [savedKey, value], [unrelatedKey, 'unrelated']]);
+    let aborted = false;
+    const context = vm.createContext({
+      account: { uid: '12' }, token, editId: null, leaving: false, draftSaveVersion: 0,
+      hasIncompleteVideo: () => !complete,
+      activeRequest: { abort() { aborted = true; } },
+      localStorage: { getItem: key => stored.get(key) || null, removeItem: key => stored.delete(key) }
+    });
+    vm.runInContext(source.slice(0, source.indexOf('async function uploadVideo()')), context);
+    const start = source.indexOf('  function discardIncompleteUpload()');
+    vm.runInContext(source.slice(start, source.indexOf("  window.addEventListener('beforeunload'", start)), context);
+    context.discardIncompleteUpload();
+    assert.equal(stored.has(key), complete);
+    assert.equal(stored.has(savedKey), complete);
+    assert(stored.has(unrelatedKey));
+    assert.equal(aborted, !complete);
+    assert.equal(context.leaving, !complete);
+  }
+}
+
 (async () => {
   await reload(false);
   await reload(true);
+  await reload(false, 'navigate');
+  await reload(true, 'navigate');
+  await reload(false, 'reload', true);
+  await reload(false, 'navigate', false, '?new=1');
   await fingerprints();
   await persistence();
-  console.log('Recovery checks passed: refreshed form, OSS progress, completed upload, wrong-file rejection.');
+  closing();
+  console.log('PASS: incomplete uploads deleted on close/reopen; completed uploads retained; unrelated drafts preserved.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

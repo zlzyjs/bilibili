@@ -715,7 +715,7 @@ async function init() {
     return Promise.all([loadWatchPage(), loadCategories()]);
   }
   if (personalSpace) {
-    setupChannelNavigation({ overCover: true });
+    setupChannelNavigation();
     setupPersonalSpace();
     return loadCategories();
   }
@@ -759,12 +759,10 @@ async function init() {
   return loadCategories();
 }
 
-function setupChannelNavigation({ alwaysPinned = false, overCover = false } = {}) {
+function setupChannelNavigation({ alwaysPinned = false } = {}) {
   const bar = document.querySelector('.navbar');
   const banner = document.querySelector('.banner');
   const homeLink = bar.querySelector('.home-link');
-  const inline = overCover || document.body.matches('.account-center-page,.message-center-page,.report-center-page,.search-page');
-  bar.classList.toggle('channel-nav-inline', inline);
   const start = node('div', 'channel-nav-start');
   const logo = link('/', null, 'channel-nav-logo');
   logo.setAttribute('aria-label', '返回首页');
@@ -788,7 +786,7 @@ function setupChannelNavigation({ alwaysPinned = false, overCover = false } = {}
   trigger.append(homeLink, toggle);
   start.append(logo, trigger, panel);
   const setOpen = (open) => {
-    if (open && !inline && !bar.classList.contains('channel-nav-stuck')) return;
+    if (open && !bar.classList.contains('channel-nav-stuck')) return;
     panel.inert = !open;
     toggle.setAttribute('aria-expanded', String(open));
     start.classList.toggle('channel-nav-open', open);
@@ -816,8 +814,7 @@ function setupChannelNavigation({ alwaysPinned = false, overCover = false } = {}
     if (!stuck) setOpen(false);
     bar.classList.toggle('channel-nav-stuck', stuck);
   };
-  if (inline) return;
-  if (alwaysPinned) {
+  if (alwaysPinned || document.body.classList.contains('inner-page')) {
     pin(true);
     return;
   }
