@@ -153,7 +153,7 @@ window.AdminGrantList=async function({root,catalog,roles,categories=[],api,notic
             const editor=editors.get(id);
             return {roleId:Number(id),permissions:editor.collect(),categories:[...editor.categoryInputs].filter(([,input])=>input.checked).map(([categoryId])=>Number(categoryId))};
           })});
-          modal.close();if(!roleFilter.value)query.value='';await loadMembers(!!roleFilter.value);
+          modal.close();if(!roleFilter.value)query.value='';await loadMembers(true);
           notice(adding?'管理员添加成功，用户可使用原账号登录管理中心。':'授权已保存','success');
         }catch(error){message(error.message);}
         finally{saving=false;refresh();checks.forEach((check,id)=>check.disabled=disabled.get(id));cancel.disabled=false;close.disabled=false;modal.removeEventListener('cancel',prevent);}
