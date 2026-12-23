@@ -933,7 +933,7 @@ async function loadWatchPage() {
     setDescriptionExpanded(false);
     descriptionToggle.hidden = true;
     updateDescriptionToggle();
-    el('video-tags').replaceChildren(link('/channel/' + video.categoryId, video.category), ...tags.map(t => link('/search?tag=' + encodeURIComponent(t), t)));
+    el('video-tags').replaceChildren(link('/channel/' + video.categoryId, video.category), ...tags.map(t => link('/search?keyword=' + encodeURIComponent(t), t)));
     el('fullscreen-title').textContent = video.title; el('watch-author-name').textContent = video.author; el('watch-author-link').href = '/space/' + video.authorId;
     el('watch-author-avatar-link').href = el('watch-author-link').href;
     el('watch-avatar').alt = video.author + '的头像';

@@ -4,6 +4,11 @@ const path = location.pathname;
 const home = path === '/' || path === '/index.html';
 document.querySelector('base').target = home ? '_blank' : '_self';
 const search = path === '/search';
+if (search && !params.get('keyword') && params.get('tag')) {
+  params.set('keyword', params.get('tag'));
+  params.delete('tag');
+  history.replaceState(history.state, '', path + '?' + params + location.hash);
+}
 const rank = path === '/popular/rank';
 const popularPage = path === '/popular' || path === '/popular/must-watch' || rank;
 const collectionsPage = path === '/collections';

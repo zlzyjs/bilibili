@@ -389,6 +389,13 @@ function renderSpaceAvatar(author, editable) {
 }
 
 async function loadSpace() {
+  if (!accountResolved) {
+    await new Promise(resolve => window.addEventListener('accountchange', resolve, { once: true }));
+  }
+  if (currentAccount && String(currentAccount.uid) === String(authorId)) {
+    location.replace('/me' + location.search + location.hash);
+    return;
+  }
   const base = '/space/' + encodeURIComponent(authorId);
   const profile = el('author-profile');
   const tabs = el('space-tabs');
