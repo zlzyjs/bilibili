@@ -11,22 +11,42 @@ import java.util.*;
 class AdminAccess {
     // RoleID 1 is reserved for the built-in super administrator; its name is editable.
     static final long SUPER_ROLE=1;
+    // 分区授权复用现有权限表，使用预留高位ID存储分区范围，避免新增表和字段。
+    static final long CATEGORY_PERMISSION_BASE=1_000_000_000L;
     private final JdbcTemplate db;
-    private volatile boolean categorySchemaReady;
+    private volatile boolean permissionSeedReady;
     AdminAccess(JdbcTemplate db){this.db=db;}
+    static long categoryPermissionId(long categoryId){return CATEGORY_PERMISSION_BASE+categoryId;}
+    static boolean isCategoryPermission(long permissionId){return permissionId>CATEGORY_PERMISSION_BASE;}
     void ready(){
         Integer tables=db.queryForObject("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN ('roletable','userroletable','rolepermissiontable','userrolepermissiontable')",Integer.class);
         if(tables==null||tables!=4)throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"角色权限数据库尚未完成迁移，请先完成管理员数据升级");
-        if(!categorySchemaReady){
+        if(!permissionSeedReady){
             synchronized(this){
-                if(!categorySchemaReady){
-                    db.execute("CREATE TABLE IF NOT EXISTS rolecategorytable (RoleID bigint UNSIGNED NOT NULL,CategoryID bigint UNSIGNED NOT NULL,PRIMARY KEY(RoleID,CategoryID),CONSTRAINT fk_rolecategory_role FOREIGN KEY(RoleID) REFERENCES roletable(RoleID) ON DELETE CASCADE,CONSTRAINT fk_rolecategory_category FOREIGN KEY(CategoryID) REFERENCES videocategorytable(CategoryID) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-                    db.execute("CREATE TABLE IF NOT EXISTS userrolecategorytable (UID bigint UNSIGNED NOT NULL,RoleID bigint UNSIGNED NOT NULL,CategoryID bigint UNSIGNED NOT NULL,PRIMARY KEY(UID,RoleID,CategoryID),CONSTRAINT fk_userrolecategory_userrole FOREIGN KEY(UID,RoleID) REFERENCES userroletable(UID,RoleID) ON DELETE CASCADE,CONSTRAINT fk_userrolecategory_rolecategory FOREIGN KEY(RoleID,CategoryID) REFERENCES rolecategorytable(RoleID,CategoryID) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+                if(!permissionSeedReady){
                     db.update("INSERT IGNORE INTO permissiontable(PermissionID,PermissionName,ParentPermissionID,NodeType,SortOrder) VALUES(240,'视频列表',200,'page',240)");
-                    categorySchemaReady=true;
+                    permissionSeedReady=true;
                 }
             }
         }
+    }
+    void ensureCategoryPermissions(Collection<Long> categoryIds){
+        for(Long categoryId:categoryIds){
+            db.update("INSERT IGNORE INTO permissiontable(PermissionID,PermissionName,ParentPermissionID,NodeType,SortOrder) VALUES(?,?,200,'page',?)",
+                    categoryPermissionId(categoryId),"分区范围#"+categoryId,categoryId);
+        }
+    }
+    Set<Long> roleCategories(long roleId){
+        return new LinkedHashSet<>(db.queryForList("SELECT PermissionID-? FROM rolepermissiontable WHERE RoleID=? AND PermissionID>?",Long.class,CATEGORY_PERMISSION_BASE,roleId,CATEGORY_PERMISSION_BASE));
+    }
+    Set<Long> userRoleCategories(Object uid,long roleId){
+        return new LinkedHashSet<>(db.queryForList("SELECT PermissionID-? FROM userrolepermissiontable WHERE UID=? AND RoleID=? AND PermissionID>?",Long.class,CATEGORY_PERMISSION_BASE,uid,roleId,CATEGORY_PERMISSION_BASE));
+    }
+    void removeCategoryPermission(long categoryId){
+        long permissionId=categoryPermissionId(categoryId);
+        db.update("DELETE FROM userrolepermissiontable WHERE PermissionID=?",permissionId);
+        db.update("DELETE FROM rolepermissiontable WHERE PermissionID=?",permissionId);
+        db.update("DELETE FROM permissiontable WHERE PermissionID=?",permissionId);
     }
     boolean superUser(Object uid){return db.queryForObject("SELECT COUNT(*) FROM userroletable ur JOIN roletable r USING(RoleID) WHERE ur.UID=? AND r.RoleID=? AND r.RoleStatus='active'",Integer.class,uid,SUPER_ROLE)>0;}
     boolean member(Object uid){return db.queryForObject("SELECT COUNT(*) FROM usertable u JOIN userroletable ur USING(UID) JOIN roletable r USING(RoleID) WHERE u.UID=? AND u.AccountStatus='active' AND r.RoleStatus='active'",Integer.class,uid)>0;}
@@ -41,6 +61,7 @@ class AdminAccess {
     Set<Long> effective(Object uid){
         if(superUser(uid)){Set<Long> ids=new LinkedHashSet<>();AdminPermissions.CATALOG.forEach(e->ids.add(e.id()));return ids;}
         Set<Long> ids=new LinkedHashSet<>(db.queryForList("SELECT DISTINCT up.PermissionID FROM userrolepermissiontable up JOIN userroletable ur ON ur.UID=up.UID AND ur.RoleID=up.RoleID JOIN roletable r ON r.RoleID=ur.RoleID JOIN rolepermissiontable rp ON rp.RoleID=up.RoleID AND rp.PermissionID=up.PermissionID WHERE up.UID=? AND r.RoleStatus='active'",Long.class,uid));
+        ids.removeIf(AdminAccess::isCategoryPermission);
         // Older role configurations may still include pages protected by requireSuper.
         for(var entry:AdminPermissions.CATALOG)if(entry.isSuperOnly())ids.remove(entry.id());
         return ids;
@@ -53,10 +74,12 @@ class AdminAccess {
     Set<Long> categories(Object uid){
         if(superUser(uid))return new LinkedHashSet<>(db.queryForList("SELECT CategoryID FROM videocategorytable",Long.class));
         return new LinkedHashSet<>(db.queryForList("""
-                SELECT DISTINCT uc.CategoryID FROM userrolecategorytable uc
-                JOIN roletable r ON r.RoleID=uc.RoleID AND r.RoleStatus='active'
-                WHERE uc.UID=?
-                """,Long.class,uid));
+                SELECT DISTINCT up.PermissionID-? FROM userrolepermissiontable up
+                JOIN userroletable ur ON ur.UID=up.UID AND ur.RoleID=up.RoleID
+                JOIN roletable r ON r.RoleID=ur.RoleID AND r.RoleStatus='active'
+                JOIN rolepermissiontable rp ON rp.RoleID=up.RoleID AND rp.PermissionID=up.PermissionID
+                WHERE up.UID=? AND up.PermissionID>?
+                """,Long.class,CATEGORY_PERMISSION_BASE,uid,CATEGORY_PERMISSION_BASE));
     }
     boolean categoryAllowed(Object uid,Object categoryId){
         if(superUser(uid))return true;

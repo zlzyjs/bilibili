@@ -56,6 +56,7 @@ function setupPersonalSpace() {
   const peopleActions = new Map();
   let peopleCards;
   let accountRevision = 0;
+  let loadingTimer;
   let revision = 0;
   let space;
 
@@ -70,6 +71,7 @@ function setupPersonalSpace() {
   }
 
   function showStatus(message, action, label) {
+    clearTimeout(loadingTimer);
     profile.hidden = true;
     document.body.classList.remove('author-page');
     status.hidden = false;
@@ -275,6 +277,13 @@ function setupPersonalSpace() {
     });
   }
 
+  function showLoading(retry) {
+    showStatus('正在加载我的空间…');
+    loadingTimer = setTimeout(() => {
+      showStatus('我的空间加载超时，请重试', retry, '重新加载');
+    }, 15000);
+  }
+
   async function load(account) {
     if (account && space?.account.uid === account.uid) return render();
     const request = ++accountRevision;
@@ -287,7 +296,7 @@ function setupPersonalSpace() {
       showStatus('登录后查看我的空间', () => openLogin(status.querySelector('button')), '登录');
       return;
     }
-    showStatus('正在加载我的空间…');
+    showLoading(() => load(account));
     const uid = encodeURIComponent(account.uid);
     try {
       const [author, collections] = await Promise.all([
@@ -328,11 +337,15 @@ function setupPersonalSpace() {
       tabLinks = spaceTabLinks(changes => '/me' + (changes.tab ? '?tab=' + changes.tab : ''), author.videos, collections.length, true);
       tabIndicator.hidden = true;
       tabs.replaceChildren(...tabLinks.values(), tabIndicator);
+      clearTimeout(loadingTimer);
       status.hidden = true;
       profile.hidden = false;
       return render();
-    } catch {
-      if (request === accountRevision) showStatus('我的空间加载失败，请重试', () => load(account), '重新加载');
+    } catch (error) {
+      if (request !== accountRevision) return;
+      space = null;
+      console.error('个人空间加载失败', error);
+      showStatus('我的空间加载失败，请重试', () => load(account), '重新加载');
     }
   }
 
@@ -743,7 +756,7 @@ function setupPersonalSpace() {
         for (const [kind, label, symbol, count] of [
           ['following', '我的关注', 'space-following', author.following],
           ['followers', '我的粉丝', 'space-followers', author.followers],
-          ['mutual', '相互关注', null, mutualTotal],
+          ['mutual', '互相关注', null, mutualTotal],
         ]) {
           const entry = link(url({ tab: kind }), null, 'space-relations-nav-entry');
           if (mode === kind) entry.setAttribute('aria-current', 'page');
@@ -762,7 +775,7 @@ function setupPersonalSpace() {
         }
         const section = node('section', 'space-relations-panel');
         const isFollowers = mode === 'followers';
-        section.append(node('h2', '', { following: '全部关注', followers: '我的粉丝', mutual: '相互关注' }[mode]));
+        section.append(node('h2', '', { following: '全部关注', followers: '我的粉丝', mutual: '互相关注' }[mode]));
         const listUrl = (index = 0, q = peopleQuery) => url({
           tab: mode, ...(q ? { q } : {}), ...(index ? { page: index } : {}),
         });
@@ -774,7 +787,7 @@ function setupPersonalSpace() {
           input.value = peopleQuery;
           input.maxLength = 80;
           input.placeholder = '输入关键词';
-          input.setAttribute('aria-label', mode === 'mutual' ? '搜索相互关注的用户' : '搜索已关注的用户');
+          input.setAttribute('aria-label', mode === 'mutual' ? '搜索互相关注的用户' : '搜索已关注的用户');
           const submit = node('button');
           submit.type = 'submit';
           submit.setAttribute('aria-label', '搜索');
@@ -849,7 +862,7 @@ function setupPersonalSpace() {
           list.append(entry);
         }
         section.append(people.items.length ? list : node('p', 'space-empty',
-          peopleQuery ? '没有找到匹配的用户' : { following: '暂无关注', followers: '暂无粉丝', mutual: '暂无相互关注' }[mode]));
+          peopleQuery ? '没有找到匹配的用户' : { following: '暂无关注', followers: '暂无粉丝', mutual: '暂无互相关注' }[mode]));
         const pager = node('nav', 'pagination space-video-pagination');
         pager.setAttribute('aria-label', '用户列表分页');
         section.append(renderSpaceVideoPagination(pager, {
@@ -933,6 +946,8 @@ function setupPersonalSpace() {
   window.addEventListener('accountloaderror', () => {
     if (!space) showStatus('账号加载失败，请重试', refreshAccount, '重新加载');
   });
-  showStatus('正在加载我的空间…');
+  // The login script can resolve before DOMContentLoaded installs these listeners.
+  if (accountResolved) load(currentAccount);
+  else showLoading(refreshAccount);
 }
 

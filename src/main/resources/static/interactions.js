@@ -682,12 +682,13 @@ function videoFavoriteInteraction(resource, uid, applyFavorite) {
 
     const choices = new Map();
     let loading = true, saving = false, editing = false;
+    let createdFolder = false;
     const changes = () => Array.from(choices, ([id, { box, selected }]) => ({ id, enabled: box.checked, selected }))
       .filter(({ enabled, selected }) => enabled !== selected).map(({ id, enabled }) => ({ id, enabled }));
     const updateControls = () => {
       list.disabled = loading || saving || editing;
       newButton.disabled = loading || saving;
-      confirm.disabled = list.disabled || changes().length === 0;
+      confirm.disabled = list.disabled || (!createdFolder && changes().length === 0);
       closeButton.disabled = saving;
       input.disabled = create.disabled = saving;
     };
@@ -772,6 +773,8 @@ function videoFavoriteInteraction(resource, uid, applyFavorite) {
         const result = await interaction(resource, 'POST', { name });
         if (currentAccount?.uid !== uid) { close(); return; }
         addFolder(result.folder, true);
+        // Creating a folder also saves the video in it on the server.
+        createdFolder = true;
         list.scrollTop = 0;
         applyFavorite(result.state);
         saving = false;
@@ -786,6 +789,7 @@ function videoFavoriteInteraction(resource, uid, applyFavorite) {
       if (confirm.disabled) return;
       if (currentAccount?.uid !== uid) { close(); return; }
       const pending = changes();
+      if (!pending.length) { close(); return; }
       saving = true;
       status.textContent = '';
       updateControls();
@@ -886,7 +890,7 @@ function setupVideoInteractions(id, author, player, duration, onDanmaku, authorN
   const guestPrompt = el('danmaku-guest'), guestSend = el('danmaku-guest-send');
   guestPrompt.onclick = () => openLogin(guestPrompt);
   const quizPrompt = el('danmaku-quiz');
-  quizPrompt.onclick = () => accountNotice('答题功能暂未开放');
+  quizPrompt.onclick = () => location.assign('/quiz');
   const needsQuiz = () => /^(?:lv)?0$/i.test(currentAccount?.level);
   const composer = el('danmaku-entry'), danmaku = el('danmaku-text'), send = el('danmaku-send');
   const color = setupDanmakuStyle();

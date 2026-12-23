@@ -638,8 +638,6 @@ function startListScroll(grid, entries, render, emptyMessage, signal) {
 
 async function init() {
   document.body.classList.toggle('popular-page', popularPage);
-  const withBanner = home || category || popularPage || latestPage;
-  document.body.classList.toggle('inner-page', !withBanner);
   if (path === '/account' || path.startsWith('/account/')) {
     document.body.classList.add('account-center-page');
     document.querySelector('.channels').hidden = true;
@@ -685,6 +683,17 @@ async function init() {
     document.title = '正式会员等级相关 - dilidili';
     setupChannelNavigation();
     loadCategories();
+    return;
+  }
+  if (path === '/quiz') {
+    document.body.classList.add('quiz-page');
+    document.querySelector('.channels').hidden = true;
+    document.querySelector('.feed').hidden = true;
+    el('quiz-page').hidden = false;
+    document.title = '转正答题 - dilidili';
+    setupChannelNavigation();
+    loadCategories();
+    if (typeof initQuiz === 'function') initQuiz();
     return;
   }
   document.body.classList.toggle('discovery-page', discoveryPage);
@@ -763,6 +772,8 @@ function setupChannelNavigation({ alwaysPinned = false } = {}) {
   const bar = document.querySelector('.navbar');
   const banner = document.querySelector('.banner');
   const homeLink = bar.querySelector('.home-link');
+  const inline = overCover || document.body.matches('.account-center-page,.message-center-page,.report-center-page,.search-page,.quiz-page');
+  bar.classList.toggle('channel-nav-inline', inline);
   const start = node('div', 'channel-nav-start');
   const logo = link('/', null, 'channel-nav-logo');
   logo.setAttribute('aria-label', '返回首页');

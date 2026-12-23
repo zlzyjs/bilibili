@@ -26,7 +26,7 @@ class PageController {
 
     @GetMapping({"/", "/index.html", "/recommend", "/search", "/channel/{id}", "/popular", "/popular/must-watch", "/popular/rank", "/latest",
             "/history", "/messages", "/wallet", "/account", "/account/{section}", "/account/{section}/{detail}", "/video/{id}", "/space/{id}", "/me", "/service/{name}", "/collections", "/creators", "/level",
-            "/reports", "/reports/{id}"})
+            "/quiz", "/reports", "/reports/{id}"})
     ResponseEntity<Resource> page() {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())

@@ -79,6 +79,9 @@ body.report-center-page main.layout{width:100%;max-width:none;margin:0;padding:0
 .mc-community-detail{display:flex;align-items:center;justify-content:space-between;margin:16px -16px 0;padding:12px 16px;border-top:1px solid #f1f2f3;color:#61666d;font-size:13px;line-height:20px}
 .mc-community-detail b{color:#9499a0;font-size:20px;font-weight:400;line-height:1}
 .mc-community-detail:hover{color:#00aeec}
+.mc-audit-card{padding:16px}
+.mc-audit-card h3{margin:0 0 8px}
+.mc-audit-text{margin:0;color:#61666d;font-size:13px;line-height:1.7;overflow-wrap:anywhere}
 @media (max-width:560px){
   .rc-filters{gap:56px}
   .rc-topbar h1{font-size:16px}
