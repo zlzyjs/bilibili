@@ -65,37 +65,6 @@ class MessageSchema {
         if (!column("privatemessagetable", "IsRecalled")) {
             jdbc.sql("ALTER TABLE privatemessagetable ADD COLUMN IsRecalled TINYINT NOT NULL DEFAULT 0").update();
         }
-        if (!oldTable("notificationreadtable")) {
-            jdbc.sql("""
-                    CREATE TABLE notificationreadtable (
-                      UID bigint UNSIGNED NOT NULL,
-                      Category varchar(12) NOT NULL,
-                      ReadUntil datetime NOT NULL,
-                      PRIMARY KEY (UID, Category)
-                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-                    """).update();
-            jdbc.sql("""
-                    INSERT IGNORE INTO notificationreadtable(UID, Category, ReadUntil)
-                    SELECT u.UID, c.Category, NOW() FROM usertable u
-                    CROSS JOIN (SELECT 'replies' AS Category UNION ALL SELECT 'mentions'
-                      UNION ALL SELECT 'likes' UNION ALL SELECT 'system') c
-                    """).update();
-        }
-        if (!oldTable("message_event_state")) {
-            jdbc.sql("""
-                    CREATE TABLE message_event_state (
-                      uid bigint UNSIGNED NOT NULL,
-                      category varchar(12) NOT NULL,
-                      event_id varchar(80) NOT NULL,
-                      dismissed tinyint(1) NOT NULL DEFAULT 0,
-                      PRIMARY KEY (uid, category, event_id)
-                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-                    """).update();
-        }
-        jdbc.sql("""
-                INSERT IGNORE INTO notificationreadtable(UID,Category,ReadUntil)
-                SELECT UID,'community',NOW() FROM usertable
-                """).update();
         jdbc.sql("""
                 DELETE FROM systemnotificationtable
                 WHERE NotificationContent LIKE '举报通知：%' OR NotificationContent LIKE '管理员受理通知：%'

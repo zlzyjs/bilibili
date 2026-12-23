@@ -2,6 +2,7 @@ package cn.edu.bilibili.home;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
@@ -30,9 +31,11 @@ class MessageEvents {
             REGEXP_LIKE(NotificationContent, CONCAT('^',CHAR(30 USING utf8mb4),'mention:(comment|reply):[0-9]{1,20}$'),'c')
             """.strip();
     private final JdbcClient jdbc;
+    private final MessageStateStore state;
 
-    MessageEvents(JdbcClient jdbc) {
+    MessageEvents(JdbcClient jdbc, MessageStateStore state) {
         this.jdbc = jdbc;
+        this.state = state;
     }
 
     private String source(String category) {
@@ -87,18 +90,10 @@ class MessageEvents {
     }
 
     private String events(String category) {
-        String visible = """
-                NOT EXISTS(SELECT 1 FROM message_event_state s
-                  WHERE s.uid=CAST(:uid AS UNSIGNED)
-                    AND s.category=CONVERT(:category USING utf8mb4) COLLATE utf8mb4_unicode_ci
-                    AND (s.event_id='*' OR s.event_id=CONVERT(e.id USING utf8mb4) COLLATE utf8mb4_unicode_ci)
-                    AND s.dismissed=1)
-                """;
-        if (!category.equals("system")) visible = """
+        String visible = category.equals("system") ? "TRUE" : """
                 EXISTS(SELECT 1 FROM videotable v WHERE v.VideoID=e.video
                     AND v.VideoStatus='published' AND v.VisibleStatus='public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1))
-                AND %s
-                """.formatted(visible);
+                """;
         return (category.equals("system") ? "WITH " : REPLY_TREE + ", ") + """
                 events AS (
                   SELECT e.*,u.Name AS name
@@ -110,67 +105,53 @@ class MessageEvents {
     }
 
     void delete(String uid, String category, String eventId) {
-        jdbc.sql("""
-                INSERT INTO message_event_state(uid,category,event_id,dismissed)
-                VALUES(CAST(:uid AS UNSIGNED),:category,:id,1)
-                ON DUPLICATE KEY UPDATE dismissed=1
-                """).param("uid", uid).param("category", category).param("id", eventId).update();
+        state.dismiss(uid, category, eventId);
     }
 
     void mute(String uid, String category) {
-        jdbc.sql("""
-                INSERT INTO message_event_state(uid,category,event_id,dismissed)
-                VALUES(CAST(:uid AS UNSIGNED),:category,'*',1)
-                ON DUPLICATE KEY UPDATE dismissed=1
-                """).param("uid", uid).param("category", category).update();
+        state.mute(uid, category);
     }
 
     void unmute(String uid, String category) {
-        jdbc.sql("""
-                DELETE FROM message_event_state
-                WHERE uid=CAST(:uid AS UNSIGNED) AND category=:category AND event_id='*'
-                """).param("uid", uid).param("category", category).update();
+        state.unmute(uid, category);
     }
 
     boolean muted(String uid, String category) {
-        return jdbc.sql("""
-                SELECT EXISTS(SELECT 1 FROM message_event_state
-                  WHERE uid=CAST(:uid AS UNSIGNED) AND category=:category AND event_id='*' AND dismissed=1)
-                """).param("uid", uid).param("category", category).query(Boolean.class).single();
+        return state.muted(uid, category);
     }
 
     int unread(String uid, String category) {
-        return jdbc.sql(events(category) + """
-                SELECT COUNT(*) FROM events e
-                WHERE e.sentAt > COALESCE(
-                  (SELECT r.ReadUntil FROM notificationreadtable r
-                   WHERE r.UID=CAST(:uid AS UNSIGNED)
-                     AND r.Category=CONVERT(:category USING utf8mb4) COLLATE utf8mb4_unicode_ci),
-                  (SELECT u.RegistrationTime FROM usertable u WHERE u.UID=CAST(:uid AS UNSIGNED)))
-                """).param("uid", uid).param("category", category).query(Integer.class).single();
+        if (state.muted(uid, category)) return 0;
+        LocalDateTime readUntil = state.readUntilOrRegistration(uid, category);
+        Set<String> dismissed = state.dismissed(uid, category);
+        List<String> ids = jdbc.sql(events(category) + """
+                SELECT e.id FROM events e
+                WHERE e.sentAt > :readUntil
+                """).param("uid", uid).param("readUntil", readUntil).query(String.class).list();
+        return (int) ids.stream().filter(id -> !dismissed.contains(id)).count();
     }
 
     void markRead(String uid, String category) {
-        jdbc.sql("""
-                INSERT INTO notificationreadtable(UID,Category,ReadUntil)
-                VALUES(CAST(:uid AS UNSIGNED),:category,NOW())
-                ON DUPLICATE KEY UPDATE ReadUntil=NOW()
-                """).param("uid", uid).param("category", category).update();
+        state.markRead(uid, category, LocalDateTime.now());
     }
 
     List<Event> list(String uid, String category, int offset) {
-        return jdbc.sql(events(category) + """
+        if (state.muted(uid, category)) return List.of();
+        Set<String> dismissed = state.dismissed(uid, category);
+        List<Event> events = jdbc.sql(events(category) + """
                 SELECT e.*, EXISTS(SELECT 1 FROM liketable l WHERE l.UID=CAST(:uid AS UNSIGNED)
                                AND l.LikeTargetID=e.target AND l.LikeTargetType=IF(e.kind='comment',2,3)) AS liked
                 , %s AS contextKind, %s AS contextTarget
-                FROM events e ORDER BY e.sentAt DESC,e.id DESC LIMIT 40 OFFSET :offset
+                FROM events e ORDER BY e.sentAt DESC,e.id DESC LIMIT %d
                 """.formatted(category.equals("replies") ? "(SELECT IF(r.ReplyTargetType=1,'comment','reply') FROM replytable r WHERE r.ReplyID=e.target)" : "e.kind",
-                        category.equals("replies") ? "(SELECT r.ReplyTargetID FROM replytable r WHERE r.ReplyID=e.target)" : "e.target"))
-                .param("uid", uid).param("category", category).param("offset", offset)
+                        category.equals("replies") ? "(SELECT r.ReplyTargetID FROM replytable r WHERE r.ReplyID=e.target)" : "e.target",
+                        offset + 40 + dismissed.size()))
+                .param("uid", uid)
                 .query((rs, row) -> new Event(rs.getString("id"), rs.getString("actor"), rs.getString("name"),
                         rs.getString("kind"), rs.getString("target"), rs.getString("body"), rs.getString("context"),
                         rs.getObject("sentAt", LocalDateTime.class), rs.getString("video"), rs.getBoolean("liked"),
                         rs.getString("contextKind"), rs.getString("contextTarget"), rs.getInt("likers"))).list();
+        return events.stream().filter(event -> !dismissed.contains(event.id())).skip(offset).limit(40).toList();
     }
 
     record Event(String id, String actor, String name, String kind, String target, String body, String context,

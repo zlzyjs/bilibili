@@ -270,7 +270,6 @@
           confirm.disabled = cancel.disabled = closeButton.disabled = true;
           dialogStatus.textContent = '正在转发…';
           for (const [uid] of recipients) {
-            if (!stillCurrent()) break;
             try {
               await interaction('/videos/' + encodeURIComponent(videoToForward) + '/forward', 'POST', { value: uid });
               selected.delete(uid);
@@ -281,15 +280,17 @@
             }
           }
           close();
-          if (!stillCurrent()) return;
-          if (selected.size) {
-            status.textContent = sent.size ? '已转发给 ' + sent.size + ' 人，部分发送失败' : '发送失败，请查看收件人列表';
+          if (!sent.size) {
+            status.textContent = '发送失败，请查看收件人列表';
             renderThreads();
             updateForwardControls();
             return;
           }
+          if (selected.size) {
+            try { sessionStorage.setItem('mc-forward-result', '已转发给 ' + sent.size + ' 人，部分发送失败'); } catch {}
+          }
           const destination = sent.size === 1 ? { uid: sent.values().next().value } : {};
-          location.replace(url('chat', destination));
+          location.href = url('chat', destination);
         }, 'mc-dialog-ok');
         dialog.addEventListener('cancel', event => { if (confirm.disabled) event.preventDefault(); });
         actions.append(cancel, confirm);
@@ -1156,6 +1157,15 @@
     const status = node('p', 'mc-status');
     status.setAttribute('role', 'status');
     header.append(node('h1', '', forwardVideo ? '选择转发对象' : tabs[tab]), status);
+    let forwardResult = '';
+    try {
+      forwardResult = sessionStorage.getItem('mc-forward-result') || '';
+      sessionStorage.removeItem('mc-forward-result');
+    } catch {}
+    if (forwardResult) {
+      status.textContent = forwardResult;
+      setTimeout(() => { if (status.textContent === forwardResult) status.textContent = ''; }, 4000);
+    }
     const section = node('div', 'mc-content');
     panel.append(header, section);
     root.replaceChildren(aside, panel);
