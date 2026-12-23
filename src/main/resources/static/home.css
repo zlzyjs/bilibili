@@ -14,8 +14,8 @@ input:is(:not([type]),[type=text],[type=search],[type=email],[type=password],[ty
 .symbols{position:absolute;width:0;height:0;overflow:hidden}
 svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none;vertical-align:middle}
 .masthead{position:relative}
-.banner{height:clamp(155px,9.375vw,240px);background:#849a99 url('/assets/banner.webp') center center/cover no-repeat;position:relative}
-.banner::before{content:"";position:absolute;inset:0 0 auto;height:85px;background:linear-gradient(#15263570,transparent);pointer-events:none}
+.banner{height:clamp(155px,9.375vw,240px);background:#81bfc0 url('/assets/space-winter-2021-day.png') center center/cover no-repeat;position:relative}
+.banner::before{content:"";position:absolute;inset:0 0 auto;height:85px;background:linear-gradient(#102c39ad,transparent);pointer-events:none}
 .banner-logo{position:absolute;bottom:26px;left:max(5%,32px);color:white;transform:rotate(-5deg);filter:drop-shadow(0 2px 4px #37485865)}
 .banner-logo img{display:block;width:clamp(138px,11.5vw,207px);height:auto}
 .navbar{position:absolute;z-index:2;top:0;left:0;right:0;width:100%;max-width:2560px;min-height:var(--site-header-height);margin-inline:auto;padding-inline:var(--header-gutter);display:grid;grid-template-columns:minmax(max-content,1fr) minmax(0,500px) minmax(max-content,1fr);gap:clamp(8px,1.3vw,20px);align-items:center;color:white;font-size:14px}

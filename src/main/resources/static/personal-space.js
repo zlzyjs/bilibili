@@ -56,6 +56,7 @@ function setupPersonalSpace() {
   const peopleActions = new Map();
   let peopleCards;
   let accountRevision = 0;
+  let loadingTimer;
   let revision = 0;
   let space;
 
@@ -70,6 +71,7 @@ function setupPersonalSpace() {
   }
 
   function showStatus(message, action, label) {
+    clearTimeout(loadingTimer);
     profile.hidden = true;
     document.body.classList.remove('author-page');
     status.hidden = false;
@@ -275,6 +277,13 @@ function setupPersonalSpace() {
     });
   }
 
+  function showLoading(retry) {
+    showStatus('正在加载我的空间…');
+    loadingTimer = setTimeout(() => {
+      showStatus('我的空间加载超时，请重试', retry, '重新加载');
+    }, 15000);
+  }
+
   async function load(account) {
     if (account && space?.account.uid === account.uid) return render();
     const request = ++accountRevision;
@@ -287,7 +296,7 @@ function setupPersonalSpace() {
       showStatus('登录后查看我的空间', () => openLogin(status.querySelector('button')), '登录');
       return;
     }
-    showStatus('正在加载我的空间…');
+    showLoading(() => load(account));
     const uid = encodeURIComponent(account.uid);
     try {
       const [author, collections] = await Promise.all([
@@ -328,11 +337,15 @@ function setupPersonalSpace() {
       tabLinks = spaceTabLinks(changes => '/me' + (changes.tab ? '?tab=' + changes.tab : ''), author.videos, collections.length, true);
       tabIndicator.hidden = true;
       tabs.replaceChildren(...tabLinks.values(), tabIndicator);
+      clearTimeout(loadingTimer);
       status.hidden = true;
       profile.hidden = false;
       return render();
-    } catch {
-      if (request === accountRevision) showStatus('我的空间加载失败，请重试', () => load(account), '重新加载');
+    } catch (error) {
+      if (request !== accountRevision) return;
+      space = null;
+      console.error('个人空间加载失败', error);
+      showStatus('我的空间加载失败，请重试', () => load(account), '重新加载');
     }
   }
 
@@ -933,6 +946,8 @@ function setupPersonalSpace() {
   window.addEventListener('accountloaderror', () => {
     if (!space) showStatus('账号加载失败，请重试', refreshAccount, '重新加载');
   });
-  showStatus('正在加载我的空间…');
+  // The login script can resolve before DOMContentLoaded installs these listeners.
+  if (accountResolved) load(currentAccount);
+  else showLoading(refreshAccount);
 }
 
