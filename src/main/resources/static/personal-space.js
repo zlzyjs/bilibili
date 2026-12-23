@@ -756,7 +756,7 @@ function setupPersonalSpace() {
         for (const [kind, label, symbol, count] of [
           ['following', '我的关注', 'space-following', author.following],
           ['followers', '我的粉丝', 'space-followers', author.followers],
-          ['mutual', '相互关注', null, mutualTotal],
+          ['mutual', '互相关注', null, mutualTotal],
         ]) {
           const entry = link(url({ tab: kind }), null, 'space-relations-nav-entry');
           if (mode === kind) entry.setAttribute('aria-current', 'page');
@@ -775,7 +775,7 @@ function setupPersonalSpace() {
         }
         const section = node('section', 'space-relations-panel');
         const isFollowers = mode === 'followers';
-        section.append(node('h2', '', { following: '全部关注', followers: '我的粉丝', mutual: '相互关注' }[mode]));
+        section.append(node('h2', '', { following: '全部关注', followers: '我的粉丝', mutual: '互相关注' }[mode]));
         const listUrl = (index = 0, q = peopleQuery) => url({
           tab: mode, ...(q ? { q } : {}), ...(index ? { page: index } : {}),
         });
@@ -787,7 +787,7 @@ function setupPersonalSpace() {
           input.value = peopleQuery;
           input.maxLength = 80;
           input.placeholder = '输入关键词';
-          input.setAttribute('aria-label', mode === 'mutual' ? '搜索相互关注的用户' : '搜索已关注的用户');
+          input.setAttribute('aria-label', mode === 'mutual' ? '搜索互相关注的用户' : '搜索已关注的用户');
           const submit = node('button');
           submit.type = 'submit';
           submit.setAttribute('aria-label', '搜索');
@@ -862,7 +862,7 @@ function setupPersonalSpace() {
           list.append(entry);
         }
         section.append(people.items.length ? list : node('p', 'space-empty',
-          peopleQuery ? '没有找到匹配的用户' : { following: '暂无关注', followers: '暂无粉丝', mutual: '暂无相互关注' }[mode]));
+          peopleQuery ? '没有找到匹配的用户' : { following: '暂无关注', followers: '暂无粉丝', mutual: '暂无互相关注' }[mode]));
         const pager = node('nav', 'pagination space-video-pagination');
         pager.setAttribute('aria-label', '用户列表分页');
         section.append(renderSpaceVideoPagination(pager, {

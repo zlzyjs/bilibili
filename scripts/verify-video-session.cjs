@@ -7,6 +7,9 @@ class Element extends EventTarget {
   children = [];
   classList = {add(){}};
   append(...items) { this.children.push(...items); }
+  prepend(...items) { this.children.unshift(...items); }
+  focus() {}
+  removeAttribute(key) { delete this.attributes[key]; }
   replaceChildren(...items) { this.children = items; }
   closest() { return this; }
   querySelector() { return new Element(); }
@@ -161,4 +164,44 @@ class Element extends EventTarget {
   }
   console.log('PASS: autoplay ignores history, manual resume skips completed videos, new progress is saved');
   console.log('PASS: video session progress isolation, final progress save, countdown cleanup and stale state protection');
+
+  vm.runInContext(source.slice(source.indexOf('function videoFavoriteInteraction('), source.indexOf('function setupVideoInteractions(')), context);
+  for (const change of ['none', 'existing', 'created']) {
+    const panel = new Element(), writes = [];
+    panel.open = true;
+    let ready;
+    context.interactionPanel = (_, build) => {
+      ready = build(panel, new Element(), () => { panel.open = false; });
+    };
+    context.interaction = async (_, method, data) => {
+      if (!method) return [{id:'existing', selected:true, count:3}];
+      writes.push({method, data});
+      if (method === 'POST') return {folder:{id:'created', selected:true, count:1}, state:{enabled:true}};
+      return {enabled:true};
+    };
+    context.videoFavoriteInteraction('/videos/A/folders', context.currentAccount.uid, () => {});
+    await ready;
+    const [list, add, editor, footer] = panel.children;
+    const [confirm] = footer.children;
+    assert.equal(confirm.disabled, true);
+    add.onclick();
+    editor.children[2].children[0].value = 'new folder';
+    await editor.onsubmit({preventDefault(){}});
+    assert.equal(list.children[0].children[0].checked, true);
+    assert.equal(confirm.disabled, false);
+    if (change !== 'none') {
+      const box = list.children[change === 'created' ? 0 : 1].children[0];
+      box.checked = false;
+      box.onchange();
+    }
+    await confirm.onclick();
+    assert.equal(panel.open, false);
+    assert.equal(writes[0].method, 'POST');
+    assert.equal(writes.length, change === 'none' ? 1 : 2);
+    if (change !== 'none') {
+      assert.equal(writes[1].method, 'PUT');
+      assert.deepEqual(Array.from(writes[1].data.changes, item => ({...item})), [{id:change, enabled:false}]);
+    }
+  }
+  console.log('PASS: confirm after folder creation closes or saves only subsequent changes');
 })().catch(error => { console.error(error); process.exitCode = 1; });

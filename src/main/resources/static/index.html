@@ -21,21 +21,21 @@
   <script src="/space-favorites.js?v=13" defer></script>
   <link rel="stylesheet" href="/personal-space.css?v=42">
   <script src="/personal-collections.js?v=3" defer></script>
-  <script src="/personal-space.js?v=47" defer></script>
+  <script src="/personal-space.js?v=20261223-2" defer></script>
   <link rel="stylesheet" href="/search.css?v=11">
   <script src="/search.js?v=9" defer></script>
   <script src="/watch-preferences.js?v=15" defer></script>
   <script src="/watch-sidebar.js?v=10" defer></script>
-  <script src="/viewer-presence.js?v=20261128" defer></script>
+  <script src="/viewer-presence.js?v=20261223-1" defer></script>
   <script src="/message-emoji.js?v=1" defer></script>
   <script src="/comment-mentions.js?v=20261129" defer></script>
-  <script src="/watch-comments.js?v=20261222-2" defer></script>
+  <script src="/watch-comments.js?v=20261223-2" defer></script>
   <link rel="stylesheet" href="/watch-creator.css?v=4">
   <script src="/watch-creator.js?v=4" defer></script>
-  <script src="/watch.js?v=20261222-12" defer></script>
+  <script src="/watch.js?v=20261223-1" defer></script>
   <script src="/home.js?v=58" defer></script>
   <script src="/login.js?v=32" defer></script>
-  <script src="/interactions.js?v=20261222-2" defer></script>
+  <script src="/interactions.js?v=20261223-1" defer></script>
   <link rel="stylesheet" href="/messages.css?v=20261220-13">
   <link rel="stylesheet" href="/report-center.css?v=5">
   <script src="/messages.js?v=20261220-12" defer></script>
@@ -357,7 +357,7 @@
                 <span id="seek-preview-time" class="seek-preview-time"></span>
               </span>
             </div>
-            <div class="control-row"><button id="fullscreen-prev" class="fullscreen-only" data-tooltip="上一集" aria-label="上一集"><svg class="watch-icon" aria-hidden="true"><use href="/assets/watch-icons.svg#previous"/></svg></button><button id="play-toggle" aria-label="播放或暂停"><svg class="watch-icon when-paused" aria-hidden="true"><use href="/assets/watch-icons.svg#play"/></svg><svg class="watch-icon when-playing" aria-hidden="true"><use href="/assets/watch-icons.svg#pause"/></svg></button><button id="fullscreen-next" class="fullscreen-only" data-tooltip="下一集" aria-label="下一集"><svg class="watch-icon" aria-hidden="true"><use href="/assets/watch-icons.svg#next"/></svg></button><span class="play-clock">
+            <div class="control-row"><button id="fullscreen-prev" hidden class="fullscreen-only" data-tooltip="上一集" aria-label="上一集"><svg class="watch-icon" aria-hidden="true"><use href="/assets/watch-icons.svg#previous"/></svg></button><button id="play-toggle" aria-label="播放或暂停"><svg class="watch-icon when-paused" aria-hidden="true"><use href="/assets/watch-icons.svg#play"/></svg><svg class="watch-icon when-playing" aria-hidden="true"><use href="/assets/watch-icons.svg#pause"/></svg></button><button id="fullscreen-next" hidden class="fullscreen-only" data-tooltip="下一集" aria-label="下一集"><svg class="watch-icon" aria-hidden="true"><use href="/assets/watch-icons.svg#next"/></svg></button><span class="play-clock">
               <span id="play-time" role="button" tabindex="0" title="双击输入时间跳转">00:00 / 00:00</span>
               <input id="play-time-input" type="text" aria-label="跳转时间，输入秒数或分:秒，回车确认" autocomplete="off" spellcheck="false" maxlength="12" hidden>
             </span><div id="fullscreen-danmaku-slot"></div><span class="control-spacer"></span>
