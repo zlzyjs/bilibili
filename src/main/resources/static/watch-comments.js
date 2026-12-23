@@ -421,7 +421,7 @@ async function setupWatchComments(videoId, getUploaderId) {
       const labels = node('div', 'comment-labels');
       labels.append(uploaderLike);
       if (entry.followingAuthor) {
-        labels.append(node('span', 'comment-label', entry.followedByAuthor ? '相互关注' : '关注的人'));
+        labels.append(node('span', 'comment-label', entry.followedByAuthor ? '互相关注' : '关注的人'));
       }
       body.append(labels);
       const previews = node('div', 'comment-replies');

@@ -1038,12 +1038,17 @@ async function loadWatchPage() {
     queueList.hidden = !expanded;
   }
 
+  function showEpisodeButtons(visible) {
+    el('fullscreen-prev').hidden = el('fullscreen-next').hidden = !visible;
+  }
+
   function renderQueue(items, { folder, uploads = false } = {}) {
     queue = items;
     queueIndex = queue.findIndex(v => String(v.id) === id);
     const available = queueIndex >= 0;
     const isFolder = Boolean(folder);
     const usesCards = isFolder || uploads;
+    showEpisodeButtons(available && !usesCards);
     activePlaylist = available && (usesCards || playlist === 'collection') ? playlist : '';
     queuePanel.dataset.queue = uploads ? 'uploads' : isFolder ? 'folder' : 'collection';
     queuePanel.hidden = !available;
@@ -1172,8 +1177,8 @@ async function loadWatchPage() {
       collection = latest;
       collectionVideoId = requestedId;
     }
-    renderQueue(collection?.title ? (collection.items ?? []) : []);
-    if (!folderPlaylist || (!folderPlaylist.owner && !signedIn)) return;
+    const episodes = collection?.title ? (collection.items ?? []) : [];
+    if (!folderPlaylist || (!folderPlaylist.owner && !signedIn)) return renderQueue(episodes);
     const { owner, folder: folderId } = folderPlaylist;
     const source = owner ? '/authors/' + encodeURIComponent(owner) : '/me';
     try {
@@ -1183,8 +1188,9 @@ async function loadWatchPage() {
       ]);
       if (request !== queueRequest || requestedId !== id) return;
       const folder = space.folders.find(item => String(item.id) === folderId);
-      if (folder && videos.some(video => String(video.id) === id)) renderQueue(videos, { folder: { ...folder, ownerName: ownerProfile?.name } });
+      if (folder && videos.some(video => String(video.id) === id)) return renderQueue(videos, { folder: { ...folder, ownerName: ownerProfile?.name } });
     } catch { /* Keep the video's regular sidebar if the folder is unavailable. */ }
+    if (request === queueRequest && requestedId === id) renderQueue(episodes);
   }
   window.addEventListener('accountchange', refreshQueue);
   await refreshQueue();
@@ -1257,6 +1263,7 @@ async function loadWatchPage() {
     applyFlags();
     const revision = videoRevision + 1;
     ++queueRequest;
+    showEpisodeButtons(false);
     clearOnscreenDanmaku(); hideDanmakuActions();
     awaitingSeek = false;
     danmaku = []; withdrawn.clear(); shown.clear(); pendingWithdrawals.clear();
