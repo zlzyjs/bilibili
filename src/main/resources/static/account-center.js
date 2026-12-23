@@ -9,14 +9,33 @@ function setupAccountCenter() {
     ['/account/coins', '我的硬币', 'coin'],
     ['/account/experience', '经验记录', 'clock']
   ];
-  const selected = tabs.find(([href]) => href !== '/account' && (path === href || path.startsWith(href + '/'))) || tabs[0];
-  const avatarPage = path === '/account/profile/avatar';
-  const coinHistory = path === '/account/coins/history';
+  let selected = tabs[0], avatarPage = false, coinHistory = false;
+  function syncRoute() {
+    const current = location.pathname;
+    selected = tabs.find(([href]) => href !== '/account' && (current === href || current.startsWith(href + '/'))) || tabs[0];
+    avatarPage = current === '/account/profile/avatar';
+    coinHistory = current === '/account/coins/history';
+  }
+  syncRoute();
   let version = 0;
+
+  function navigate(href) {
+    if (location.pathname === href) return;
+    history.pushState(null, '', href);
+    syncRoute();
+    render(currentAccount);
+  }
 
   const navLink = (href, label, css) => {
     const entry = link(href, label, css);
     entry.target = '_self';
+    if (href.startsWith('/account')) {
+      entry.onclick = event => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        navigate(href);
+      };
+    }
     return entry;
   };
 
@@ -659,6 +678,11 @@ function setupAccountCenter() {
 
   root.hidden = false;
   window.addEventListener('accountchange', event => render(event.detail));
+  window.addEventListener('popstate', () => {
+    if (!location.pathname.startsWith('/account')) return;
+    syncRoute();
+    render(currentAccount);
+  });
   render(currentAccount);
 }
 
