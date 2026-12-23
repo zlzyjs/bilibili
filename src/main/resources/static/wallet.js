@@ -118,11 +118,12 @@
   const guest = $('#wallet-guest');
   const toast = $('#wallet-toast');
   let toastTimer = null;
-  function showToast(text) {
+  function showToast(text, error = false, duration = 1800) {
     toast.textContent = text;
+    toast.classList.toggle('err', error);
     toast.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toast.classList.remove('show'), 1800);
+    toastTimer = setTimeout(() => toast.classList.remove('show'), duration);
   }
 
   const HEADERS = {
@@ -234,30 +235,30 @@
   });
 
   customInput.addEventListener('focus', () => {
+    customActive = true;
     tiersBox.querySelectorAll('.wallet-tier').forEach((item) => item.classList.remove('selected'));
     customCard.classList.add('selected');
   });
 
   customInput.addEventListener('input', () => {
-    const value = Number(customInput.value);
-    if (value >= 1 && value <= 5000) {
-      customActive = true;
-      chosen = value;
-    }
+    customActive = true;
   });
 
   $('#wallet-pay').addEventListener('click', async () => {
     const btn = $('#wallet-pay');
     const msg = $('#wallet-pay-msg');
     msg.className = 'wallet-pay-msg';
-    if (!customActive && !TIERS.includes(chosen)) {
+    let amount = chosen;
+    if (customActive) {
+      const raw = customInput.value.trim();
+      if (!/^\d+$/.test(raw) || Number(raw) < 1 || Number(raw) > 5000) {
+        showToast('只能输入1到5000的整数', true, 1500);
+        return;
+      }
+      amount = Number(raw);
+    } else if (!TIERS.includes(amount)) {
       msg.classList.add('err');
       msg.textContent = '请选择或输入 1–5000 B币';
-      return;
-    }
-    if (customActive && (!(chosen >= 1 && chosen <= 5000))) {
-      msg.classList.add('err');
-      msg.textContent = '自定义数量需在 1–5000 之间';
       return;
     }
     btn.disabled = true;
@@ -265,7 +266,7 @@
     try {
       const result = await apiRequest('/api/wallet', '/purchases', {
         method: 'POST',
-        body: { amount: chosen },
+        body: { amount },
         fallback: '充值失败，请稍后重试'
       });
       msg.className = 'wallet-pay-msg';

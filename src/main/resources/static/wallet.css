@@ -175,8 +175,8 @@ body.wallet-page main.layout {
 .wallet-tier-custom { cursor:text; grid-column:span 2; }
 @media (max-width:1000px) { .wallet-tier-custom { grid-column:span 1; } }
 .wallet-custom-input {
-  width:100%; border:0; outline:0; background:transparent;
-  text-align:center; font-size:15px; color:#18191c;
+  width:100%; min-height:66px; padding:10px 8px; border:0; outline:0; background:transparent;
+  text-align:center; font-size:22px; color:#18191c;
 }
 .wallet-custom-input::placeholder { color:#9499a0; font-size:14px; }
 
@@ -209,6 +209,7 @@ body.wallet-page main.layout {
   background:#18a058; color:#fff; font-size:12px; line-height:1;
 }
 .wallet-toast.show { opacity:1; visibility:visible; }
+.wallet-toast.err::before { content:"!"; background:#e45656; }
 .wallet-pay-msg.err { color:#e45656; }
 
 .wallet-records-card { padding-bottom:22px; }

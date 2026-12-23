@@ -121,11 +121,12 @@ class WalletController {
         if (!"Lv2".equals(member.level())) {
             throw new ResponseStatusException(FORBIDDEN, "Lv2 账号才可购买B币");
         }
-        BigDecimal amount = input == null || input.amount() == null ? null
-                : input.amount().setScale(2, RoundingMode.HALF_UP);
-        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0 || amount.compareTo(MAX_PURCHASE) > 0) {
-            throw new ResponseStatusException(BAD_REQUEST, "请选择 1–5000 B币之间的充值金额");
+        BigDecimal raw = input == null ? null : input.amount();
+        if (raw == null || raw.stripTrailingZeros().scale() > 0
+                || raw.compareTo(BigDecimal.ONE) < 0 || raw.compareTo(MAX_PURCHASE) > 0) {
+            throw new ResponseStatusException(BAD_REQUEST, "只能输入1到5000的整数");
         }
+        BigDecimal amount = raw.setScale(2, RoundingMode.HALF_UP);
         String channel = "模拟支付";
         String orderNo = orderNo("BP");
         jdbc.sql("""
