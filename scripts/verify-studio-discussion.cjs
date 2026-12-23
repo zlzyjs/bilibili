@@ -78,12 +78,12 @@ async function verify() {
   check(all('.comment-report-dialog .report-radio').length===2,'mixed reasons');
   check(!one('.comment-report-block'),'no implicit batch blocking');
   for(const radio of all('dialog .report-radio')) radio.click();
-  one('dialog form').requestSubmit();
+  one('dialog[open] form').requestSubmit();
   await tick();
   check(calls.length===4 && calls[2][0].endsWith('/reports/comment/2') && calls[3][0].endsWith('/reports/reply/4'),'eligible only');
   one('.dc-bar input').click();
   all('.dc-bar>.dc-btn')[1].click();
-  one('dialog form').requestSubmit();
+  one('dialog[open] form').requestSubmit();
   await tick();
   check(calls.length===8 && calls.slice(4).every(([url,method])=>url.startsWith('/discussion/') && method==='DELETE'),'delete');
   one('.dc-picker summary').click();
@@ -103,7 +103,48 @@ async function verify() {
   await tick();
   check(last.includes('q=abc'),'search');
   const [bullets]=await studioDiscussion(true);
-  check(last.startsWith('/discussion/danmaku?') && !bullets.querySelector('.dc-actions').textContent.includes('回复'),'danmaku');
+  one('main').replaceChildren(bullets);
+  check(last.startsWith('/discussion/danmaku?') && one('header strong').textContent==='稿件弹幕','danmaku');
+  check(!/举报|属性|高级筛选|全部视频|全部弹幕|查看评论/.test(bullets.textContent),'only manuscript controls');
+  check(one('.dc-picker summary').textContent==='最近弹幕','recent');
+  check(all('th').map(t=>t.textContent).join('|')==='|发送者|播放时间|弹幕内容|点赞|发送时间|操作','columns');
+  check(all('tbody td')[2].textContent==='00:18' && one('.dm-content').getAttribute('href')==='/video/123','time and video');
+  const target = one('.dm-content'), tip = one('.dm-tip');
+  target.dispatchEvent(new MouseEvent('mouseenter'));
+  check(!tip.hidden && tip.textContent==='为深深打call样式：25底端','hover style');
+  check(getComputedStyle(one('.dm-swatch')).backgroundColor==='rgb(0, 161, 214)','color');
+  check(tip.getBoundingClientRect().top>=target.getBoundingClientRect().bottom,'tooltip below');
+  target.dispatchEvent(new MouseEvent('mouseleave'));
+  check(tip.hidden,'hide tooltip');
+  one('.dm-sort').click();
+  await tick();
+  check(last.includes('sort=positionDesc'),'playback descending');
+  one('.dm-sort').click();
+  await tick();
+  check(last.includes('sort=position&') || last.endsWith('sort=position'),'playback ascending');
+  one('.dc-picker summary').click();
+  await tick();
+  all('.dc-options button')[1].click();
+  await tick();
+  check(last.includes('video=123') && one('.dc-picker summary').textContent==='测试视频','danmaku filter');
+  one('.dm-delete').click();
+  check(one('.dc-delete-preview').textContent.includes('为深深打call'),'single deletion preview');
+  check(document.activeElement===one('.dc-delete-cancel'),'safe default focus');
+  const beforeCancel = calls.length;
+  one('.dc-delete-close').click();
+  await tick();
+  check(!one('dialog[open]') && calls.length===beforeCancel,'dismiss without mutation');
+  one('.dm-delete').click();
+  one('dialog[open] form').requestSubmit();
+  await tick();
+  check(calls.at(-1)[0]==='/discussion/danmaku/1','single deletion');
+  one('thead input').click();
+  one('.dc-filters>.dc-btn').click();
+  const batch = one('.dc-dialog[open]');
+  check(batch.querySelector('h2').textContent.includes('2 条弹幕') && !batch.querySelector('.dc-delete-preview'),'batch deletion count');
+  batch.querySelector('form').requestSubmit();
+  await tick();
+  check(calls.slice(-2).every(([url,method])=>url.startsWith('/discussion/danmaku/') && method==='DELETE'),'batch deletion');
   check(document.documentElement.scrollWidth<=innerWidth,'horizontal overflow');
 }
 
@@ -123,7 +164,8 @@ async function api(url){
  if(url.endsWith('/reasons'))return [{id:'7',name:'原因'}];
  const base={name:'测试作者',uid:'2',video:'123',title:'测试视频',time:'2026-12-23 18:46:31',text:'原文',kind:'comment'};
  if(url.includes('focus='))return {items:[{...base,id:'2'}],total:1};
- if(url.startsWith('/discussion/danmaku'))return {items:[{...base,id:'1',kind:'danmaku'}],total:1};
+ if(url.startsWith('/discussion/danmaku'))return {items:['1','2'].map(id=>({...base,id,kind:'danmaku',text:'为深深打call',
+   likes:1,danmaku:{timestamp:18,mode:'bottom',size:'standard',color:'#00A1D6'}})),total:2};
  return {total:4,items:[{...base,id:'1',uid:'1',kind:'reply',parentId:'2',parentKind:'comment',parentName:'测试作者'},
  {...base,id:'2',replies:1},{...base,id:'3',closed:true},{...base,id:'4',kind:'reply',parentId:'2',parentKind:'comment'}]};
 }
