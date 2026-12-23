@@ -274,10 +274,9 @@ class AdminController {
                 filtered+=" AND records.CategoryID=?";
                 args.add(categoryId);
             }
-            filters.put("categories",db.queryForList("""
-                    SELECT CAST(CategoryID AS CHAR) CategoryID,CategoryName FROM videocategorytable
-                    WHERE 1=1
-                    """+categoryScope("CategoryID",adminUid)
+            filters.put("categories",db.queryForList(
+                    "SELECT CAST(CategoryID AS CHAR) CategoryID,CategoryName FROM videocategorytable WHERE 1=1"
+                    +categoryScope("CategoryID",adminUid)
                     +" ORDER BY CategoryName COLLATE utf8mb4_zh_0900_as_cs,CategoryID"));
         }
         if(section.equals("logs")){
