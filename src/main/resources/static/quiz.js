@@ -41,23 +41,15 @@ function initQuiz() {
   function showPassPrompt() {
     closePassPrompt();
     const mask = node('div', 'quiz-pass-mask');
-    Object.assign(mask.style, {position: 'fixed', inset: '0', zIndex: '200', display: 'grid', placeItems: 'center', padding: '20px', background: 'rgba(2, 11, 38, .72)'});
     const box = node('section', 'quiz-pass-dialog');
-    Object.assign(box.style, {width: 'min(420px, 100%)', padding: '28px 26px 24px', border: '2px solid #34bdf2', borderRadius: '12px', background: 'linear-gradient(160deg, rgba(23, 92, 183, .98), rgba(8, 36, 114, .99))', boxShadow: '0 16px 42px #020b26cc', textAlign: 'center'});
-    const title = node('h2', '', '已达到及格线');
-    Object.assign(title.style, {margin: '0 0 12px', color: '#fff', fontSize: '22px'});
-    const text = node('p', '', '当前已经及格，可以不用继续答题直接转正；也可以选择继续答题。');
-    Object.assign(text.style, {margin: '0', color: '#cfe2fa', fontSize: '14px', lineHeight: '1.7'});
-    box.append(title, text);
+    box.append(node('h2', '', '已达到及格线'),
+      node('p', '', '当前已经及格，可以不用继续答题直接转正；也可以选择继续答题。'));
     const actions = node('div', 'quiz-pass-actions');
-    Object.assign(actions.style, {display: 'flex', justifyContent: 'center', gap: '14px', marginTop: '22px'});
     const keepGoing = node('button', 'quiz-pass-continue', '继续答题');
     keepGoing.type = 'button';
-    Object.assign(keepGoing.style, {minWidth: '120px', height: '42px', padding: '0 20px', border: '1px solid #7fc9ff', borderRadius: '21px', background: 'rgba(15, 59, 135, .6)', color: '#dff4ff', font: 'inherit', fontSize: '15px', cursor: 'pointer'});
     keepGoing.onclick = closePassPrompt;
     const end = node('button', 'quiz-main-button', '结束答题');
     end.type = 'button';
-    Object.assign(end.style, {minWidth: '140px', height: '42px', padding: '0 22px', border: '1px solid #8ee2ff', borderRadius: '21px', background: 'linear-gradient(180deg, #1d87f0, #0e55b6)', color: '#fff', font: 'inherit', fontSize: '15px', fontWeight: '600', cursor: 'pointer', boxShadow: '0 8px 22px #031b52'});
     end.onclick = () => {
       closePassPrompt();
       finishQuiz();
@@ -71,7 +63,6 @@ function initQuiz() {
   function finishButton() {
     const finish = node('button', 'quiz-finish-btn', '结束答题');
     finish.type = 'button';
-    Object.assign(finish.style, {position: 'static', right: 'auto', bottom: 'auto', display: 'block', width: '100%', height: '46px', marginTop: '14px', padding: '0 18px', border: '2px solid #7fc9ff', borderRadius: '10px', background: 'linear-gradient(180deg, #2d73dc, #164bac)', color: '#fff', font: 'inherit', fontSize: '16px', fontWeight: '500', letterSpacing: '2px', cursor: 'pointer', boxShadow: '0 8px 20px #020b2866'});
     finish.onclick = finishQuiz;
     return finish;
   }

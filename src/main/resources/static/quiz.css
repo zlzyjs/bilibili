@@ -73,6 +73,7 @@ body.quiz-page main.layout { width: 100%; max-width: none; margin: 0; padding: 0
 .quiz-perk-dots { margin-top: -8px; font-size: 28px; font-weight: 700; line-height: 1; }
 .quiz-exit-btn { display: grid; place-items: center; width: 280px; height: 54px; margin-top: 24px; border: 2px solid #7fc9ff; border-radius: 10px; background: linear-gradient(180deg, rgba(45, 115, 220, .72), rgba(22, 75, 172, .85)); color: #fff; font-size: 17px; font-weight: 500; letter-spacing: 2px; box-shadow: inset 0 0 0 2px #ffffff12, 0 10px 24px #020b2866; }
 .quiz-exit-btn:hover { background: linear-gradient(180deg, rgba(60, 133, 238, .85), rgba(28, 87, 190, .92)); }
+.quiz-finish-btn { display: block; width: 100%; height: 46px; margin-top: 14px; padding: 0 18px; border: 2px solid #7fc9ff; border-radius: 10px; background: linear-gradient(180deg, #2d73dc, #164bac); color: #fff; font: inherit; font-size: 16px; font-weight: 500; letter-spacing: 2px; cursor: pointer; box-shadow: 0 8px 20px #020b2866; }
 .quiz-finish-btn:hover { filter: brightness(1.08); }
 .quiz-pass-mask { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 20px; background: rgba(2, 11, 38, .72); }
 .quiz-pass-dialog { width: min(420px, 100%); padding: 28px 26px 24px; border: 2px solid #34bdf2; border-radius: 12px; background: linear-gradient(160deg, rgba(23, 92, 183, .98), rgba(8, 36, 114, .99)); box-shadow: 0 16px 42px #020b26cc; text-align: center; }
