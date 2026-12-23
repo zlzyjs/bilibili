@@ -1030,6 +1030,7 @@ async function uploadVideo() {
 }
 
 function uploadSubmissionComplete(token, payload, csrf) {
+  const editing = payload ? Boolean(payload.get('editId')) : Boolean(new URLSearchParams(location.search).get('edit'));
   const heading = node('h2', '', '正在接收投稿…');
   const description = node('p', 'upload-success-description');
   description.setAttribute('role', 'status');
@@ -1040,7 +1041,7 @@ function uploadSubmissionComplete(token, payload, csrf) {
   illustration.height = 190;
   const tab = group('upload-tabs', node('span', 'upload-active-tab', '视频投稿'));
   const actions = group('upload-success-actions',
-    link('/studio/videos?state=pending', '查看进度', 'studio-btn'),
+    link(editing ? '/studio/videos' : '/studio/videos?state=pending', editing ? '查看稿件' : '查看进度', 'studio-btn'),
     link('/studio/upload?new=1', '再投一个', 'studio-btn studio-primary'));
   actions.hidden = true;
   const toast = node('div', 'upload-success-toast');
@@ -1060,8 +1061,10 @@ function uploadSubmissionComplete(token, payload, csrf) {
         if (draft) removeSavedUploadDraft(draft);
       } catch { /* A received submission must not fail because local storage is unavailable. */ }
       if (disposed) return;
-      heading.textContent = '稿件投递成功';
-      description.textContent = '稿件已接收，点击查看进度了解审核状态。';
+      heading.textContent = editing ? '修改已提交' : '稿件投递成功';
+      description.textContent = editing
+        ? '仅修改已发布视频的可见范围会直接生效，无需审核；内容修改仍需审核。'
+        : '稿件已接收，点击查看进度了解审核状态。';
       actions.hidden = false;
       if (payload) {
         toast.textContent = '视频' + (payload.get('title') || '') + '上传成功';

@@ -173,7 +173,7 @@ class StudioUploadController {
             Integer acquired = session.sql("SELECT GET_LOCK(:lock, 0)").param("lock", lock)
                     .query(Integer.class).optional().orElse(0);
             if (acquired != 1) {
-                throw new ResponseStatusException(CONFLICT, "??????????????????");
+                throw new ResponseStatusException(CONFLICT, "该投稿正在提交处理中，请稍后重试");
             }
             try {
                 String existing = receipt(session, uid, oss.reference(videoKey), videoKey);
@@ -252,11 +252,14 @@ class StudioUploadController {
             return Map.of("id", id);
         } catch (DataAccessException error) {
             if (error.getMostSpecificCause() instanceof java.sql.SQLException sql && "45000".equals(sql.getSQLState())) {
-                throw new ResponseStatusException(CONFLICT, "????????????????????");
+                String message = "Change published video visibility outside audit".equals(sql.getMessage())
+                        ? "当前投稿流程不支持修改已发布视频的可见范围，请恢复原可见范围后重试"
+                        : "投稿未满足审核规则，请检查稿件状态、分区及合集后重试";
+                throw new ResponseStatusException(CONFLICT, message, error);
             }
             throw error;
         } catch (IOException error) {
-            throw new ResponseStatusException(INTERNAL_SERVER_ERROR, "??????????????", error);
+            throw new ResponseStatusException(INTERNAL_SERVER_ERROR, "读取投稿文件失败，请重试", error);
         } finally {
             delete(coverFile);
             delete(videoFile);

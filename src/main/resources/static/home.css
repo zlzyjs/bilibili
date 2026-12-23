@@ -240,7 +240,6 @@ body:not(.inner-page) .home-logo{display:none}
 .inner-page:not(.popular-page) .navbar{position:relative;color:var(--ink);border-bottom:1px solid var(--line);background:#fff}
 .inner-page:not(.author-page) .masthead{position:sticky;top:0;z-index:40;min-height:var(--site-header-height);background:#fff}
 .inner-page .navbar.channel-nav-stuck{animation:none}
-.personal-space-page .space-nav{top:var(--site-header-height)}
 .inner-page .layout{padding-top:24px}
 @media(max-width:700px){.banner-logo{left:22px;bottom:18px}}
 @media(max-width:480px){.inner-page .home-label,.channel-nav-stuck .home-label{display:none}.inner-page .home-logo{--nav-brand-width:64px}.navbar .search{padding-left:7px}}

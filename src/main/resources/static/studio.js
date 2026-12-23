@@ -414,7 +414,10 @@ async function videos() {
     }));
     const details = group('studio-video-info', heading, metadata);
     if (video.state !== 'draft') details.append(counters);
-    if (video.submissionTask?.message) metadata.title = video.submissionTask.message;
+    if (video.submissionTask?.message) {
+      metadata.title = video.submissionTask.message;
+      details.append(node('p', 'studio-error', video.submissionTask.message));
+    }
     const tools = group('studio-tools');
     const edit = action('编辑', () => editVideo(video));
     const processing = video.submissionTask && video.submissionTask.state !== 'failed';
