@@ -18,6 +18,7 @@ async function loadWatchPage() {
   const player = el('player'), shell = el('player-shell');
   let id = path.split('/')[2];
   let videoRevision = 0, switching = false, disposeInteractions, stopPresence;
+  let linkedDanmaku = null;
   let playlist = new URLSearchParams(location.search).get('playlist');
   const legacyFolder = new URLSearchParams(location.search).get('fav');
   if (!playlist && /^\d+$/.test(legacyFolder || '')) playlist = 'folder-' + legacyFolder;
@@ -271,23 +272,29 @@ async function loadWatchPage() {
   };
   const withdrawButton = el('dm-action-withdraw');
   withdrawButton.onclick = () => withdrawDanmaku(activeDanmaku, withdrawButton);
+  function removeDanmakuFromPlayer(ids) {
+    for (const target of ids) {
+      withdrawn.add(target);
+      shown.delete(target);
+    }
+    danmaku = danmaku.filter(row => !ids.has(row.id));
+    if (activeDanmaku && ids.has(activeDanmaku.id)) hideDanmakuActions();
+    for (const line of Array.from(overlay.children)) {
+      if (ids.has(line.dataset.danmakuId)) tracks.remove(line);
+    }
+    if (danmakuCountLabel) danmakuCountLabel.textContent = shortCount(danmaku.length);
+    updateHeatmap();
+    renderDanmaku();
+  }
   async function withdrawDanmaku(row, button) {
     if (!row || !ownsDanmaku(row) || pendingWithdrawals.has(row.id) || withdrawn.has(row.id)) return;
-    const target = row.id;
+    const target = row.id, revision = videoRevision;
     pendingWithdrawals.add(target);
     button.disabled = true;
     try {
       await interaction('/danmaku/' + encodeURIComponent(target), 'DELETE');
-      withdrawn.add(target);
-      danmaku = danmaku.filter(row => row.id !== target);
-      shown.delete(target);
-      if (activeDanmaku?.id === target) hideDanmakuActions();
-      for (const line of Array.from(overlay.children)) {
-        if (line.dataset.danmakuId === String(target)) tracks.remove(line);
-      }
-      if (danmakuCountLabel) danmakuCountLabel.textContent = shortCount(danmaku.length);
-      updateHeatmap();
-      renderDanmaku();
+      if (revision !== videoRevision) return;
+      removeDanmakuFromPlayer(new Set([target]));
       notice('撤回成功', true);
     } catch (error) {
       notice(error.message);
@@ -660,7 +667,7 @@ async function loadWatchPage() {
       shell.classList.remove('web-full');
       syncFullscreenLayout();
     }
-    if (!preferences.keyboard || el('login-dialog').open) return;
+    if (!preferences.keyboard || el('login-dialog').open || el('dm-delete-dialog').open) return;
     const activeTag = document.activeElement.tagName;
     if (['INPUT','SELECT','TEXTAREA'].includes(activeTag)) return;
     if (event.key.toLowerCase() === 'f') {
@@ -751,6 +758,67 @@ async function loadWatchPage() {
   });
   const rowMenu = el('danmaku-row-menu');
   const list = el('danmaku-list');
+  const deleteButton = el('dm-list-delete');
+  const deleteDialog = el('dm-delete-dialog');
+  const confirmDelete = el('dm-delete-confirm');
+  const picked = new Map();
+  const canDeleteDanmaku = () => viewerId != null && videoAuthor != null &&
+    String(viewerId) === String(videoAuthor) && !creatorClosed;
+  bindDanmakuTip(deleteButton, () => '删除选中弹幕(按住Ctrl可多选)');
+  function clearPicked() {
+    for (const row of picked.values()) row.classList.remove('dm-picked');
+    picked.clear();
+    deleteButton.setAttribute('aria-disabled','true');
+  }
+  function pickDanmaku(event, row, target) {
+    if (!canDeleteDanmaku() || event.target?.closest?.('button') || event.detail > 1) return;
+    const wasPicked = picked.has(target);
+    const multiple = event.ctrlKey || event.metaKey;
+    if (!multiple) clearPicked();
+    if (multiple && wasPicked) {
+      picked.delete(target);
+      row.classList.remove('dm-picked');
+    } else {
+      picked.set(target,row);
+      row.classList.add('dm-picked');
+    }
+    deleteButton.setAttribute('aria-disabled',String(!picked.size));
+  }
+  deleteButton.onclick = () => {
+    el('sender-tooltip').hidden = true;
+    if (!canDeleteDanmaku() || !picked.size || deleteDialog.open) return;
+    const targets = [...picked.keys()];
+    const revision = videoRevision, viewer = viewerId;
+    const current = () => revision === videoRevision && viewer === viewerId && canDeleteDanmaku();
+    const cancel = el('dm-delete-cancel'), close = el('dm-delete-close');
+    el('dm-delete-message').textContent = '确认删除选中的 ' + targets.length + ' 条弹幕？删除后将不再显示在视频中。';
+    confirmDelete.disabled = cancel.disabled = close.disabled = false;
+    cancel.onclick = close.onclick = () => deleteDialog.close();
+    deleteDialog.oncancel = event => { if (confirmDelete.disabled) event.preventDefault(); };
+    confirmDelete.onclick = async () => {
+      if (!current() || confirmDelete.disabled || !deleteDialog.open) return;
+      confirmDelete.disabled = cancel.disabled = close.disabled = true;
+      const removed = new Set();
+      let errorMessage = '';
+      for (const target of targets) {
+        if (!current()) break;
+        try {
+          await apiRequest('/api/studio', '/discussion/danmaku/' + encodeURIComponent(target),
+            { method:'DELETE', fallback:'弹幕不存在或无权删除' });
+          removed.add(target);
+        } catch (error) {
+          errorMessage = error.message;
+          if (error.status === 401 || error.status === 403) break;
+        }
+      }
+      if (!current()) return;
+      deleteDialog.close();
+      el('sender-tooltip').hidden = true;
+      if (removed.size) removeDanmakuFromPlayer(removed);
+      notice(errorMessage ? '已删除 ' + removed.size + ' 条，' + errorMessage : '已删除 ' + removed.size + ' 条弹幕', true);
+    };
+    deleteDialog.showModal();
+  };
   let selectedRow, selectedDanmaku, senderFilter = null, listPosition = 0;
   function closeRowMenu() {
     rowMenu.hidden = true;
@@ -806,6 +874,9 @@ async function loadWatchPage() {
   };
   function renderDanmaku() {
     closeRowMenu();
+    clearPicked();
+    deleteButton.hidden = !canDeleteDanmaku();
+    if (deleteButton.hidden && deleteDialog.open) deleteDialog.close();
     historicalRows = historyDate ? danmaku
       .filter(row => row.sentAt && row.sentAt.slice(0, 10) <= historyDate)
       .sort((a, b) => b.sentAt.localeCompare(a.sentAt)) : null;
@@ -818,9 +889,15 @@ async function loadWatchPage() {
     el('danmaku-content-heading').textContent = historyDate && !ownView
       ? '弹幕内容（' + Number(historyDate.slice(5, 7)) + '月' + Number(historyDate.slice(8, 10)) + '日）'
       : '弹幕内容';
-    el('danmaku-list').replaceChildren(...rows.map(d => {
+    let linkedRow;
+    list.replaceChildren(...rows.map(d => {
       const isBlocked = !ownView && watchSidebar.isBlocked(d.userId);
       const row = node('div', 'danmaku-row' + (isBlocked ? ' blocked' : ''));
+      if (linkedDanmaku && String(d.id) === linkedDanmaku.id) {
+        row.classList.add('linked-danmaku');
+        if (!linkedDanmaku.located) linkedRow = row;
+      }
+      if (canDeleteDanmaku()) row.addEventListener('click', event => pickDanmaku(event, row, d.id));
       row.addEventListener('dblclick', event => {
         if (event.target?.closest?.('button')) return;
         if (trialExpired()) return gate();
@@ -866,7 +943,13 @@ async function loadWatchPage() {
       }
       return row;
     }));
-    if (!rows.length) el('danmaku-list').append(node('p', 'status', ownView ? '你还没有在此视频发送弹幕' : '暂无弹幕'));
+    if (linkedRow) {
+      linkedDanmaku.located = true;
+      el('danmaku-panel').open = true;
+      const rect = linkedRow.getBoundingClientRect();
+      list.scrollTop += rect.top - list.getBoundingClientRect().top - (list.clientHeight - rect.height) / 2;
+    }
+    if (!rows.length) list.append(node('p', 'status', ownView ? '你还没有在此视频发送弹幕' : '暂无弹幕'));
   }
   const descriptionText = el('video-description');
   const descriptionToggle = el('video-description-toggle');
@@ -899,6 +982,10 @@ async function loadWatchPage() {
   async function loadVideo({ resumeHistory = true } = {}) {
     const revision = ++videoRevision, videoId = id;
     const current = () => revision === videoRevision;
+    const params = new URLSearchParams(location.search);
+    const target = params.get('danmaku'), at = params.get('at');
+    linkedDanmaku = /^\d+$/.test(target) && /^\d+(?:\.\d+)?$/.test(at) && Number.isFinite(Number(at))
+      ? { id: target, time: Number(at), located: false } : null;
     try {
     const { video, description, tags, mustWatch, bestSiteRank, statement, interactionFlags } = await api('/videos/' + encodeURIComponent(videoId));
     if (!current()) return false;
@@ -945,6 +1032,17 @@ async function loadWatchPage() {
     player.onerror = () => { el('player-status').hidden = false; el('player-status').textContent = '视频文件暂时不可用，请确认本地媒体文件与数据库路径一致'; };
     if (video.streamUrl) player.src = video.streamUrl;
     else { el('player-status').hidden = false; el('player-status').textContent = '暂无视频文件'; }
+    if (linkedDanmaku && video.streamUrl) {
+      resumeHistory = false;
+      const { time } = linkedDanmaku;
+      const locate = () => {
+        if (!current() || trialExpired()) return;
+        const end = Number.isFinite(player.duration) ? player.duration : video.duration;
+        player.currentTime = Math.max(0, Math.min(time, end - 0.05));
+      };
+      if (player.readyState >= 1) locate();
+      else player.addEventListener('loadedmetadata', locate, { once: true });
+    }
     if (trialExpired()) gate(false);
     else if (video.streamUrl && (switching || preferences.autoStart || playlist === 'collection' || folderPlaylist
       || uploadsPlaylist?.authorId === String(videoAuthor))) {

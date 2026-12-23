@@ -35,7 +35,7 @@ class Element extends EventTarget {
       build(body,new Element(),()=>{});
       coinForm = body.children[0];
     },
-    AbortController, el, window:new EventTarget(), currentAccount:{uid:'9'}, shortCount:String,
+    AbortController, el, window:new EventTarget(), currentAccount:{uid:'9',level:'Lv2'}, shortCount:String,
     interaction:async (url, method, body) => {
       calls.push({url, method, body});
       if (url.endsWith('/coins')) return {coinsGiven:1,count:88};
@@ -128,10 +128,23 @@ class Element extends EventTarget {
   el('danmaku-text').value = 'blocked';
   el('danmaku-entry').onsubmit({preventDefault(){}});
   assert.equal(timers.size, 0);
+  context.currentAccount = {uid:'10', level:'Lv1'};
+  context.window.dispatchEvent(new Event('accountchange'));
+  assert.equal(el('danmaku-quiz').hidden, true);
+  assert.equal(el('danmaku-level-lock').hidden, false);
+  assert.equal(el('danmaku-entry').hidden, true);
+  assert.equal(el('danmaku-text').disabled, true);
+  assert.equal(el('danmaku-send').disabled, true);
+  el('danmaku-text').value = 'blocked';
+  el('danmaku-entry').onsubmit({preventDefault(){}});
+  assert.equal(timers.size, 0);
   context.currentAccount = {uid:'9', level:'Lv2'};
   context.window.dispatchEvent(new Event('accountchange'));
   assert.equal(el('video-report').hidden, false, 'Restore reporting after switching accounts');
   assert.equal(el('danmaku-quiz').hidden, true);
+  assert.equal(el('danmaku-level-lock').hidden, true);
+  assert.equal(el('danmaku-text').disabled, false);
+  assert.equal(el('danmaku-send').disabled, false);
   assert.equal(el('danmaku-entry').hidden, false);
   await settle();
   disposeQuiz();

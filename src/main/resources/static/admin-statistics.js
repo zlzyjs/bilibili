@@ -63,10 +63,54 @@
     const cell = element('div', null, 'statistics-metric-cell');
     const value = format.format(count);
     control.classList.add('statistics-metric');
-    control.append(element('span', label, 'statistics-metric-label'), element('span', value, 'statistics-metric-value'));
+    control.append(element('div', label, 'statistics-metric-label'), element('span', value, 'statistics-metric-value'));
     cell.append(control);
     return cell;
   }
+
+  function queueMetric(title, entries, overdue = false) {
+    const total = entries.reduce((sum, entry) => sum + entry.count, 0);
+    const cell = metric(title, total);
+    if (overdue) {
+      cell.title = '提交已超过 24 小时、仍待处理的视频审核、资料审核和举报。每条举报单独计数，不受日期筛选影响。';
+      cell.classList.add(total ? 'stats-overdue' : 'stats-clear');
+    }
+    const menu = element('details', null, 'stats-report-menu');
+    menu.name = 'statistics-queues';
+    const trigger = element('summary', '分类处理', 'statistics-go');
+    const list = element('div', null, 'stats-report-options');
+    for (const { label, color, count, queue } of entries) {
+      const enabled = queue && (overdue || count > 0);
+      const row = element(enabled ? 'a' : 'span', label);
+      row.style.setProperty('--report-color', color);
+      row.append(element('strong', format.format(count)));
+      if (enabled) {
+        row.href = '/admin/' + queue + '?state=' + (overdue ? 'overdue' : '0');
+      } else {
+        row.setAttribute('aria-disabled', 'true');
+        row.title = queue ? '暂无相关待办' : '无该分类处理权限';
+      }
+      list.append(row);
+    }
+    menu.append(trigger, list);
+    menu.onkeydown = event => {
+      if (event.key === 'Escape' && menu.open) {
+        menu.open = false;
+        trigger.focus();
+      }
+    };
+    menu.onfocusout = event => {
+      if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false;
+    };
+    cell.querySelector('.statistics-metric-label').append(menu);
+    return cell;
+  }
+
+  document.addEventListener('click', event => {
+    document.querySelectorAll('#admin-statistics .stats-report-menu[open]').forEach(menu => {
+      if (!menu.contains(event.target)) menu.open = false;
+    });
+  });
 
   function axisInterval(peak) {
     const scale = peak > 0 && peak < 1 ? peak / 4 : Math.max(1, peak / 4);
@@ -316,8 +360,9 @@
       dots.append(button);
       return { page, button };
     });
+    let index = 0;
     function selectPage() {
-      const index = Math.max(0, Math.min(controls.length - 1, Math.round(rail.scrollLeft / rail.clientWidth) || 0));
+      index = Math.max(0, Math.min(controls.length - 1, Math.round(rail.scrollLeft / rail.clientWidth) || 0));
       controls.forEach(({ page, button }, position) => {
         page.setAttribute('aria-hidden', String(position !== index));
         button.setAttribute('aria-pressed', String(position === index));
@@ -325,7 +370,22 @@
     }
     rail.addEventListener('scroll', selectPage, { passive: true });
     selectPage();
-    carousel.append(rail, dots);
+    const arrows = element('div', null, 'statistics-pagination-arrows');
+    for (const [step, name] of [[-1, '上一页'], [1, '下一页']]) {
+      const button = element('button');
+      button.type = 'button';
+      button.setAttribute('aria-label', label + name);
+      const icon = svgElement('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+      icon.append(svgElement('path', {
+        d: step < 0 ? 'M15 5l-7 7 7 7' : 'M9 5l7 7-7 7',
+        fill: 'none', stroke: 'currentColor', 'stroke-width': 2,
+        'stroke-linecap': 'round', 'stroke-linejoin': 'round'
+      }));
+      button.append(icon);
+      button.onclick = () => controls[(index + step + controls.length) % controls.length].button.click();
+      arrows.append(button);
+    }
+    carousel.append(rail, dots, arrows);
     return carousel;
   }
 
@@ -644,11 +704,11 @@
       try {
         const current = await api('statistics/live');
         if (!grid.isConnected) return;
-        const {pending,reports,waits} = current;
+        const {pending,reports} = current;
         updateReportAlert?.(reports);
         function pendingMetric(key,label,count) {
           const cell = metric(label,count);
-          const section = pendingSection(key,reports);
+          const section = pendingSection(key);
           if (section) {
             const link = element('a','处理 →','statistics-go');
             link.href = '/admin/'+section+'?state=0';
@@ -657,12 +717,20 @@
           }
           return cell;
         }
-        const waiting = metric('最长等待',0);
-        waiting.querySelector('.statistics-metric-value').textContent = duration(waits.longest);
+        const counts = new Map(reports.map(report => [report.type, report.count]));
+        const overdue = new Map(reports.map(report => [report.type, report.overdue]));
         liveCards.replaceChildren(pendingMetric('videos','待审视频',pending.videos),
           pendingMetric('profiles','待审资料',pending.profiles),
-          pendingMetric('reports','待处理举报',reports.reduce((n,x)=>n+x.count,0)),waiting);
-        const counts = new Map(reports.map(report => [report.type, report.count]));
+          queueMetric('待处理举报', reportTypes.map(([type, label, color]) => ({
+            label: label + '举报', color, count: counts.get(type) || 0, queue: pendingSection('reportType', type)
+          }))),
+          queueMetric('超时待处理', [
+            { label: '视频审核', color: '#389be2', count: pending.overdueVideos, queue: pendingSection('videos') },
+            { label: '资料审核', color: '#29b697', count: pending.overdueProfiles, queue: pendingSection('profiles') },
+            ...reportTypes.map(([type, label, color]) => ({
+              label: label + '举报', color, count: overdue.get(type) || 0, queue: pendingSection('reportType', type)
+            }))
+          ], true));
         distribution(reportPanel.body, '待处理总计', reportTypes.map(([type, label, color, activeColor]) => ({
           label, color, activeColor, count: counts.get(type) || 0, unit: '件', suffix: '举报'
         })));

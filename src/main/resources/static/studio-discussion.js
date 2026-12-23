@@ -218,8 +218,9 @@ async function studioDiscussion(bullet) {
   }
 
   function danmakuLink(item) {
-    const linkText = link('/video/' + item.video,item.text,'dm-content');
     const style = item.danmaku;
+    const query = new URLSearchParams({ danmaku: item.id, at: style.timestamp });
+    const linkText = link('/video/' + item.video + '?' + query,item.text,'dm-content');
     const tip = node('div','dm-tip');
     tip.hidden = true;
     tip.id = 'dm-tip-' + item.id;

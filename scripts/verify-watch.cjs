@@ -5,6 +5,7 @@ class Element {
   style = { setProperty(key,value) { this[key] = value; } };
   constructor() { this.hidden = false; this.value = 0; this.children = []; this.dataset = {}; this.listeners = {}; this.attributes = {}; this.classes=new Set(); this.classList = { add:v=>this.classes.add(v), remove:v=>this.classes.delete(v), contains:v=>this.classes.has(v), toggle:(v,force)=>{const next=force===undefined?!this.classes.has(v):force;next?this.classes.add(v):this.classes.delete(v);return next;} }; }
   show() { this.open = true; }
+  showModal() { this.open = true; }
   focus() {}
   close() { this.open = false; this.emit('close'); }
   after() {}
@@ -90,6 +91,38 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   assert.equal(sidebar.el('video-meta').children.at(-1).textContent, '含AI生成内容');
   assert.equal((await setup(new Map(), undefined, {statement:1})).el('video-meta').children.length, 3);
   const sidebarRows = sidebar.el('danmaku-list');
+  assert.equal(sidebar.el('dm-list-delete').hidden,true);
+  const uploader = await setup(new Map(),undefined,{}, {account:{uid:'1'}});
+  const trash = uploader.el('dm-list-delete'), confirmation = uploader.el('dm-delete-dialog');
+  const dmRows = uploader.el('danmaku-list').children;
+  const deletedIds = () => uploader.interactionCalls.filter(call=>call[1]==='DELETE').map(call=>call[0]);
+  assert.equal(trash.hidden,false);
+  trash.emit('mouseenter');
+  assert.equal(uploader.el('sender-tooltip').textContent,'删除选中弹幕(按住Ctrl可多选)');
+  trash.onclick();
+  assert.ok(!confirmation.open);
+  dmRows[0].emit('click',{});
+  dmRows[1].emit('click',{});
+  assert.ok(!dmRows[0].classes.has('dm-picked') && dmRows[1].classes.has('dm-picked'));
+  dmRows[2].emit('click',{ctrlKey:true});
+  dmRows[2].emit('click',{ctrlKey:true});
+  assert.ok(!dmRows[2].classes.has('dm-picked'));
+  dmRows[0].emit('click',{ctrlKey:true});
+  trash.onclick();
+  assert.match(uploader.el('dm-delete-message').textContent,/2 条弹幕/);
+  uploader.el('dm-delete-cancel').onclick();
+  assert.deepEqual(deletedIds(),[]);
+  trash.onclick();
+  await uploader.el('dm-delete-confirm').onclick();
+  assert.deepEqual(deletedIds(),['/discussion/danmaku/2','/discussion/danmaku/1']);
+  assert.deepEqual(Array.from(uploader.el('danmaku-list').children,r=>r.children[1].textContent),['C']);
+  assert.equal(trash.getAttribute('aria-disabled'),'true');
+  uploader.el('danmaku-list').children[0].emit('click',{});
+  trash.onclick();
+  uploader.pageEvent('accountchange',{detail:{uid:'7'}});
+  assert.ok(trash.hidden && !confirmation.open);
+  await uploader.el('dm-delete-confirm').onclick();
+  assert.equal(deletedIds().length,2);
   const contextClick = index => {
     let prevented = false;
     sidebarRows.children[index].emit('contextmenu', {clientX: 240, clientY: 180, preventDefault(){prevented=true;}});
@@ -255,6 +288,19 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   }
   console.log('PASS: rolling clearance, equal rolling speed, fixed lanes and release on animation end');
 
+  const targetHooks = {};
+  const linked = await setup(new Map(), undefined, {}, {
+    search:'?danmaku=82&at=31', hooks:targetHooks, danmakuRows:[
+      {id:'81',userId:'7',content:'same',timestamp:31},
+      {id:'82',userId:'8',content:'same',timestamp:31}
+    ]
+  });
+  assert.equal(linked.p.currentTime,31);
+  assert.equal(targetHooks.resumeHistory,false);
+  assert.equal(linked.el('danmaku-panel').open,true);
+  const linkedRows = linked.el('danmaku-list').children;
+  assert.equal(linkedRows[0].classList.contains('linked-danmaku'),false);
+  assert.equal(linkedRows[1].classList.contains('linked-danmaku'),true);
   const jump = await setup(new Map(), undefined, {}, {danmakuRows: [
     {id:'81',userId:'8',content:'Recent',timestamp:11,mode:'scroll'},
     {id:'82',userId:'8',content:'Rolling',timestamp:10,mode:'scroll'},

@@ -117,8 +117,9 @@ class AdminStatisticsController {
     }
 
 
+    static final String OVERDUE_CUTOFF = "(CURRENT_TIMESTAMP - INTERVAL 24 HOUR)";
     private static final String AUDITS = """
-            SELECT a.AuditStatus, a.AuditTime, COALESCE(v.SubmitTime, u.SubmitTime) submitted
+            SELECT a.TargetType, a.AuditStatus, a.AuditTime, COALESCE(v.SubmitTime, u.SubmitTime) submitted
             FROM audittable a
             LEFT JOIN videopendingaudittable v ON a.TargetType=1 AND a.TargetID=v.PendingAuditID
             LEFT JOIN userprofileaudittable u ON a.TargetType=0 AND a.TargetID=u.UserProfileAuditID
@@ -129,33 +130,30 @@ class AdminStatisticsController {
         access.current(request);
         var pending = db.queryForObject("""
                 SELECT COUNT(CASE WHEN TargetType=1 THEN 1 END) videos,
-                       COUNT(CASE WHEN TargetType=0 THEN 1 END) profiles
-                FROM audittable WHERE AuditStatus=0
-                """, Map.of(), (rs, row) -> new PendingAudits(rs.getLong("videos"), rs.getLong("profiles")));
+                       COUNT(CASE WHEN TargetType=0 THEN 1 END) profiles,
+                       COUNT(CASE WHEN TargetType=1 AND submitted < %s THEN 1 END) overdueVideos,
+                       COUNT(CASE WHEN TargetType=0 AND submitted < %s THEN 1 END) overdueProfiles
+                FROM (%s) tasks WHERE AuditStatus=0
+                """.formatted(OVERDUE_CUTOFF, OVERDUE_CUTOFF, AUDITS), Map.of(),
+                (rs, row) -> new PendingAudits(rs.getLong("videos"), rs.getLong("profiles"),
+                        rs.getLong("overdueVideos"), rs.getLong("overdueProfiles")));
         // Urgency uses the object's lifetime count, while the workload includes only open reports.
         var reports = db.query("""
-                SELECT TargetType, SUM(waiting) amount,
+                SELECT TargetType, SUM(waiting) amount, SUM(overdue) overdueCount,
                        SUM(IF(total>100,waiting,0)) urgentReports,
                        SUM(total>100) urgentObjects
                 FROM (
-                    SELECT r.TargetType,r.TargetID,COUNT(*) total,SUM(r.Status=0) waiting
+                    SELECT r.TargetType,r.TargetID,COUNT(*) total,SUM(r.Status=0) waiting,
+                           SUM(IF(r.Status=0 AND r.ReportTime < %s,1,0)) overdue
                     FROM reporttable r WHERE %s
                     GROUP BY r.TargetType,r.TargetID HAVING SUM(r.Status=0)>0
                 ) queue
                 GROUP BY TargetType ORDER BY TargetType
-                """.formatted(REPORT_TARGETS), Map.of(),
+                """.formatted(OVERDUE_CUTOFF, REPORT_TARGETS), Map.of(),
                 (rs, row) -> new PendingReport(rs.getInt("TargetType"), rs.getLong("amount"),
-                        rs.getLong("urgentReports"), rs.getLong("urgentObjects")));
-        var waits = db.queryForMap("""
-                SELECT COALESCE(MAX(minutes),0) longest
-                FROM (
-                    SELECT TIMESTAMPDIFF(MINUTE, submitted, :now) minutes FROM (%s) tasks WHERE AuditStatus=0
-                    UNION ALL
-                    SELECT TIMESTAMPDIFF(MINUTE, r.ReportTime, :now) FROM reporttable r WHERE r.Status=0 AND %s
-                ) queue
-                """.formatted(AUDITS, REPORT_TARGETS), Map.of("now", java.time.LocalDateTime.now(ZoneId.of("Asia/Shanghai"))));
+                        rs.getLong("urgentReports"), rs.getLong("urgentObjects"), rs.getLong("overdueCount")));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(Map.of("pending", pending, "reports", reports, "waits", waits));
+                .body(Map.of("pending", pending, "reports", reports));
     }
 
     // Keep all selectable event sources server-side. Only surviving records are counted.
@@ -344,8 +342,8 @@ class AdminStatisticsController {
     record Dashboard(Map<String, Object> insights, Map<String, Long> totals,
                      List<Period> periods, List<GrowthHour> growthHours, List<PopularVideo> popular, Audience audience, List<VideoTag> tags) {}
     record GrowthHour(int hour, Map<String, Long> metrics) {}
-    record PendingAudits(long videos, long profiles) {}
-    record PendingReport(int type, long count, long urgentReports, long urgentObjects) {}
+    record PendingAudits(long videos, long profiles, long overdueVideos, long overdueProfiles) {}
+    record PendingReport(int type, long count, long urgentReports, long urgentObjects, long overdue) {}
     record Period(LocalDate date, Map<String, Long> metrics) {}
     record PopularVideo(String id, String title, String author, String category, long plays) {}
     record Audience(long platformUsers, long viewers, Map<Integer, Long> gender, Map<String, Long> age, List<ViewingHour> hours) {}
