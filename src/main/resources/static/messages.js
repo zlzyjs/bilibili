@@ -99,6 +99,21 @@
     }, 'mc-dialog-confirm');
   }
 
+  let centerToastTimer;
+  function centerToast(message) {
+    let toast = document.getElementById('mc-center-toast');
+    if (!toast) {
+      toast = node('p', 'mc-toast mc-center-toast');
+      toast.id = 'mc-center-toast';
+      toast.setAttribute('role', 'status');
+      document.body.append(toast);
+    }
+    clearTimeout(centerToastTimer);
+    toast.textContent = message;
+    toast.hidden = false;
+    centerToastTimer = setTimeout(() => { toast.hidden = true; }, 3000);
+  }
+
   function zoomImage(src) {
     let mask = el('mc-lightbox');
     if (!mask) {
@@ -932,36 +947,11 @@
     let offset = 0;
     let loading = false;
     let hasMore = true;
-    let muted = false;
     section.append(list, loadingNote);
     const loadNearBottom = () => {
       if (section.isConnected && section.scrollHeight - section.scrollTop - section.clientHeight < 160) loadNext();
     };
     section.addEventListener('scroll', loadNearBottom, { passive: true });
-
-    const showMuted = () => {
-      hasMore = false;
-      loadingNote.hidden = true;
-      list.replaceChildren();
-      pruneGroups();
-      const note = node('p', 'mc-auto-load', '已不再接收收到的赞通知');
-      const resume = button('恢复通知', async () => {
-        resume.disabled = true;
-        try {
-          await inbox('/events/' + category + '/mute', 'DELETE');
-          muted = false;
-          note.remove();
-          offset = 0;
-          hasMore = true;
-          await loadNext();
-        } catch (error) {
-          status.textContent = error.message;
-          resume.disabled = false;
-        }
-      }, 'mc-text-button');
-      note.append(' ', resume);
-      list.append(note);
-    };
 
     function eventRow(event) {
       const item = node('article', category === 'system' ? 'mc-system' : 'mc-event');
@@ -1039,18 +1029,15 @@
         actions.append(remove);
       }
       if (category === 'likes') {
-        const mute = button('不再通知', async () => {
-          mute.disabled = true;
-          status.textContent = '';
-          try {
-            await inbox('/events/' + category + '/mute', 'POST', {});
-            muted = true;
-            showMuted();
+        const mute = button('不再通知', () => {
+          mcConfirm('提示', '确定以后不再接收这条' + (kind[event.kind] || '内容') + '的点赞通知吗？', async () => {
+            await inbox('/events/likes/' + encodeURIComponent(event.id) + '/mute', 'POST', {});
+            item.remove();
+            pruneGroups();
+            if (!list.querySelector('.mc-event')) list.append(empty('暂无' + tabs[category], 'notice'));
             refreshUnread();
-          } catch (error) {
-            status.textContent = error.message;
-            mute.disabled = false;
-          }
+            centerToast('以后将不再接受该通知');
+          }, '确认');
         }, 'mc-text-button mc-event-delete');
         actions.append(mute);
       }
@@ -1063,7 +1050,7 @@
     }
 
     async function loadNext() {
-      if (loading || !hasMore || muted || !stillCurrent()) return;
+      if (loading || !hasMore || !stillCurrent()) return;
       loading = true;
       loadingNote.hidden = false;
       try {
@@ -1087,12 +1074,8 @@
       } catch (error) { if (stillCurrent()) status.textContent = error.message; }
       finally { loading = false; loadingNote.hidden = true; }
     }
-    if (category === 'likes') {
-      try { muted = await inbox('/events/' + category + '/muted'); } catch {}
-      if (!stillCurrent()) return;
-    }
-    if (muted) showMuted(); else await loadNext();
-    if (stillCurrent() && !muted && !status.textContent) {
+    await loadNext();
+    if (stillCurrent() && !status.textContent) {
       inbox('/events/' + category + '/read', 'POST', {}).then(refreshUnread).catch(() => {});
     }
   }

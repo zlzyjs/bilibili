@@ -234,3 +234,4 @@ html:has(body.message-center-page){scrollbar-gutter:auto}
 .mc-msg-action{padding:7px 12px;border:0;border-radius:4px;background:none;color:#18191c;text-align:left;white-space:nowrap;font:inherit;font-size:14px;line-height:1.4;cursor:pointer}
 .mc-msg-action:hover{color:var(--mc-accent)}
 .mc-toast{position:absolute;left:50%;top:50%;z-index:20;transform:translate(-50%,-50%);margin:0;padding:10px 16px;border-radius:8px;background:#24272e;color:#fff;font-size:14px;white-space:nowrap;pointer-events:none}
+.mc-toast.mc-center-toast{position:fixed;z-index:100}

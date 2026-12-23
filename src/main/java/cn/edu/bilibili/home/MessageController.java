@@ -156,29 +156,11 @@ class MessageController {
         events.delete(user(request, true), category, id);
     }
 
-    @PostMapping("/events/{category}/mute")
+    @PostMapping("/events/likes/{id}/mute")
     @ResponseStatus(NO_CONTENT)
-    void muteEvents(@PathVariable String category, HttpServletRequest request) {
-        checkMute(category);
-        events.mute(user(request, true), category);
-    }
-
-    @DeleteMapping("/events/{category}/mute")
-    @ResponseStatus(NO_CONTENT)
-    void unmuteEvents(@PathVariable String category, HttpServletRequest request) {
-        checkMute(category);
-        events.unmute(user(request, true), category);
-    }
-
-    @GetMapping("/events/{category}/muted")
-    boolean muted(@PathVariable String category, HttpServletRequest request) {
-        checkCategory(category);
-        return category.equals("likes") && events.muted(user(request, false), category);
-    }
-
-    private static void checkMute(String category) {
-        checkCategory(category);
-        if (!category.equals("likes")) throw new ResponseStatusException(BAD_REQUEST, "该通知不支持设置不再通知");
+    void muteLike(@PathVariable String id, HttpServletRequest request) {
+        if (!id.matches("like:[0-3]:[0-9]{1,20}:[0-9]{1,20}")) throw new ResponseStatusException(BAD_REQUEST, "无效的通知编号");
+        events.suppressLike(user(request, true), id);
     }
 
     private String user(HttpServletRequest request, boolean write) {
