@@ -590,6 +590,7 @@ class AdminController {
                             if(references>0)throw fail(HttpStatus.CONFLICT,"该分区仍有视频，请先通过「查看视频」将视频移至其他分区后再删除");
                             String name=scalar("SELECT COALESCE(CategoryName,'未知分区') FROM videocategorytable WHERE CategoryID=?",id);
                             AdminOperationLogs.describe(r,"删除视频分区「{}」",name);
+                            access.removeCategoryPermission(Long.parseLong(id));
                             db.update("DELETE FROM videocategorytable WHERE CategoryID=?",id);
                         }else if(id.isEmpty()){
                             String name=text(b,"CategoryName",80);
