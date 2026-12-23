@@ -503,6 +503,10 @@ class AdminController {
                 operation=action.equals("enable")?"enable":"disable";
             }else operation=id.isEmpty()?"create":"edit";
         }
+        else if(section.equals("users")){
+            if(!action.equals("enable")||id.isEmpty())throw fail(HttpStatus.BAD_REQUEST,"请选择要启用的用户");
+            operation="enable";
+        }
         else operation=action.equals("delete")?"delete":id.isEmpty()?"create":"edit";
         if(section.equals("videos")&&!id.isEmpty())
             requireCategory(admin,scalar("SELECT p.CategoryID FROM audittable a JOIN videopendingaudittable p ON p.PendingAuditID=a.TargetID WHERE a.TargetType=1 AND a.AuditID=?",id));
@@ -514,7 +518,8 @@ class AdminController {
             }else requireCategory(admin,id);
         }
         r.setAttribute("log.action",operation+" id="+id+" result="+b.getOrDefault("result",""));
-        access.require(admin,section,operation);
+        if(section.equals("users"))access.require(admin,"report-users","remove");
+        else access.require(admin,section,operation);
 
         try{
             if(section.equals("profiles")||section.equals("videos")||TARGETS.containsKey(section)){
@@ -565,6 +570,11 @@ class AdminController {
                 }
             }else tx.executeWithoutResult(status->{
                 switch(section){
+                    case "users"->{
+                        if(db.update("UPDATE usertable SET AccountStatus='active' WHERE UID=? AND AccountStatus='banned'",id)!=1)
+                            throw fail(HttpStatus.CONFLICT,"用户不存在或当前未被禁用，请刷新检查");
+                        AdminOperationLogs.describe(r,"启用用户「{}」的账号",scalar("SELECT Name FROM usertable WHERE UID=?",id));
+                    }
                     case "profile"->{
                         String next=text(b,"Name",16),old=scalar("SELECT Name FROM usertable WHERE UID=?",admin);
                         if(old.equals(next))AdminOperationLogs.describe(r,"保存个人资料，昵称未变更");

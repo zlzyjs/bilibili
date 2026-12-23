@@ -43,6 +43,7 @@
   }
   const pageIds={users:110,profiles:120,'report-users':130,'video-list':240,videos:210,'report-videos':220,categories:230,'report-danmaku':310,'report-comments':320,'report-replies':330,roles:410,grants:420,'report-types':430};
   function can(action){if(section==='profile')return true;const offsets={create:1,edit:2,delete:3,approve:1,reject:2,keep:1,remove:2,enable:3,disable:4};return (account.permissionIds||[]).map(Number).includes(pageIds[section]+(offsets[action]||0));}
+  function canEnableUser(){return section==='users'&&(account.permissionIds||[]).map(Number).includes(pageIds['report-users']+2);}
   const reportTargets=['视频','弹幕','评论','回复','私信','用户'];
   function format(k,v){
     if(k==='ReportCount')return v+' 次';
@@ -940,6 +941,7 @@
       else reason.append('—');
       const actions=node('div',null,'row-actions');
       if(manage&&!banned)actions.append(button(Number(row.IsAdmin)?'配置授权':'设为管理员',()=>navigate('grants',{uid:row.UID})));
+      if(banned&&canEnableUser())actions.append(button('启用',()=>confirmAction(row,'enable-user')));
       cells(body,name,row.Phone,row.LevelName || '—',reason,...(manage?[actions]:[]));
     }
   }
@@ -1204,9 +1206,10 @@
   }
   function detail(row){
     const title=section==='report-types'?'举报类型详情':section==='video-list'?'视频详情':section==='users'?'用户详情':'记录详情';
-    open(isReviewSection()?reviewTitle(row):title);
-    pending=null;
-    $('admin-save').hidden=true;
+    const canEnable=section==='users'&&row.AccountStatus==='banned'&&canEnableUser();
+    open(isReviewSection()?reviewTitle(row):title,canEnable?'启用账号':'保存修改');
+    pending=canEnable?{id:id(row),action:'enable',section}:null;
+    $('admin-save').hidden=!canEnable;
     $('admin-cancel').textContent='关闭';
     details(row);
   }
@@ -1275,6 +1278,12 @@
     });
   }
   function confirmAction(row,action){
+    if(section==='users'&&action==='enable-user'){
+      open('启用账号','确认启用');
+      pending={id:id(row),action:'enable',section};
+      context(row.Name,'启用后，该用户可以重新登录并使用账号。');
+      return;
+    }
     if(section==='categories'&&action==='delete'){
       open('删除分区','确认删除',true);
       pending={id:id(row),action,section};
