@@ -102,7 +102,7 @@ window.AdminRoles = async function(root, section, api, notice, isCurrent=()=>tru
           };
         }
         check.onchange=()=>{
-          if(!check.checked)for(const child of children)child.checked=false;
+          for(const child of children)if(!child.disabled)child.checked=check.checked;
           sync();
         };
         if(!children.length)actions.append(el('span','仅查看','rbac-muted'));
