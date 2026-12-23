@@ -53,20 +53,6 @@ class MessageStateStore {
         save();
     }
 
-    void mute(String uid, String category) {
-        dismiss(uid, category, "*");
-    }
-
-    synchronized void unmute(String uid, String category) {
-        Set<String> ids = dismissed.get(key(uid, category));
-        if (ids != null && ids.remove("*")) save();
-    }
-
-    boolean muted(String uid, String category) {
-        Set<String> ids = dismissed.get(key(uid, category));
-        return ids != null && ids.contains("*");
-    }
-
     Set<String> dismissed(String uid, String category) {
         Set<String> ids = dismissed.get(key(uid, category));
         return ids == null ? Set.of() : Set.copyOf(ids);
@@ -94,8 +80,9 @@ class MessageStateStore {
                     String[] parts = name.split("\\.", 4);
                     if (parts.length == 4) {
                         String eventId = new String(Base64.getUrlDecoder().decode(parts[3]), java.nio.charset.StandardCharsets.UTF_8);
-                        dismissed.computeIfAbsent(key(parts[1], parts[2]), ignoredKey -> ConcurrentHashMap.newKeySet())
-                                .add(eventId);
+                        if (!eventId.equals("*"))
+                            dismissed.computeIfAbsent(key(parts[1], parts[2]), ignoredKey -> ConcurrentHashMap.newKeySet())
+                                    .add(eventId);
                     }
                 }
             } catch (RuntimeException ignored) {

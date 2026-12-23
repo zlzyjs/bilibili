@@ -108,27 +108,36 @@ class MessageEvents {
         state.dismiss(uid, category, eventId);
     }
 
-    void mute(String uid, String category) {
-        state.mute(uid, category);
+    void suppressLike(String uid, String eventId) {
+        String[] parts = eventId.split(":", 4);
+        if (parts.length != 4 || !parts[0].equals("like")) return;
+        String kind = switch (parts[1]) {
+            case "0" -> "video";
+            case "1" -> "danmaku";
+            case "2" -> "comment";
+            case "3" -> "reply";
+            default -> null;
+        };
+        if (kind != null) state.dismiss(uid, "likes", targetKey(kind, parts[2]));
     }
 
-    void unmute(String uid, String category) {
-        state.unmute(uid, category);
+    private static String targetKey(String kind, String target) {
+        return "target:" + kind + ":" + target;
     }
 
-    boolean muted(String uid, String category) {
-        return state.muted(uid, category);
+    private static boolean hidden(Set<String> dismissed, String id, String kind, String target) {
+        return dismissed.contains(id) || (kind != null && target != null && dismissed.contains(targetKey(kind, target)));
     }
 
     int unread(String uid, String category) {
-        if (state.muted(uid, category)) return 0;
         LocalDateTime readUntil = state.readUntilOrRegistration(uid, category);
         Set<String> dismissed = state.dismissed(uid, category);
-        List<String> ids = jdbc.sql(events(category) + """
-                SELECT e.id FROM events e
+        List<String[]> rows = jdbc.sql(events(category) + """
+                SELECT e.id,e.kind,e.target FROM events e
                 WHERE e.sentAt > :readUntil
-                """).param("uid", uid).param("readUntil", readUntil).query(String.class).list();
-        return (int) ids.stream().filter(id -> !dismissed.contains(id)).count();
+                """).param("uid", uid).param("readUntil", readUntil)
+                .query((rs, row) -> new String[]{rs.getString("id"), rs.getString("kind"), rs.getString("target")}).list();
+        return (int) rows.stream().filter(row -> !hidden(dismissed, row[0], row[1], row[2])).count();
     }
 
     void markRead(String uid, String category) {
@@ -136,7 +145,6 @@ class MessageEvents {
     }
 
     List<Event> list(String uid, String category, int offset) {
-        if (state.muted(uid, category)) return List.of();
         Set<String> dismissed = state.dismissed(uid, category);
         List<Event> events = jdbc.sql(events(category) + """
                 SELECT e.*, EXISTS(SELECT 1 FROM liketable l WHERE l.UID=CAST(:uid AS UNSIGNED)
@@ -151,7 +159,7 @@ class MessageEvents {
                         rs.getString("kind"), rs.getString("target"), rs.getString("body"), rs.getString("context"),
                         rs.getObject("sentAt", LocalDateTime.class), rs.getString("video"), rs.getBoolean("liked"),
                         rs.getString("contextKind"), rs.getString("contextTarget"), rs.getInt("likers"))).list();
-        return events.stream().filter(event -> !dismissed.contains(event.id())).skip(offset).limit(40).toList();
+        return events.stream().filter(event -> !hidden(dismissed, event.id(), event.kind(), event.target())).skip(offset).limit(40).toList();
     }
 
     record Event(String id, String actor, String name, String kind, String target, String body, String context,
