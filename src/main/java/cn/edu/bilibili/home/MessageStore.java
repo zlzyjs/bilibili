@@ -127,12 +127,12 @@ class MessageStore {
                   WHERE %s
                 )
                 SELECT m.peer,u.Name,IF(m.IsRecalled=1,3,m.MessageType),
-                       IF(m.IsRecalled=0 AND m.MessageType=0,m.MessageContent,NULL),m.unread
+                       IF(m.IsRecalled=0 AND m.MessageType=0,m.MessageContent,NULL),m.unread,m.SendTime
                 FROM ranked m LEFT JOIN usertable u ON u.UID=m.peer
                 WHERE m.position=1 ORDER BY m.MessageID DESC LIMIT 50 OFFSET :offset
                 """.formatted(VISIBLE)).param("uid", uid).param("offset", offset)
                 .query((rs, row) -> new Conversation(rs.getString(1), rs.getString(2), rs.getInt(3),
-                        rs.getString(4), rs.getInt(5))).list();
+                        rs.getString(4), rs.getInt(5), rs.getObject(6, LocalDateTime.class))).list();
     }
 
     ThreadView thread(String uid, String peer, String before) {
@@ -227,7 +227,7 @@ class MessageStore {
     }
 
     record Image(String mime, byte[] bytes) {}
-    record Conversation(String uid, String name, int type, String preview, int unread) {}
+    record Conversation(String uid, String name, int type, String preview, int unread, LocalDateTime sentAt) {}
     record Chat(String id, String sender, int type, String text, LocalDateTime sentAt, String videoId,
                 String author, String authorId) {}
     record ThreadView(String name, boolean canSend, String issue, boolean limited, List<Chat> messages,

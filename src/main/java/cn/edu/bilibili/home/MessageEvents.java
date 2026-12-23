@@ -79,6 +79,8 @@ class MessageEvents {
                 SELECT CAST(NotificationID AS CHAR) AS id,NULL AS actor,NULL AS kind,NULL AS target,
                        NotificationContent AS body,NULL AS context,NotificationTime AS sentAt,NULL AS video,1 AS likers
                 FROM systemnotificationtable WHERE ReceiverUID=CAST(:uid AS UNSIGNED) AND NOT %s
+                  AND NotificationContent NOT LIKE CONCAT('昵称修改审核通过',CHAR(37))
+                  AND NotificationContent NOT LIKE CONCAT('资料审核未通过',CHAR(37))
                 """.formatted(LEGACY_MENTION);
             default -> throw new IllegalArgumentException(category);
         };
