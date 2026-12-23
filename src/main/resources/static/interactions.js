@@ -1203,8 +1203,29 @@ function setupNavSearchHistory() {
   const status = node('p');
   status.setAttribute('role', 'status');
   const list = node('ul');
-  panel.append(header, status, list);
+  list.id = 'home-search-history-list';
+  const more = node('button', 'home-search-history-more');
+  more.type = 'button';
+  more.hidden = true;
+  more.setAttribute('aria-controls', list.id);
+  let expanded = false;
+  function updateRows() {
+    if (panel.hidden) return;
+    const items = [...list.children];
+    items.forEach(item => { item.hidden = false; });
+    const itemTops = items.map(item => item.offsetTop);
+    const rowTops = [...new Set(itemTops)].sort((a, b) => a - b);
+    more.hidden = rowTops.length <= 2;
+    more.textContent = expanded ? '收起' : '展开更多';
+    more.setAttribute('aria-expanded', String(expanded));
+    if (!expanded && rowTops.length > 2) {
+      items.forEach((item, index) => { item.hidden = itemTops[index] >= rowTops[2]; });
+    }
+  }
+  more.onclick = () => { expanded = !expanded; updateRows(); };
+  panel.append(header, status, list, more);
   form.append(panel);
+  new ResizeObserver(updateRows).observe(form);
 
   let request = 0;
   function showStatus(message) {
@@ -1243,6 +1264,7 @@ function setupNavSearchHistory() {
     const uid = currentAccount?.uid;
     list.replaceChildren();
     clear.hidden = true;
+    more.hidden = true;
     showStatus(uid ? '正在加载…' : '登录后可查看搜索历史');
     if (!uid) return;
     try {
@@ -1251,6 +1273,7 @@ function setupNavSearchHistory() {
       list.replaceChildren(...rows.map(value => historyItem(value, uid)));
       clear.hidden = !rows.length;
       showStatus(rows.length ? '' : '暂无搜索记录');
+      updateRows();
     } catch {
       if (latest === request) showStatus('暂时无法加载搜索历史');
     }
@@ -1259,6 +1282,7 @@ function setupNavSearchHistory() {
   function open() {
     if (!panel.hidden) return;
     panel.hidden = false;
+    expanded = false;
     loadHistory();
   }
 
@@ -1283,6 +1307,7 @@ function setupNavSearchHistory() {
     if (!form.contains(event.target)) close();
   });
   window.addEventListener('accountchange', () => {
+    expanded = false;
     if (!panel.hidden) loadHistory();
   });
 }

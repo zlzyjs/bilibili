@@ -40,18 +40,23 @@ svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7;stroke
 .navbar > .search>button{width:36px}
 .navbar > .search:has(>.home-search-history:not([hidden])){border-color:var(--line);border-bottom-color:transparent;border-radius:8px 8px 0 0;background:#fff}
 .search:has(>.home-search-history){position:relative}
-.home-search-history{position:absolute;z-index:10;top:100%;left:-1px;right:-1px;max-height:min(320px,65vh);overflow:auto;padding:14px 16px 16px;border:1px solid var(--line);border-top:0;border-radius:0 0 10px 10px;background:#fff;box-shadow:0 8px 16px -5px #18191c30}
+.home-search-history{position:absolute;z-index:10;top:100%;left:-1px;right:-1px;max-height:min(480px,65vh);overflow:auto;padding:16px;border:1px solid var(--line);border-top:0;border-radius:0 0 8px 8px;background:#fff;box-shadow:0 8px 16px -5px #18191c30}
 .home-search-history-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px}
 .home-search-history h2{margin:0;font-size:16px;font-weight:500;line-height:22px}
-.home-search-history-header button{width:auto;height:22px;padding:0 2px;color:#626a73;font-size:12px;line-height:20px}
-.home-search-history-header button:hover{background:none;color:#007ca8}
+.search .home-search-history-header button{display:inline-flex;align-items:center;justify-content:center;width:auto;height:auto;padding:0;border-radius:0;color:var(--muted);font-size:12px;line-height:22px}
+.search .home-search-history-header button:hover{background:none;color:var(--blue)}
 .home-search-history p{margin:0;color:#626a73;font-size:12px;line-height:20px}
-.home-search-history ul{display:flex;flex-wrap:wrap;gap:10px;margin:0;padding:0;list-style:none}
-.home-search-history li{display:flex;align-items:center;min-width:0;max-width:min(132px,100%);min-height:30px;border-radius:8px;background:#eef4f7}
-.home-search-history li a{min-width:0;overflow:hidden;padding:5px 4px 5px 10px;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:20px}
-.home-search-history li a:hover,.home-search-history li button:hover{color:#007ca8}
-.home-search-history li button{width:22px;height:26px;flex:none;margin-right:2px;color:#626a73;font-size:16px;line-height:1}
-@media(hover:hover){.home-search-history li:not(:hover):not(:focus-within) button{opacity:0}}
+.home-search-history ul{position:relative;display:flex;flex-wrap:wrap;gap:10px;margin:0;padding:0;list-style:none}
+.home-search-history li{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;max-width:min(116px,100%);height:30px;border-radius:4px;background:var(--wash)}
+.home-search-history li a{display:block;min-width:0;overflow:hidden;padding:0 10px;text-align:center;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:30px}
+.home-search-history li a:hover{color:var(--blue)}
+.search .home-search-history li button{position:absolute;top:-5px;right:-5px;display:flex;align-items:center;justify-content:center;width:14px;height:14px;padding:0;border-radius:50%;background:#c9ccd0;color:#fff;font-size:12px;line-height:1}
+.search .home-search-history li button:hover{background:var(--muted)}
+@media(hover:hover){.home-search-history li:not(:hover):not(:focus-within) button{visibility:hidden}}
+.search .home-search-history-more{display:flex;align-items:center;justify-content:center;gap:5px;width:100%;height:22px;margin-top:10px;padding:0;border-radius:0;background:none;color:var(--blue);font-size:12px;line-height:22px}
+.search .home-search-history-more:hover{background:none}
+.home-search-history-more::after{content:"";width:7px;height:7px;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:translateY(-2px) rotate(45deg)}
+.home-search-history-more[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
 .navbar .login{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:50%;background:var(--blue);color:white}
 .nav-item{min-width:32px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px}
 .nav-item:is([data-interaction="messages"],[data-interaction="favorites"],[data-interaction="history"])>svg{width:22px;height:22px}

@@ -746,7 +746,7 @@ class InteractionController {
                     SELECT SearchContent,SearchTime,SearchID,
                            ROW_NUMBER() OVER(PARTITION BY SearchContent ORDER BY SearchTime DESC,SearchID DESC) AS entry_rank
                     FROM searchhistorytable WHERE UID=CAST(:uid AS UNSIGNED)
-                ) recent WHERE entry_rank=1 ORDER BY SearchTime DESC,SearchID DESC LIMIT 20
+                ) recent WHERE entry_rank=1 ORDER BY SearchTime DESC,SearchID DESC LIMIT 50
                 """).param("uid", read(request).uid()).query(String.class).list();
     }
 
