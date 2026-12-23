@@ -413,7 +413,7 @@
 
     if (peer === 'community') {
       const heading = node('div', 'mc-chat-title mc-community-head');
-      heading.append(link(url('chat'), '会话列表', 'mc-chat-back'), node('span', 'mc-community-title', '社区中心'));
+      heading.append(link(url('chat'), '会话列表', 'mc-chat-back'), node('span', 'mc-community-title', '权益中心'));
       const history = node('div', 'mc-history mc-community-history');
       const feed = node('div', 'mc-community-notices');
       history.append(feed);
@@ -428,13 +428,19 @@
         loaded = true;
         signature = next;
         feed.replaceChildren(...notices.map(noticeCard));
-        if (!notices.length) feed.append(empty('暂无举报进展反馈', 'notice'));
+        if (!notices.length) feed.append(empty('暂无权益通知', 'notice'));
         history.scrollTop = history.scrollHeight;
         refreshUnread();
       }
       function noticeCard(item) {
         const block = node('div', 'mc-community-item');
         block.append(node('time', 'mc-community-time', chatTime(item.sentAt)));
+        if (item.type === 'audit') {
+          const card = node('article', 'mc-community-card mc-audit-card');
+          card.append(node('h3', '', item.title), node('p', 'mc-audit-text', item.content));
+          block.append(card);
+          return block;
+        }
         const card = node('article', 'mc-community-card');
         card.append(node('h3', '', '举报进展反馈'));
         const fields = node('dl', 'mc-community-fields');

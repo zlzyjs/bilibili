@@ -557,18 +557,6 @@ class AdminController {
                             SELECT p.UID,?,'修改昵称退回' FROM audittable a JOIN userprofileaudittable p ON p.UserProfileAuditID=a.TargetID
                             WHERE a.TargetType=0 AND a.AuditID=?
                             """,AccountCenterController.RENAME_COST,id);
-                    if(result==1)db.update("""
-                            INSERT INTO systemnotificationtable(ReceiverUID,NotificationContent)
-                            SELECT p.UID,CONCAT('昵称修改审核通过，你的昵称已更新为「',p.Name,'」')
-                            FROM userprofileaudittable p JOIN audittable a
-                              ON a.TargetType=0 AND a.TargetID=p.UserProfileAuditID
-                            WHERE a.AuditID=?""",id);
-                    else db.update("""
-                            INSERT INTO systemnotificationtable(ReceiverUID,NotificationContent)
-                            SELECT p.UID,CONCAT('资料审核未通过，原因：',?)
-                            FROM userprofileaudittable p JOIN audittable a
-                              ON a.TargetType=0 AND a.TargetID=p.UserProfileAuditID
-                            WHERE a.AuditID=?""",reason,id);
                 }else{
                     String title=scalar("SELECT p.VideoTitle FROM audittable a JOIN videopendingaudittable p ON p.PendingAuditID=a.TargetID WHERE a.TargetType=1 AND a.AuditID=?",id);
                     if(result==1)AdminOperationLogs.describe(r,"通过视频《{}》的投稿审核，审核意见：{}",title,reason);
