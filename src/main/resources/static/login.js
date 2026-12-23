@@ -519,7 +519,7 @@ el('card-logout').onclick = (event) => doLogout(event.currentTarget);
 
 window.addEventListener('pageshow', (event) => { if (event.persisted) refreshAccount(); });
 const registrationPage = ['/service/注册', '/service/' + encodeURIComponent('注册')].includes(path);
-const studioLogin = path === '/' && new Map([['1', '/studio'], ['upload', '/studio/upload']])
+const studioLogin = path === '/' && new Map([['1', '/studio'], ['upload', '/studio/upload?new=1']])
   .get(new URLSearchParams(location.search).get('studio-login'));
 refreshAccount().then(() => {
   if (new URLSearchParams(location.search).get('admin-login') === '1') {

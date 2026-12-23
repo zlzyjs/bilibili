@@ -420,6 +420,11 @@ async function uploadVideo() {
       status.textContent = '请选择不超过 5 GB 的 MP4 视频。';
       return;
     }
+    const uploadLocation = new URL(location.href);
+    if (uploadLocation.searchParams.has('new')) {
+      uploadLocation.searchParams.delete('new');
+      history.replaceState(null, '', uploadLocation.pathname + uploadLocation.search);
+    }
     selectionVersion++;
     if (source) URL.revokeObjectURL(source);
     if (!title.value || title.value === selected?.name.replace(/\.mp4$/i, '').slice(0, 80)) {
@@ -1034,7 +1039,6 @@ function uploadSubmissionComplete(token, payload, csrf) {
   illustration.width = 180;
   illustration.height = 190;
   const tab = group('upload-tabs', node('span', 'upload-active-tab', '视频投稿'));
-  for (const text of ['短剧投稿', '专栏投稿', 'UP动画', '互动视频投稿']) tab.append(node('span', 'upload-other-tab', text));
   const actions = group('upload-success-actions',
     link('/studio/videos?state=pending', '查看进度', 'studio-btn'),
     link('/studio/upload?new=1', '再投一个', 'studio-btn studio-primary'));

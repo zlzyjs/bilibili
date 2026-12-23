@@ -916,7 +916,7 @@ function pickStudioCollectionVideos(item, onAdded = () => refresh(studioCollecti
   const input = node('input','studio-input'); input.type='search'; input.maxLength=80;
   input.placeholder='请输入标题稿件或稿件id，进行搜索'; input.setAttribute('aria-label','搜索稿件标题或编号');
   const searchButton=action('搜索',()=>{}); searchButton.type='submit';
-  search.append(node('span','','选择要添加的稿件'),input,searchButton,link('/studio/upload','去投稿','studio-btn studio-primary'));
+  search.append(node('span','','选择要添加的稿件'),input,searchButton,link('/studio/upload?new=1','去投稿','studio-btn studio-primary'));
   const caption=node('p','studio-episode-caption');
   const list=group('studio-episode-candidates'),selected=group('studio-episode-selected');
   selected.setAttribute('aria-label','已选择的稿件');

@@ -160,6 +160,8 @@ function closing() {
   await reload(true, 'navigate');
   await reload(false, 'reload', true);
   await reload(false, 'navigate', false, '?new=1');
+  await reload(true, 'navigate', false, '?new=1');
+  await reload(true, 'navigate', true, '?new=1');
   await fingerprints();
   await persistence();
   closing();
