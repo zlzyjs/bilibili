@@ -418,10 +418,10 @@ function createSpaceFavorites(content, { folders, subscriptions = [], url, navig
       showSpaceFavoriteMove(move, [...state.selection], selected, finishBatch, refreshOwnFolders);
     }
 
-    async function runBatch(action, message) {
+    async function runBatch(action, message, videoIds = [...state.selection]) {
       batchBar.inert = true;
       try {
-        await interaction(batchPath, 'POST', { action, videoIds: [...state.selection] });
+        await interaction(batchPath, 'POST', { action, videoIds });
         accountNotice(message);
         await finishBatch();
       } catch (error) {
@@ -453,6 +453,52 @@ function createSpaceFavorites(content, { folders, subscriptions = [], url, navig
       count.textContent = '已选择' + size + '个视频';
     }
 
+    function addVideoActions(entry, video) {
+      const wrapper = node('div', 'favorite-video-body');
+      const more = node('div', 'favorite-video-more');
+      const menu = node('div', 'favorite-video-menu');
+      const trigger = button('', () => {
+        setOpen(true);
+        menu.firstElementChild.focus({ preventScroll: true });
+      }, 'favorite-video-trigger');
+      trigger.setAttribute('aria-label', video.title + '的更多操作');
+      function setOpen(open) {
+        menu.hidden = !open;
+        trigger.setAttribute('aria-expanded', String(open));
+        if (open) {
+          const rect = trigger.getBoundingClientRect();
+          menu.classList.toggle('above', innerHeight - rect.bottom < menu.offsetHeight && rect.top >= menu.offsetHeight);
+        }
+      }
+      function action(label, run) {
+        menu.append(button(label, () => {
+          setOpen(false);
+          trigger.focus({ preventScroll: true });
+          if (!currentAccount) return openLogin(trigger);
+          run();
+        }));
+      }
+      if (!state.allFolders) action('取消收藏', () => runBatch('remove', '已取消收藏', [video.id]));
+      action('复制至', () => showSpaceFavoriteCopy(trigger, [video.id], finishBatch, refreshOwnFolders));
+      if (!state.allFolders) action('移动至', () => showSpaceFavoriteMove(trigger, [video.id], selected, finishBatch, refreshOwnFolders));
+      setOpen(false);
+      more.onmouseenter = () => setOpen(true);
+      more.onmouseleave = () => setOpen(false);
+      more.onfocusout = event => {
+        if (!more.contains(event.relatedTarget)) setOpen(false);
+      };
+      more.onkeydown = event => {
+        if (event.key === 'Escape') {
+          setOpen(false);
+          trigger.focus();
+        }
+      };
+      more.append(trigger, menu);
+      const link = entry.querySelector('.card-video');
+      link.replaceWith(wrapper);
+      wrapper.append(link, more);
+    }
+
     function draw() {
       const grid = node('div', 'space-grid');
       for (const video of state.items) {
@@ -478,6 +524,8 @@ function createSpaceFavorites(content, { folders, subscriptions = [], url, navig
           entry.querySelector('.card-video').inert = true;
           byline.inert = true;
           entry.append(coverControl);
+        } else if (ownFolder) {
+          addVideoActions(entry, video);
         }
         grid.append(entry);
       }

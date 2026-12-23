@@ -141,7 +141,7 @@ class E {
   assert.equal(renderedReply.children[1].children[0].children[2].textContent,'UP');
   assert.equal(renderedReply.children[1].children.some(child=>child.className === 'comment-labels'),false);
   const labels = commentRows.children[1].children[1].children.find(child=>child.className === 'comment-labels');
-  assert.deepEqual(labels.children.map(label=>label.textContent), ['UP主觉得很赞', '相互关注']);
+  assert.deepEqual(labels.children.map(label=>label.textContent), ['UP主觉得很赞', '互相关注']);
   toggleLike(false);
   assert.equal(labels.children[0].hidden,true);
   toggleLike(true);

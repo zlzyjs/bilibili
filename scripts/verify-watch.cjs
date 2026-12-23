@@ -491,6 +491,11 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   const collectionPage = await setup(new Map(), {title:'Test collection',plays:30,items:[{id:'10001',title:'First',duration:60,plays:20,danmaku:3,coverUrl:'/first.jpg'},{id:'10002',title:'Second',duration:90,plays:10,danmaku:2,coverUrl:'/second.jpg'}]});
   assert.equal(collectionPage.el('video-collection').hidden,false);assert.equal(collectionPage.el('collection-position').textContent,'(1/2)');
   assert.equal(collectionPage.el('related-heading').hidden, true);
+  function checkEpisodeButtons(page, visible) {
+    for (const id of ['fullscreen-prev', 'fullscreen-next']) assert.equal(page.el(id).hidden, !visible, id);
+  }
+  checkEpisodeButtons(noAutoplay, false);
+  checkEpisodeButtons(collectionPage, true);
   const descriptionHint = collectionPage.el('collection-meta').children.find(item => item.className === 'collection-description-hint');
   const [descriptionTrigger, descriptionTooltip] = descriptionHint.children;
   assert.equal(descriptionHint.hidden, false);
@@ -900,6 +905,7 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   assert.equal(folderExpand.getAttribute('aria-expanded'), 'false');
   assert.equal(folderPlaylist.el('collection-meta').hidden, true);
   assert.equal(folderPlaylist.el('collection-list').hidden, true);
+  checkEpisodeButtons(folderPlaylist, false);
   assert.equal(folderPlaylist.el('danmaku-panel').inert, false);
   folderExpand.onclick();
   assert.equal(folderPlaylist.el('collection-list').hidden, false);
@@ -1029,6 +1035,7 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
     },
   });
   const uploadList = uploads.el('collection-list');
+  checkEpisodeButtons(uploads, false);
   assert.deepEqual(uploadPages, [0, 1]);
   assert.equal(uploads.p.paused, false);
   assert.equal(uploads.el('collection-title').textContent, '投稿作者');

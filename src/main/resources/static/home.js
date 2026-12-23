@@ -638,8 +638,6 @@ function startListScroll(grid, entries, render, emptyMessage, signal) {
 
 async function init() {
   document.body.classList.toggle('popular-page', popularPage);
-  const withBanner = home || category || popularPage || latestPage;
-  document.body.classList.toggle('inner-page', !withBanner);
   if (path === '/account' || path.startsWith('/account/')) {
     document.body.classList.add('account-center-page');
     document.querySelector('.channels').hidden = true;
