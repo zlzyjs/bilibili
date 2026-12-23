@@ -110,6 +110,8 @@ class AuthController {
         if (!validNewPassword(input.password())) {
             return error(HttpStatus.BAD_REQUEST, "密码至少 8 个字符，须包含大小写字母和数字，最多 72 个 UTF-8 字节");
         }
+        ResponseEntity<?> conflict = registrationConflict(input.phone(), name);
+        if (conflict != null) return conflict;
         var keys = new GeneratedKeyHolder();
         String hash = passwords.encode(input.password());
         int inserted;
@@ -119,12 +121,29 @@ class AuthController {
                     SELECT :name, :hash, LevelID, :phone FROM userleveltable WHERE LevelName = 'Lv0'
                     """).param("phone", input.phone()).param("name", name).param("hash", hash).update(keys);
         } catch (DuplicateKeyException ex) {
-            return error(HttpStatus.CONFLICT, "该手机号或昵称已被使用");
+            // Recheck to identify a conflict introduced by a concurrent registration.
+            conflict = registrationConflict(input.phone(), name);
+            return conflict != null ? conflict : error(HttpStatus.CONFLICT, "注册信息冲突，请刷新后重试");
         }
         if (inserted != 1) return error(HttpStatus.SERVICE_UNAVAILABLE, "注册暂不可用，缺少初始用户等级");
         String uid = keys.getKey().toString();
         startSession(request, uid, hash);
         return ResponseEntity.status(HttpStatus.CREATED).body(new Member(uid, name, "Lv0"));
+    }
+
+    private ResponseEntity<?> registrationConflict(String phone, String name) {
+        Map<String, String> fields = new java.util.LinkedHashMap<>();
+        if (jdbc.sql("SELECT COUNT(*) FROM usertable WHERE Phone=:phone")
+                .param("phone", phone).query(Integer.class).single() > 0) {
+            fields.put("phone", "该手机号已被使用");
+        }
+        if (jdbc.sql("SELECT COUNT(*) FROM usertable WHERE Name=:name")
+                .param("name", name).query(Integer.class).single() > 0) {
+            fields.put("name", "该昵称已被使用");
+        }
+        return fields.isEmpty() ? null : ResponseEntity.status(HttpStatus.CONFLICT)
+                .cacheControl(CacheControl.noStore())
+                .body(Map.of("message", String.join("；", fields.values()), "fieldErrors", fields));
     }
 
     @PostMapping("/signature")

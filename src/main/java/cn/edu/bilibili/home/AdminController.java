@@ -503,6 +503,10 @@ class AdminController {
                 operation=action.equals("enable")?"enable":"disable";
             }else operation=id.isEmpty()?"create":"edit";
         }
+        else if(section.equals("users")){
+            if(!action.equals("enable")||id.isEmpty())throw fail(HttpStatus.BAD_REQUEST,"请选择要启用的用户");
+            operation="enable";
+        }
         else operation=action.equals("delete")?"delete":id.isEmpty()?"create":"edit";
         if(section.equals("videos")&&!id.isEmpty())
             requireCategory(admin,scalar("SELECT p.CategoryID FROM audittable a JOIN videopendingaudittable p ON p.PendingAuditID=a.TargetID WHERE a.TargetType=1 AND a.AuditID=?",id));
@@ -514,7 +518,8 @@ class AdminController {
             }else requireCategory(admin,id);
         }
         r.setAttribute("log.action",operation+" id="+id+" result="+b.getOrDefault("result",""));
-        access.require(admin,section,operation);
+        if(section.equals("users"))access.require(admin,"report-users","remove");
+        else access.require(admin,section,operation);
 
         try{
             if(section.equals("profiles")||section.equals("videos")||TARGETS.containsKey(section)){
@@ -557,18 +562,6 @@ class AdminController {
                             SELECT p.UID,?,'修改昵称退回' FROM audittable a JOIN userprofileaudittable p ON p.UserProfileAuditID=a.TargetID
                             WHERE a.TargetType=0 AND a.AuditID=?
                             """,AccountCenterController.RENAME_COST,id);
-                    if(result==1)db.update("""
-                            INSERT INTO systemnotificationtable(ReceiverUID,NotificationContent)
-                            SELECT p.UID,CONCAT('昵称修改审核通过，你的昵称已更新为「',p.Name,'」')
-                            FROM userprofileaudittable p JOIN audittable a
-                              ON a.TargetType=0 AND a.TargetID=p.UserProfileAuditID
-                            WHERE a.AuditID=?""",id);
-                    else db.update("""
-                            INSERT INTO systemnotificationtable(ReceiverUID,NotificationContent)
-                            SELECT p.UID,CONCAT('资料审核未通过，原因：',?)
-                            FROM userprofileaudittable p JOIN audittable a
-                              ON a.TargetType=0 AND a.TargetID=p.UserProfileAuditID
-                            WHERE a.AuditID=?""",reason,id);
                 }else{
                     String title=scalar("SELECT p.VideoTitle FROM audittable a JOIN videopendingaudittable p ON p.PendingAuditID=a.TargetID WHERE a.TargetType=1 AND a.AuditID=?",id);
                     if(result==1)AdminOperationLogs.describe(r,"通过视频《{}》的投稿审核，审核意见：{}",title,reason);
@@ -577,6 +570,11 @@ class AdminController {
                 }
             }else tx.executeWithoutResult(status->{
                 switch(section){
+                    case "users"->{
+                        if(db.update("UPDATE usertable SET AccountStatus='active' WHERE UID=? AND AccountStatus='banned'",id)!=1)
+                            throw fail(HttpStatus.CONFLICT,"用户不存在或当前未被禁用，请刷新检查");
+                        AdminOperationLogs.describe(r,"启用用户「{}」的账号",scalar("SELECT Name FROM usertable WHERE UID=?",id));
+                    }
                     case "profile"->{
                         String next=text(b,"Name",16),old=scalar("SELECT Name FROM usertable WHERE UID=?",admin);
                         if(old.equals(next))AdminOperationLogs.describe(r,"保存个人资料，昵称未变更");
@@ -590,6 +588,7 @@ class AdminController {
                             if(references>0)throw fail(HttpStatus.CONFLICT,"该分区仍有视频，请先通过「查看视频」将视频移至其他分区后再删除");
                             String name=scalar("SELECT COALESCE(CategoryName,'未知分区') FROM videocategorytable WHERE CategoryID=?",id);
                             AdminOperationLogs.describe(r,"删除视频分区「{}」",name);
+                            access.removeCategoryPermission(Long.parseLong(id));
                             db.update("DELETE FROM videocategorytable WHERE CategoryID=?",id);
                         }else if(id.isEmpty()){
                             String name=text(b,"CategoryName",80);

@@ -27,6 +27,9 @@ async function completion({ failure = false, reload = false } = {}) {
   vm.createContext(context);
   vm.runInContext(completeSource, context);
   context.uploadSubmissionComplete('task', reload ? undefined : { get: () => 'my-video' }, 'csrf');
+  const tabs = elements.find(element => element.cls === 'upload-tabs');
+  assert.equal(tabs.children.length, 1);
+  assert.equal(tabs.children[0].textContent, '视频投稿');
   const heading = elements.find(element => element.tag === 'h2');
   assert.equal(heading.textContent, '正在接收投稿…');
   if (failure) rejectRequest(new Error('rejected')); else resolveRequest({ state: 'processing', task: 'task' });

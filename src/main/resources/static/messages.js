@@ -270,7 +270,6 @@
           confirm.disabled = cancel.disabled = closeButton.disabled = true;
           dialogStatus.textContent = '正在转发…';
           for (const [uid] of recipients) {
-            if (!stillCurrent()) break;
             try {
               await interaction('/videos/' + encodeURIComponent(videoToForward) + '/forward', 'POST', { value: uid });
               selected.delete(uid);
@@ -281,15 +280,17 @@
             }
           }
           close();
-          if (!stillCurrent()) return;
-          if (selected.size) {
-            status.textContent = sent.size ? '已转发给 ' + sent.size + ' 人，部分发送失败' : '发送失败，请查看收件人列表';
+          if (!sent.size) {
+            status.textContent = '发送失败，请查看收件人列表';
             renderThreads();
             updateForwardControls();
             return;
           }
+          if (selected.size) {
+            try { sessionStorage.setItem('mc-forward-result', '已转发给 ' + sent.size + ' 人，部分发送失败'); } catch {}
+          }
           const destination = sent.size === 1 ? { uid: sent.values().next().value } : {};
-          location.replace(url('chat', destination));
+          location.href = url('chat', destination);
         }, 'mc-dialog-ok');
         dialog.addEventListener('cancel', event => { if (confirm.disabled) event.preventDefault(); });
         actions.append(cancel, confirm);
@@ -413,7 +414,7 @@
 
     if (peer === 'community') {
       const heading = node('div', 'mc-chat-title mc-community-head');
-      heading.append(link(url('chat'), '会话列表', 'mc-chat-back'), node('span', 'mc-community-title', '社区中心'));
+      heading.append(link(url('chat'), '会话列表', 'mc-chat-back'), node('span', 'mc-community-title', '权益中心'));
       const history = node('div', 'mc-history mc-community-history');
       const feed = node('div', 'mc-community-notices');
       history.append(feed);
@@ -428,13 +429,19 @@
         loaded = true;
         signature = next;
         feed.replaceChildren(...notices.map(noticeCard));
-        if (!notices.length) feed.append(empty('暂无举报进展反馈', 'notice'));
+        if (!notices.length) feed.append(empty('暂无权益通知', 'notice'));
         history.scrollTop = history.scrollHeight;
         refreshUnread();
       }
       function noticeCard(item) {
         const block = node('div', 'mc-community-item');
         block.append(node('time', 'mc-community-time', chatTime(item.sentAt)));
+        if (item.type === 'audit') {
+          const card = node('article', 'mc-community-card mc-audit-card');
+          card.append(node('h3', '', item.title), node('p', 'mc-audit-text', item.content));
+          block.append(card);
+          return block;
+        }
         const card = node('article', 'mc-community-card');
         card.append(node('h3', '', '举报进展反馈'));
         const fields = node('dl', 'mc-community-fields');
@@ -1150,6 +1157,15 @@
     const status = node('p', 'mc-status');
     status.setAttribute('role', 'status');
     header.append(node('h1', '', forwardVideo ? '选择转发对象' : tabs[tab]), status);
+    let forwardResult = '';
+    try {
+      forwardResult = sessionStorage.getItem('mc-forward-result') || '';
+      sessionStorage.removeItem('mc-forward-result');
+    } catch {}
+    if (forwardResult) {
+      status.textContent = forwardResult;
+      setTimeout(() => { if (status.textContent === forwardResult) status.textContent = ''; }, 4000);
+    }
     const section = node('div', 'mc-content');
     panel.append(header, section);
     root.replaceChildren(aside, panel);

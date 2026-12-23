@@ -469,7 +469,7 @@ function setupPersonalSpace() {
       }
       const creator = node('section', 'personal-creator');
       const creatorActions = node('div', 'personal-creator-actions');
-      const upload = link('/studio/upload', '视频投稿', 'personal-creator-action');
+      const upload = link('/studio/upload?new=1', '视频投稿', 'personal-creator-action');
       upload.prepend(icon('upload'));
       const manage = link('/studio/videos', '投稿管理', 'personal-creator-action');
       manage.prepend(icon('manage'));
@@ -880,7 +880,7 @@ function setupPersonalSpace() {
       } else if (mode === 'uploads') {
         if (!keyword && result.totalVideos === 0) {
           content.append(spaceEmptyState('快来上传视频，成为UP主吧！', {
-            illustrated: true, action: link('/studio/upload', '＋ 上传视频', 'space-empty-action'),
+            illustrated: true, action: link('/studio/upload?new=1', '＋ 上传视频', 'space-empty-action'),
           }));
         } else showVideos();
       } else if (collectionView) {

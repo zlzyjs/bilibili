@@ -11,7 +11,6 @@ let currentAccount = null;
 let accountResolved = false;
 let accountNoticeTimer;
 let cardTimer;
-let registrationSubmitted = false;
 
 function openAccountCard() {
   clearTimeout(cardTimer);
@@ -153,6 +152,8 @@ async function loadAccountCard(uid) {
     if (!summary || String(summary.uid) !== String(uid)) return;
     el('card-name').textContent = summary.name;
     const level = renderCardLevel(summary.level);
+    el('card-quiz-entry').hidden = level !== 0;
+    el('card-level-next').hidden = level === 0;
     el('card-coins').textContent = Math.round(Number(summary.coins) || 0);
     el('card-bcoins').textContent = Math.round(Number(summary.bcoins) || 0);
     el('card-following').textContent = summary.following;
@@ -199,6 +200,7 @@ async function authApi(action, data) {
   if (!response.ok) {
     const error = new Error(result.message || '账号服务暂不可用，请稍后重试');
     error.status = response.status;
+    error.fieldErrors = result.fieldErrors;
     throw error;
   }
   return result;
@@ -262,7 +264,7 @@ function showAuthView(view) {
   if (!loginDialog.open) loginDialog.showModal();
   const first = view === 'login' ? loginForm.elements.phone
     : view === 'register' ? registerForm.elements.phone : el('registered-uid');
-  loginFields.forEach(clearRegistrationError);
+  clearLoginErrors();
   if (view === 'register' || view === 'login') refreshCaptcha(view === 'login' ? loginForm : registerForm);
   first.focus();
 }
@@ -344,36 +346,41 @@ passwordToggles.forEach(bindPasswordToggle);
 
 const registrationFields = [...registerForm.querySelectorAll('input')];
 const loginFields = [...loginForm.querySelectorAll('input')];
-for (const input of [...registrationFields, ...loginFields]) {
-  const wrapper = document.createElement('div');
-  wrapper.className = 'registration-input';
-  input.before(wrapper);
-  wrapper.append(input);
-  const error = document.createElement('span');
-  error.className = 'registration-input-error';
-  error.id = input.form.id + '-error-' + input.name;
-  error.hidden = true;
-  error.setAttribute('aria-live', 'polite');
-  wrapper.append(error);
-  input.removeAttribute('aria-describedby');
-  input.setAttribute('aria-errormessage', error.id);
+for (const input of loginFields) input.setAttribute('aria-errormessage', 'login-message');
+for (const input of registrationFields) {
+  input.setAttribute('aria-errormessage', 'register-message');
 }
 
 function clearRegistrationError(input) {
   input.removeAttribute('aria-invalid');
-  el(input.getAttribute('aria-errormessage')).hidden = true;
-  el(input.getAttribute('aria-errormessage')).textContent = '';
 }
 
 function showRegistrationError(input, message) {
   input.setAttribute('aria-invalid', 'true');
-  const error = el(input.getAttribute('aria-errormessage'));
-  error.textContent = message;
-  error.hidden = false;
+  if (!el('register-message').textContent) el('register-message').textContent = message;
+}
+
+function showRegistrationServerError(error) {
+  const messages = [];
+  for (const field of ['phone', 'name']) {
+    const message = error.fieldErrors?.[field];
+    if (typeof message !== 'string' || !message) continue;
+    showRegistrationError(registerForm.elements.namedItem(field), message);
+    messages.push(message);
+  }
+  if (messages.length) {
+    el('register-message').textContent = messages.join('；');
+    return;
+  }
+  const message = error.status ? error.message : '连接失败，请稍后重试';
+  const field = /验证码/.test(message) ? 'captcha' : /手机号/.test(message) ? 'phone'
+    : /昵称/.test(message) ? 'name' : /两次|再次/.test(message) ? 'confirmation'
+    : /密码/.test(message) ? 'password' : null;
+  if (field) showRegistrationError(registerForm.elements.namedItem(field), message);
+  else el('register-message').textContent = message;
 }
 
 function resetRegistrationValidation() {
-  registrationSubmitted = false;
   registrationFields.forEach(clearRegistrationError);
   el('register-message').textContent = '';
 }
@@ -385,14 +392,24 @@ function refreshCaptcha(form = registerForm) {
 el('refresh-captcha').onclick = () => refreshCaptcha(registerForm);
 el('refresh-login-captcha').onclick = () => refreshCaptcha(loginForm);
 loginForm.addEventListener('input', event => {
-  if (loginFields.includes(event.target)) clearRegistrationError(event.target);
+  if (loginFields.includes(event.target)) clearLoginErrors();
 });
 
+function clearLoginErrors() {
+  loginFields.forEach(input => input.removeAttribute('aria-invalid'));
+  el('login-message').textContent = '';
+}
+
+function showLoginError(message, field) {
+  if (field) loginForm.elements.namedItem(field).setAttribute('aria-invalid', 'true');
+  if (!el('login-message').textContent) el('login-message').textContent = message;
+}
+
 function validateLogin() {
-  loginFields.forEach(clearRegistrationError);
+  clearLoginErrors();
   let valid = true;
   const check = (field, condition, message) => {
-    if (!condition) { showRegistrationError(loginForm.elements.namedItem(field), message); valid = false; }
+    if (!condition) { showLoginError(message, field); valid = false; }
   };
   check('phone', /^1[3-9][0-9]{9}$/.test(loginForm.elements.phone.value), '请输入有效的11位手机号');
   check('password', Boolean(loginForm.elements.password.value), '请输入密码');
@@ -408,40 +425,33 @@ function validateRegistration() {
   const confirmation = el('register-confirmation');
   const messages = [];
   registrationFields.forEach(clearRegistrationError);
+  el('register-message').textContent = '';
 
   function addError(input, message) {
     showRegistrationError(input, message);
     messages.push(message);
   }
 
-  if ((registrationSubmitted || phone.value) && !/^1[3-9][0-9]{9}$/.test(phone.value)) addError(phone, '请输入有效的 11 位手机号');
-  if (registrationSubmitted && !/^[0-9]{6}$/.test(captcha.value)) addError(captcha, '请输入 6 位动态验证码');
-  if (registrationSubmitted && name.validity.valueMissing) addError(name, '请输入昵称');
-  if (registrationSubmitted || password.value) {
-    if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])[\s\S]{8,}$/.test(password.value)) addError(password, '密码至少8位，须包含大小写字母和数字');
-    else if (new TextEncoder().encode(password.value).length > 72) {
-      addError(password, '密码不能超过 72 个 UTF-8 字节');
-    }
+  if (!/^1[3-9][0-9]{9}$/.test(phone.value)) addError(phone, '请输入有效的 11 位手机号');
+  if (!/^[0-9]{6}$/.test(captcha.value)) addError(captcha, '请输入 6 位动态验证码');
+  if (name.validity.valueMissing) addError(name, '请输入昵称');
+  if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])[\s\S]{8,}$/.test(password.value)) addError(password, '密码至少8位，须包含大小写字母和数字');
+  else if (new TextEncoder().encode(password.value).length > 72) {
+    addError(password, '密码不能超过 72 个 UTF-8 字节');
   }
-  if (registrationSubmitted && !confirmation.value) addError(confirmation, '请再次输入密码');
+  if (!confirmation.value) addError(confirmation, '请再次输入密码');
   else if (confirmation.value && password.value !== confirmation.value) {
     addError(confirmation, '两次输入的密码不一致');
   }
 
-  const message = el('register-message');
-  message.textContent = '';
   return messages.length === 0;
 }
 
-registerForm.addEventListener('focusout', (event) => {
-  if (!registrationSubmitted && event.target.matches('.password-field input')
-      && !event.target.closest('.password-field').contains(event.relatedTarget)) {
-    validateRegistration();
-  }
-});
 registerForm.addEventListener('input', event => {
-  if (registrationFields.includes(event.target)) clearRegistrationError(event.target);
-  if (registrationSubmitted) validateRegistration();
+  if (registrationFields.includes(event.target)) {
+    registrationFields.forEach(clearRegistrationError);
+    el('register-message').textContent = '';
+  }
 });
 
 async function submitAuth(event, action, messageId) {
@@ -450,10 +460,7 @@ async function submitAuth(event, action, messageId) {
   const submit = form.querySelector('button[type="submit"]');
   if (submit.disabled) return;
   if (action === 'login' && !validateLogin()) return;
-  if (action === 'register') {
-    registrationSubmitted = true;
-    if (!validateRegistration()) return;
-  }
+  if (action === 'register' && !validateRegistration()) return;
   const data = Object.fromEntries(new FormData(form));
 
   submit.disabled = true;
@@ -474,16 +481,11 @@ async function submitAuth(event, action, messageId) {
     refreshCaptcha(form);
     const message = error.status ? error.message : '连接失败，请稍后重试';
     if (action === 'register') {
-      const field = /验证码/.test(message) ? 'captcha' : /手机号/.test(message) ? 'phone'
-        : /昵称/.test(message) ? 'name' : /两次|再次/.test(message) ? 'confirmation'
-        : /密码/.test(message) ? 'password' : null;
-      if (field) showRegistrationError(registerForm.elements.namedItem(field), message);
-      else accountNotice(message);
+      showRegistrationServerError(error);
     } else {
       const field = /验证码/.test(message) ? 'captcha' : /手机号/.test(message) && !/或密码/.test(message) ? 'phone'
         : /密码/.test(message) ? 'password' : null;
-      if (field) showRegistrationError(loginForm.elements.namedItem(field), message);
-      else accountNotice(message);
+      showLoginError(message, field);
     }
   } finally {
     submit.disabled = false;
@@ -519,7 +521,7 @@ el('card-logout').onclick = (event) => doLogout(event.currentTarget);
 
 window.addEventListener('pageshow', (event) => { if (event.persisted) refreshAccount(); });
 const registrationPage = ['/service/注册', '/service/' + encodeURIComponent('注册')].includes(path);
-const studioLogin = path === '/' && new Map([['1', '/studio'], ['upload', '/studio/upload']])
+const studioLogin = path === '/' && new Map([['1', '/studio'], ['upload', '/studio/upload?new=1']])
   .get(new URLSearchParams(location.search).get('studio-login'));
 refreshAccount().then(() => {
   if (new URLSearchParams(location.search).get('admin-login') === '1') {

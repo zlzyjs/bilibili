@@ -10,7 +10,8 @@ async function check(state, expectedLabel) {
   const node = (tag, cls, text) => {
     const element = { tag, cls, text, children: [], classList: { add() {} },
       append(...children) { this.children.push(...children); }, replaceChildren(...children) { this.children = children; },
-      setAttribute() {}, addEventListener() {}, get childElementCount() { return this.children.length; }
+      setAttribute() {}, addEventListener() {}, get childElementCount() { return this.children.length; },
+      get firstChild() { return this.children[0]; }
     };
     elements.push(element);
     return element;
@@ -24,6 +25,7 @@ async function check(state, expectedLabel) {
     action: (text, handler) => Object.assign(node('button', '', text), { onclick: handler }),
     link: (href, text) => Object.assign(node('a', '', text), { href }), studioCover: () => group('cover'),
     manuscriptCollectionMode: false, videoQuery: { state: 'pending', q: '', sort: 'latest', page: 0 },
+    savedUploadDrafts: () => [],
     account: { level: 'Lv2' }, URLSearchParams, Set, Math, Object, overviewMetrics: {},
     states: { all: '全部稿件', pending: '进行中' }, iso: value => value,
     setTimeout: callback => { timers.push(callback); return 1; }, clearTimeout() {},

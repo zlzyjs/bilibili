@@ -37,9 +37,11 @@ class ReportCenter {
             LEFT JOIN usertable targetUser ON r.TargetType=5 AND targetUser.UID=r.TargetID
             """.formatted(CommentContent.text("c"), CommentContent.text("p"));
     private final JdbcClient jdbc;
+    private final MessageStateStore state;
 
-    ReportCenter(JdbcClient jdbc) {
+    ReportCenter(JdbcClient jdbc, MessageStateStore state) {
         this.jdbc = jdbc;
+        this.state = state;
     }
 
     List<Item> mine(String uid, String type, String status) {
@@ -71,25 +73,46 @@ class ReportCenter {
     }
 
     boolean communityVisible(String uid) {
+        LocalDateTime hidden = state.readUntil(uid, "commhide");
+        LocalDateTime since = hidden != null ? hidden : LocalDateTime.of(1970, 1, 1, 0, 0);
         return jdbc.sql("""
                 SELECT EXISTS(
                   SELECT 1 FROM reporttable r LEFT JOIN reporthandletable h ON h.ReportID=r.ReportID
                   WHERE r.UID=CAST(:uid AS UNSIGNED)
-                    AND GREATEST(r.ReportTime,COALESCE(h.HandleTime,r.ReportTime)) >
-                        COALESCE((SELECT n.ReadUntil FROM notificationreadtable n
-                                  WHERE n.UID=CAST(:uid AS UNSIGNED) AND n.Category='commhide'),
-                                 TIMESTAMP('1970-01-01 00:00:00'))
+                    AND GREATEST(r.ReportTime,COALESCE(h.HandleTime,r.ReportTime)) > :since
+                ) OR EXISTS(
+                  SELECT 1 FROM audittable a
+                  LEFT JOIN videopendingaudittable vp ON a.TargetType=1 AND a.TargetID=vp.PendingAuditID
+                  LEFT JOIN videotable v ON v.VideoID=vp.VideoID
+                  LEFT JOIN userprofileaudittable up ON a.TargetType=0 AND a.TargetID=up.UserProfileAuditID
+                  WHERE COALESCE(v.UID,up.UID)=CAST(:uid AS UNSIGNED)
+                    AND a.AuditStatus IN (1,2) AND a.AuditTime IS NOT NULL
+                    AND a.AuditTime > :since
                 )
-                """).param("uid", uid).query(Boolean.class).single();
+                """).param("uid", uid).param("since", since).query(Boolean.class).single();
+    }
+
+    LocalDateTime latestActivity(String uid) {
+        return jdbc.sql("""
+                SELECT MAX(activity) FROM (
+                  SELECT MAX(GREATEST(r.ReportTime,COALESCE(h.HandleTime,r.ReportTime))) AS activity
+                  FROM reporttable r LEFT JOIN reporthandletable h ON h.ReportID=r.ReportID
+                  WHERE r.UID=CAST(:uid AS UNSIGNED)
+                  UNION ALL
+                  SELECT MAX(a.AuditTime) FROM audittable a
+                  LEFT JOIN videopendingaudittable vp ON a.TargetType=1 AND a.TargetID=vp.PendingAuditID
+                  LEFT JOIN videotable v ON v.VideoID=vp.VideoID
+                  LEFT JOIN userprofileaudittable up ON a.TargetType=0 AND a.TargetID=up.UserProfileAuditID
+                  WHERE COALESCE(v.UID,up.UID)=CAST(:uid AS UNSIGNED)
+                    AND a.AuditStatus IN (1,2) AND a.AuditTime IS NOT NULL
+                ) t
+                """).param("uid", uid).query(LocalDateTime.class).optional().orElse(null);
     }
 
     void hideCommunity(String uid) {
-        markRead(uid);
-        jdbc.sql("""
-                INSERT INTO notificationreadtable(UID,Category,ReadUntil)
-                VALUES(CAST(:uid AS UNSIGNED),'commhide',NOW())
-                ON DUPLICATE KEY UPDATE ReadUntil=NOW()
-                """).param("uid", uid).update();
+        LocalDateTime now = LocalDateTime.now();
+        state.markRead(uid, "community", now);
+        state.markRead(uid, "commhide", now);
     }
 
     List<Notice> notices(String uid) {
@@ -97,34 +120,77 @@ class ReportCenter {
         for (Item item : mine(uid, "", "")) {
             String target = "（" + item.targetKind() + " " + item.targetId() + "）" + item.targetTitle();
             notices.add(new Notice(item.id() + ":submit", item.id(), "受理中", target, item.reason(), null,
-                    item.reportTime()));
+                    item.reportTime(), "report", null, null));
             if (item.result() != null) {
                 notices.add(new Notice(item.id() + ":result", item.id(), "已受理", target, item.reason(),
-                        item.result(), item.handleTime()));
+                        item.result(), item.handleTime(), "report", null, null));
             }
         }
+        notices.addAll(auditNotices(uid));
         notices.sort(Comparator.comparing(Notice::sentAt).thenComparing(Notice::id));
         return notices;
     }
 
+    private List<Notice> auditNotices(String uid) {
+        List<Notice> notices = new ArrayList<>();
+        notices.addAll(jdbc.sql("""
+                SELECT CAST(a.AuditID AS CHAR) AS id,a.AuditStatus,a.AuditReason,a.AuditTime,p.VideoTitle
+                FROM audittable a
+                JOIN videopendingaudittable p ON a.TargetType=1 AND a.TargetID=p.PendingAuditID
+                JOIN videotable v ON v.VideoID=p.VideoID
+                WHERE v.UID=CAST(:uid AS UNSIGNED) AND a.AuditStatus IN (1,2) AND a.AuditTime IS NOT NULL
+                ORDER BY a.AuditTime DESC,a.AuditID DESC LIMIT 40
+                """).param("uid", uid).query((rs, row) -> {
+            boolean ok = rs.getInt("AuditStatus") == 1;
+            String reason = trim(rs.getString("AuditReason"));
+            String content = "您的稿件《" + trim(rs.getString("VideoTitle")) + "》"
+                    + (ok ? "已成功通过审核。" : "未通过审核" + (reason.isEmpty() ? "。" : "，原因：" + reason + "。"));
+            return new Notice("audit:video:" + rs.getString("id"), null, null, null, null, null,
+                    rs.getObject("AuditTime", LocalDateTime.class), "audit",
+                    ok ? "您的稿件已通过审核" : "您的稿件未通过审核", content);
+        }).list());
+        notices.addAll(jdbc.sql("""
+                SELECT CAST(a.AuditID AS CHAR) AS id,a.AuditStatus,a.AuditReason,a.AuditTime,p.Name
+                FROM audittable a
+                JOIN userprofileaudittable p ON a.TargetType=0 AND a.TargetID=p.UserProfileAuditID
+                WHERE p.UID=CAST(:uid AS UNSIGNED) AND a.AuditStatus IN (1,2) AND a.AuditTime IS NOT NULL
+                ORDER BY a.AuditTime DESC,a.AuditID DESC LIMIT 40
+                """).param("uid", uid).query((rs, row) -> {
+            boolean ok = rs.getInt("AuditStatus") == 1;
+            String reason = trim(rs.getString("AuditReason"));
+            String content = ok ? "你的昵称已更新为「" + trim(rs.getString("Name")) + "」。"
+                    : (reason.isEmpty() ? "你的资料修改申请未通过审核。" : "原因：" + reason);
+            return new Notice("audit:profile:" + rs.getString("id"), null, null, null, null, null,
+                    rs.getObject("AuditTime", LocalDateTime.class), "audit",
+                    ok ? "昵称修改审核通过" : "资料审核未通过", content);
+        }).list());
+        return notices;
+    }
+
+    private static String trim(String value) {
+        return value == null ? "" : value.trim();
+    }
+
     int unread(String uid) {
-        String readUntil = """
-                (SELECT COALESCE(
-                  (SELECT n.ReadUntil FROM notificationreadtable n WHERE n.UID=CAST(:uid AS UNSIGNED) AND n.Category='community'),
-                  (SELECT u.RegistrationTime FROM usertable u WHERE u.UID=CAST(:uid AS UNSIGNED))))""";
-        return jdbc.sql("""
+        LocalDateTime since = state.readUntilOrRegistration(uid, "community");
+        int reportUnread = jdbc.sql("""
                 SELECT COUNT(*) FROM reporttable r LEFT JOIN reporthandletable h ON h.ReportID=r.ReportID
                 WHERE r.UID=CAST(:uid AS UNSIGNED)
-                  AND (r.ReportTime > %s OR (r.Status=1 AND h.HandleTime IS NOT NULL AND h.HandleTime > %s))
-                """.formatted(readUntil, readUntil)).param("uid", uid).query(Integer.class).single();
+                  AND (r.ReportTime > :since OR (r.Status=1 AND h.HandleTime IS NOT NULL AND h.HandleTime > :since))
+                """).param("uid", uid).param("since", since).query(Integer.class).single();
+        int auditUnread = jdbc.sql("""
+                SELECT COUNT(*) FROM audittable a
+                LEFT JOIN videopendingaudittable vp ON a.TargetType=1 AND a.TargetID=vp.PendingAuditID
+                LEFT JOIN videotable v ON v.VideoID=vp.VideoID
+                LEFT JOIN userprofileaudittable up ON a.TargetType=0 AND a.TargetID=up.UserProfileAuditID
+                WHERE COALESCE(v.UID,up.UID)=CAST(:uid AS UNSIGNED)
+                  AND a.AuditStatus IN (1,2) AND a.AuditTime IS NOT NULL AND a.AuditTime > :since
+                """).param("uid", uid).param("since", since).query(Integer.class).single();
+        return reportUnread + auditUnread;
     }
 
     void markRead(String uid) {
-        jdbc.sql("""
-                INSERT INTO notificationreadtable(UID,Category,ReadUntil)
-                VALUES(CAST(:uid AS UNSIGNED),'community',NOW())
-                ON DUPLICATE KEY UPDATE ReadUntil=NOW()
-                """).param("uid", uid).update();
+        state.markRead(uid, "community", LocalDateTime.now());
     }
 
     private Item item(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
@@ -191,5 +257,5 @@ class ReportCenter {
                 String result, String titleLabel, String idLabel, LocalDateTime handleTime) {}
 
     record Notice(String id, String reportId, String state, String target, String reason, String result,
-                  LocalDateTime sentAt) {}
+                  LocalDateTime sentAt, String type, String title, String content) {}
 }
