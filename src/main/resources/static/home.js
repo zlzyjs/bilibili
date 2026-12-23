@@ -685,6 +685,17 @@ async function init() {
     loadCategories();
     return;
   }
+  if (path === '/quiz') {
+    document.body.classList.add('quiz-page');
+    document.querySelector('.channels').hidden = true;
+    document.querySelector('.feed').hidden = true;
+    el('quiz-page').hidden = false;
+    document.title = '转正答题 - dilidili';
+    setupChannelNavigation();
+    loadCategories();
+    if (typeof initQuiz === 'function') initQuiz();
+    return;
+  }
   document.body.classList.toggle('discovery-page', discoveryPage);
   document.body.classList.toggle('watch-page', watching);
   document.body.classList.toggle('channel-page', Boolean(category));
@@ -761,7 +772,7 @@ function setupChannelNavigation({ alwaysPinned = false, overCover = false } = {}
   const bar = document.querySelector('.navbar');
   const banner = document.querySelector('.banner');
   const homeLink = bar.querySelector('.home-link');
-  const inline = overCover || document.body.matches('.account-center-page,.message-center-page,.report-center-page,.search-page');
+  const inline = overCover || document.body.matches('.account-center-page,.message-center-page,.report-center-page,.search-page,.quiz-page');
   bar.classList.toggle('channel-nav-inline', inline);
   const start = node('div', 'channel-nav-start');
   const logo = link('/', null, 'channel-nav-logo');

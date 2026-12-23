@@ -146,7 +146,21 @@ function setupAccountCenter() {
       exp.append(item);
     });
     daily.append(exp);
-    section.append(info, daily);
+    section.append(info);
+    if (String(data.identity.level).toLowerCase() === 'lv0') {
+      const promo = node('a', 'ac-lv0-banner');
+      promo.href = '/quiz';
+      promo.setAttribute('aria-label', '开始转正答题');
+      const left = node('img', 'ac-lv0-chibi ac-lv0-left');
+      left.src = '/assets/quiz-banner-left.png';
+      left.alt = '';
+      const right = node('img', 'ac-lv0-chibi ac-lv0-right');
+      right.src = '/assets/quiz-banner-right.png';
+      right.alt = '';
+      promo.append(left, node('span', 'ac-lv0-title', '转正成为正式会员，打开新世界的大门(｀・ω・´)'), right);
+      info.append(promo);
+    }
+    section.append(daily);
   }
 
   function field(label, id, control, help) {

@@ -41,7 +41,9 @@
   <script src="/messages.js?v=20261220-12" defer></script>
   <script src="/report-center.js?v=2" defer></script>
   <link rel="stylesheet" href="/account-center.css?v=42">
+  <link rel="stylesheet" href="/quiz.css">
   <link rel="stylesheet" href="/password-change.css?v=5"><script src="/password-change.js?v=5" defer></script><script src="/account-center.js?v=24" defer></script>
+  <script src="/quiz.js" defer></script>
   <link rel="stylesheet" href="/history.css?v=13">
   <script src="/history-calendar.js?v=1" defer></script>
   <script src="/history.js?v=15" defer></script>
@@ -151,6 +153,7 @@
               <div id="card-level-tip" class="level-tip" role="tooltip"></div>
             </div>
             <span id="card-level-next" class="level-next"></span>
+            <a id="card-quiz-entry" class="card-quiz-entry" href="/quiz" target="_self" hidden>答题转正直升Lv.1</a>
             <div class="account-card-stats">
               <a href="/me?tab=following"><strong id="card-following">0</strong><span>关注</span></a>
               <a href="/me?tab=followers"><strong id="card-followers">0</strong><span>粉丝</span></a>
@@ -190,7 +193,8 @@
     <section id="wallet-page" aria-label="B币钱包" hidden></section>
     <section id="message-center" aria-label="消息中心" hidden></section>
     <section id="report-page" class="report-page" aria-label="举报记录" hidden></section>
-    <section class="channels" aria-label="频道和分区" hidden>
+    <section id="quiz-page" class="quiz-page" aria-label="转正答题" hidden></section>
+    <section class="channels" aria-label="频道和分区">
       <div class="channel-icons">
         <a href="/popular"><span class="channel-circle orange"><svg><use href="#i-flame"/></svg></span>热门</a>
       </div>
