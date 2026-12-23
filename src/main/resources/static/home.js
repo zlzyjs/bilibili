@@ -772,8 +772,6 @@ function setupChannelNavigation({ alwaysPinned = false } = {}) {
   const bar = document.querySelector('.navbar');
   const banner = document.querySelector('.banner');
   const homeLink = bar.querySelector('.home-link');
-  const inline = overCover || document.body.matches('.account-center-page,.message-center-page,.report-center-page,.search-page,.quiz-page');
-  bar.classList.toggle('channel-nav-inline', inline);
   const start = node('div', 'channel-nav-start');
   const logo = link('/', null, 'channel-nav-logo');
   logo.setAttribute('aria-label', '返回首页');
