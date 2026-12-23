@@ -276,9 +276,9 @@ class AdminController {
             }
             filters.put("categories",db.queryForList("""
                     SELECT CAST(CategoryID AS CHAR) CategoryID,CategoryName FROM videocategorytable
-                    WHERE 1=1"""+categoryScope("CategoryID",adminUid)+"""
-                    ORDER BY CategoryName COLLATE utf8mb4_zh_0900_as_cs,CategoryID
-                    """));
+                    WHERE 1=1
+                    """+categoryScope("CategoryID",adminUid)
+                    +" ORDER BY CategoryName COLLATE utf8mb4_zh_0900_as_cs,CategoryID"));
         }
         if(section.equals("logs")){
             if(startDate!=null&&endDate!=null&&startDate.isAfter(endDate))throw fail(HttpStatus.BAD_REQUEST,"开始日期不能晚于结束日期");
