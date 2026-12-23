@@ -10,9 +10,11 @@ import static org.springframework.http.HttpStatus.*;
 /** Only published manuscripts belonging to the signed-in creator. Closed threads stay readable here. */
 final class StudioDiscussion {
     record Video(String id, String title) {}
+    record DanmakuStyle(int timestamp, String mode, String size, String color) {}
     record Entry(String kind, String id, String uid, String name, String text, LocalDateTime time,
                  boolean image, boolean fan, boolean charged, String video, String title, boolean closed,
-                 boolean liked, long likes, long replies, String parentKind, String parentId, String parentName) {}
+                 boolean liked, long likes, long replies, String parentKind, String parentId, String parentName,
+                 DanmakuStyle danmaku) {}
     record Page(List<Entry> items, long total) {}
 
     private static final String OWN = """
@@ -51,17 +53,25 @@ final class StudioDiscussion {
     Page list(String uid, boolean bullet, String video, String q, String sort, int page,
               int focusKind, String focus, boolean children) {
         if (page < 0 || page >= 2500 || q.length() > 100) throw new ResponseStatusException(BAD_REQUEST);
+        String newest = "sent DESC,kind DESC,item DESC";
         String order = switch (sort) {
-            case "likes" -> "likes DESC,";
-            case "replies" -> "replies DESC,";
-            case "latest" -> "";
+            case "position", "positionDesc" -> {
+                if (!bullet) throw new ResponseStatusException(BAD_REQUEST);
+                yield (sort.equals("position") ? "e.VideoTimestamp ASC," : "e.VideoTimestamp DESC,") + newest;
+            }
+            case "fewest" -> "likes ASC," + newest;
+            case "oldest" -> "sent ASC,kind ASC,item ASC";
+            case "likes" -> "likes DESC," + newest;
+            case "replies" -> "replies DESC," + newest;
+            case "latest" -> newest;
             default -> throw new ResponseStatusException(BAD_REQUEST);
         };
         String scope = focus.isEmpty() ? "1=1" : children
                 ? "parentKind=:kind AND parentId=CAST(:focus AS UNSIGNED)"
                 : "kind=:kind AND item=CAST(:focus AS UNSIGNED)";
         String details = bullet ? """
-                SELECT t.*,d.Content AS body,0 AS image,NULL AS parentName,0 AS replies
+                SELECT t.*,d.Content AS body,0 AS image,NULL AS parentName,0 AS replies,
+                       d.VideoTimestamp,d.DisplayMode,d.FontSize,d.Color
                 FROM recent t JOIN danmakutable d ON d.DanmakuID=t.item
                 """ : """
                 SELECT t.*,IF(t.kind=2,%s,%s) AS body,c.ImageUrl IS NOT NULL AS image,
@@ -92,7 +102,7 @@ final class StudioDiscussion {
                 FROM entries e JOIN own v USING(VideoID) JOIN usertable u ON u.UID=e.UID
                 LEFT JOIN reactions a ON a.LikeTargetType=e.kind AND a.LikeTargetID=e.item
                 WHERE :q='' OR INSTR(e.body,:q)>0
-                ORDER BY %s sent DESC,kind DESC,item DESC LIMIT 20 OFFSET :offset
+                ORDER BY %s LIMIT 20 OFFSET :offset
                 """.formatted(OWN, bullet ? DANMAKU : THREAD, scope, details, order);
         var query = jdbc.sql(sql).param("uid",uid).param("q",q).param("video",video).param("offset",page*20);
         if (!focus.isEmpty()) query = query.param("focus",focus).param("kind",focusKind);
@@ -106,7 +116,9 @@ final class StudioDiscussion {
                         rs.getBoolean("image"),rs.getBoolean("fan"),rs.getBoolean("charged"),
                         rs.getString("VideoID"),rs.getString("VideoTitle"),
                         rs.getBoolean("closed"),rs.getBoolean("liked"),rs.getLong("likes"),rs.getLong("replies"),
-                        kind(rs.getInt("parentKind")),rs.getString("parentId"),rs.getString("parentName")));
+                        kind(rs.getInt("parentKind")),rs.getString("parentId"),rs.getString("parentName"),
+                        bullet ? new DanmakuStyle(rs.getInt("VideoTimestamp"),rs.getString("DisplayMode"),
+                                rs.getString("FontSize"),rs.getString("Color")) : null));
             }
             return new Page(items,total);
         });

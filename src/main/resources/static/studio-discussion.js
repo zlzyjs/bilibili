@@ -41,15 +41,17 @@ async function studioDiscussion(bullet) {
   }
 
   const header = node('header');
-  header.append(node('strong','','用户可见' + noun), searchBox('搜索视频' + noun, q => reload({ q })));
+  const defaultVideo = bullet ? '最近弹幕' : '全部视频';
+  header.append(node('strong','',bullet ? '稿件弹幕' : '用户可见评论'),
+    searchBox(bullet ? '搜索弹幕关键字' : '搜索视频评论', q => reload({ q })));
   const filtersBar = node('div','dc-filters');
   const picker = node('details','dc-picker');
-  const summary = node('summary','','全部视频');
+  const summary = node('summary','',defaultVideo);
   const dropdown = node('div');
   const choices = node('div','dc-options');
   function filterVideos(q) {
     choices.replaceChildren();
-    for (const v of [{id:'', title:'全部视频'}, ...videos]) {
+    for (const v of [{id:'', title:defaultVideo}, ...videos]) {
       if (v.id && !v.title.toLowerCase().includes(q.toLowerCase())) continue;
       const option = button(v.title, () => {
         summary.textContent = v.title;
@@ -78,7 +80,6 @@ async function studioDiscussion(bullet) {
   view.addEventListener('click', event => { if (!picker.contains(event.target)) picker.open = false; });
   dropdown.append(findVideo, choices);
   picker.append(summary, dropdown);
-  filtersBar.append(node('span','','视频' + noun),picker);
 
   function checkbox(label) {
     const input = node('input');
@@ -86,22 +87,28 @@ async function studioDiscussion(bullet) {
     input.setAttribute('aria-label',label);
     return input;
   }
-  const bar = node('div','dc-bar');
   const all = checkbox('全选');
-  const label = node('label');
-  label.append(all,'全选');
-  const report = button('举报', () => moderate([...selected],true),'dc-btn');
-  const remove = button('删除', () => moderate([...selected],false),'dc-btn');
+  const remove = button(bullet ? '删除弹幕' : '删除', () => moderate([...selected],false),'dc-btn');
   const sorts = node('div','dc-sorts');
-  const modes = {latest:'最近发布',likes:'点赞最多'};
-  if (!bullet) modes.replies = '回复最多';
-  for (const [sort,text] of Object.entries(modes)) {
-    const choice = button(text, () => reload({sort}));
-    choice.value = sort;
-    sorts.append(choice);
+  let report;
+  if (bullet) {
+    view.classList.add('dc-danmaku');
+    filtersBar.append(remove,picker);
+    view.append(header,filtersBar,status,list,foot);
+  } else {
+    const bar = node('div','dc-bar');
+    const label = node('label');
+    label.append(all,'全选');
+    report = button('举报', () => moderate([...selected],true),'dc-btn');
+    for (const [sort,text] of Object.entries({latest:'最近发布',likes:'点赞最多',replies:'回复最多'})) {
+      const choice = button(text, () => reload({sort}));
+      choice.value = sort;
+      sorts.append(choice);
+    }
+    filtersBar.append(node('span','','视频评论'),picker);
+    bar.append(label,report,remove,sorts);
+    view.append(header,filtersBar,bar,status,list,foot);
   }
-  bar.append(label,report,remove,sorts);
-  view.append(header,filtersBar,bar,status,list,foot);
   all.onchange = () => {
     selected.clear();
     if (all.checked) for (const item of controls.keys()) selected.add(item);
@@ -113,7 +120,7 @@ async function studioDiscussion(bullet) {
     all.indeterminate = !!selected.size && !all.checked;
     for (const [item, box] of controls) box.checked = selected.has(item);
     remove.disabled = busy || !selected.size;
-    report.disabled = busy || ![...selected].some(eligible);
+    if (report) report.disabled = busy || ![...selected].some(eligible);
   }
 
   function profile(item, avatar) {
@@ -131,8 +138,7 @@ async function studioDiscussion(bullet) {
 
   function message(item) {
     const body = node('div','dc-message');
-    const content = bullet ? node('span','',item.text)
-      : link('/video/' + item.video + '?' + new URLSearchParams({[item.kind]:item.id}),item.text);
+    const content = link('/video/' + item.video + '?' + new URLSearchParams({[item.kind]:item.id}),item.text);
     if (item.image) {
       const img = node('img');
       img.src = interaction + 'comments/' + item.id + '/image';
@@ -181,11 +187,118 @@ async function studioDiscussion(bullet) {
     return toggle;
   }
 
-  function row(item) {
-    const article = node('article');
+  function selection(item) {
     const box = checkbox('选择' + item.name + '的' + noun);
     controls.set(item,box);
     box.onchange = () => { if (box.checked) selected.add(item); else selected.delete(item); sync(); };
+    return box;
+  }
+
+  function likeButton(item) {
+    const like = button('', async () => {
+      like.disabled = true;
+      try {
+        const state = await fanMutation(interaction+'likes/'+item.kind+'/'+item.id,'PUT',{enabled:!item.liked});
+        item.liked = state.enabled;
+        item.likes = state.count;
+        showLikes();
+      } catch (error) { status.textContent = error.message; }
+      finally { like.disabled = item.closed; }
+    },'dc-like');
+    const icon = svg('svg',{viewBox:'0 0 24 24','aria-hidden':'true'});
+    icon.append(svg('path',{d:'M7 21H3V9h4m0 12V9l5-7c3 0 3 3 2 7h5q3 0 2 4l-2 6q-.5 2-3 2Z'}));
+    function showLikes() {
+      like.setAttribute('aria-pressed',String(item.liked));
+      like.setAttribute('aria-label',item.liked ? '取消点赞' : '点赞');
+      like.replaceChildren(icon,bullet || item.likes ? String(item.likes) : '');
+    }
+    showLikes();
+    like.disabled = item.closed;
+    return like;
+  }
+
+  function danmakuLink(item) {
+    const linkText = link('/video/' + item.video,item.text,'dm-content');
+    const style = item.danmaku;
+    const tip = node('div','dm-tip');
+    tip.hidden = true;
+    tip.id = 'dm-tip-' + item.id;
+    tip.setAttribute('role','tooltip');
+    linkText.setAttribute('aria-describedby',tip.id);
+    const swatch = node('span','dm-swatch');
+    swatch.style.backgroundColor = /^#[0-9a-f]{6}$/i.test(style.color) ? style.color : '#fff';
+    const meta = node('div','dm-meta');
+    const modes = {scroll:'滚动',top:'顶端',bottom:'底端'};
+    meta.append('样式：',swatch,node('span','',style.size === 'small' ? '20' : '25'),
+      node('span','',modes[style.mode] || '滚动'));
+    tip.append(node('div','',item.text),meta);
+    function positionTip() {
+      tip.hidden = false;
+      const rect = linkText.getBoundingClientRect();
+      const x = rect.left + (rect.width - tip.offsetWidth)/2;
+      tip.style.left = Math.max(8,Math.min(x,innerWidth-tip.offsetWidth-8)) + 'px';
+      tip.style.top = (rect.bottom+tip.offsetHeight+12 < innerHeight
+        ? rect.bottom+5 : Math.max(8,rect.top-tip.offsetHeight-5)) + 'px';
+    }
+    function hide() {
+      tip.hidden = true;
+      window.removeEventListener('scroll', hide, true);
+      window.removeEventListener('resize', hide);
+    }
+    function show() {
+      positionTip();
+      window.addEventListener('scroll', hide, true);
+      window.addEventListener('resize', hide);
+    }
+    linkText.onmouseenter = linkText.onfocus = show;
+    linkText.onmouseleave = linkText.onblur = hide;
+    linkText.onkeydown = event => { if (event.key === 'Escape') hide(); };
+    const body = node('div','dm-body');
+    body.append(linkText,tip,node('small','','视频：' + item.title));
+    return body;
+  }
+
+  function danmakuTable(items) {
+    const table = node('table','dm-table');
+    table.setAttribute('aria-label','稿件弹幕');
+    const head = table.createTHead().insertRow();
+    function heading(label,asc,desc) {
+      const th = node('th');
+      th.scope = 'col';
+      if (asc) {
+        const order = filters.sort===asc ? 'ascending' : filters.sort===desc ? 'descending' : 'none';
+        th.setAttribute('aria-sort',order);
+        th.append(button(label, () => reload({sort:filters.sort===desc ? asc : desc}),'dm-sort'));
+      } else th.append(label);
+      head.append(th);
+    }
+    heading(all);
+    heading('发送者');
+    heading('播放时间','position','positionDesc');
+    heading('弹幕内容');
+    heading('点赞','fewest','likes');
+    heading('发送时间','oldest','latest');
+    heading('操作');
+    const body = table.createTBody();
+    for (const item of items) {
+      const tr = body.insertRow();
+      const seconds = item.danmaku.timestamp;
+      const playback = [Math.floor(seconds/60),seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
+      const [date,time] = iso(item.time).split(' ');
+      tr.insertCell().append(selection(item));
+      tr.insertCell().append(profile(item,false));
+      tr.insertCell().textContent = playback;
+      tr.insertCell().append(danmakuLink(item));
+      tr.insertCell().append(likeButton(item));
+      tr.insertCell().append(date,node('br'),time || '');
+      tr.insertCell().append(button('删除', () => moderate([item],false),'dm-delete'));
+    }
+    return table;
+  }
+
+  function row(item) {
+    const article = node('article');
+    const box = selection(item);
     const main = node('div','dc-main');
     const info = byline(item);
     main.append(info);
@@ -198,28 +311,9 @@ async function studioDiscussion(bullet) {
     const actions = node('div','dc-actions');
     actions.append(node('time','',iso(item.time)));
     main.append(message(item),actions);
-    if (item.closed) actions.append(node('span','',bullet ? '弹幕已关闭' : '评论区已关闭'));
+    if (item.closed) actions.append(node('span','','评论区已关闭'));
     else {
-      const like = button('', async () => {
-        like.disabled = true;
-        try {
-          const state = await fanMutation(interaction+'likes/'+item.kind+'/'+item.id,'PUT',{enabled:!item.liked});
-          item.liked = state.enabled;
-          item.likes = state.count;
-          showLikes();
-        } catch (error) { status.textContent = error.message; }
-        finally { like.disabled = false; }
-      },'dc-like');
-      const icon = svg('svg',{viewBox:'0 0 24 24','aria-hidden':'true'});
-      icon.append(svg('path',{d:'M7 21H3V9h4m0 12V9l5-7c3 0 3 3 2 7h5q3 0 2 4l-2 6q-.5 2-3 2Z'}));
-      function showLikes() {
-        like.setAttribute('aria-pressed',String(item.liked));
-        like.setAttribute('aria-label',item.liked ? '取消点赞' : '点赞');
-        like.replaceChildren(icon,item.likes ? String(item.likes) : '');
-      }
-      showLikes();
-      actions.append(like);
-      if (!bullet) actions.append(button('回复', () => reply(main,item)));
+      actions.append(likeButton(item),button('回复', () => reply(main,item)));
       if (eligible(item)) actions.append(button('举报', () => moderate([item],true),'dc-hover'));
     }
     actions.append(button('删除', () => moderate([item],false),'dc-hover'));
@@ -263,7 +357,7 @@ async function studioDiscussion(bullet) {
     if (busy) return;
     const targets = reporting ? items.filter(eligible) : items;
     if (!targets.length) return;
-    if (reporting && !bullet) {
+    if (reporting) {
       const single = targets.length === 1 && items.length === 1 ? targets[0] : null;
       const dialog = showCommentReport({
         kinds: [...new Set(targets.map(item => item.kind))],
@@ -278,42 +372,46 @@ async function studioDiscussion(bullet) {
       dialog.addEventListener('close', () => view.removeEventListener('studio:leave', close), {once:true});
       return;
     }
-    const verb = reporting ? '举报' : '删除';
     const modal = node('dialog','studio-modal dc-dialog');
     const form = node('form');
-    const note = node('p');
-    const submit = node('button','dc-btn','确认'+verb);
-    const cancel = button('取消', () => modal.close());
-    const description = node('textarea');
-    description.placeholder = '补充说明（选填）';
-    description.maxLength = 200;
-    form.append(node('h2','','确认'+verb+' '+targets.length+' 条'+noun+'？'));
-    if (targets.length < items.length) form.append(node('p','','已跳过本人发布或互动已关闭的内容。'));
-    if (!reporting && !bullet) form.append(node('p','','删除后该内容及其下的回复将不再显示。'));
+    const submit = node('button','dc-delete-confirm','确认删除');
+    const cancel = button('取消', () => modal.close(),'dc-delete-cancel');
+    cancel.autofocus = true;
+    const close = button('', () => modal.close(),'dc-delete-close');
+    close.setAttribute('aria-label','关闭');
+    const single = targets.length === 1;
+    const heading = node('h2','','确认删除' + (single ? '这条' : '选中的 ' + targets.length + ' 条') + noun + '？');
+    heading.id = 'dc-delete-heading';
+    const icon = svg('svg',{viewBox:'0 0 24 24','aria-hidden':'true'});
+    icon.append(svg('path',{d:'M3.5 6h17M9 6V3h6v3M6 6l1 13a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-13M10 10v7m4-7v7'}));
+    const mark = node('span','dc-delete-mark');
+    mark.append(icon);
+    heading.prepend(mark);
+    const note = node('p','',bullet ? '删除后，弹幕将不再显示在视频中。' : '删除后，评论及其下的回复将不再显示。');
+    note.id = 'dc-delete-note';
+    modal.setAttribute('aria-labelledby',heading.id);
+    modal.setAttribute('aria-describedby',note.id);
+    form.append(heading,close,note);
+    if (single) {
+      const item = targets[0];
+      const preview = node('div','dc-delete-preview');
+      preview.append(node('span','',item.name + '：'),item.text || '［图片］');
+      form.append(preview);
+    }
+    const actions = node('div','dc-delete-actions');
+    actions.append(cancel,submit);
+    form.append(actions);
     modal.append(form);
     view.append(modal);
     modal.onclose = () => modal.remove();
     modal.showModal();
-    let payload;
-    if (reporting) {
-      note.textContent = '正在加载举报原因…';
-      form.append(note,cancel);
-      try {
-        const reasons = await api(interaction+'reports/danmaku/reasons');
-        if (!reasons.length) throw new Error('暂无可选的举报原因');
-        const input = select('弹幕举报原因',[['','请选择弹幕举报原因'],...reasons.map(r=>[r.id,r.name])],'');
-        input.required = true;
-        payload = () => ({reason:input.value,description:description.value.trim(),blockAuthor:false});
-        note.textContent = '同一对象 24 小时内只能举报一次。';
-        form.append(input,description);
-      } catch (error) { note.textContent = error.message; return; }
-    }
-    form.append(note,cancel,submit);
     form.onsubmit = async event => {
       event.preventDefault();
-      submit.disabled = cancel.disabled = true;
+      if (submit.disabled) return;
+      submit.disabled = cancel.disabled = close.disabled = true;
+      submit.textContent = '删除中…';
       modal.oncancel = e => e.preventDefault();
-      await applyModeration(targets, payload, () => modal.close());
+      await applyModeration(targets, null, () => modal.close());
     };
   }
 
@@ -336,7 +434,7 @@ async function studioDiscussion(bullet) {
     busy = false;
     sync();
     if (disposed) return;
-    if (!bullet && payload && targets.length === 1 && errors.length) throw new Error(errors[0]);
+    if (payload && targets.length === 1 && errors.length) throw new Error(errors[0]);
     close();
     const result = (payload ? '举报' : '删除')+'成功 '+(targets.length-errors.length)+' 条';
     await reload({page:filters.page},result+(errors.length ? '，失败 '+errors.length+' 条。'+[...new Set(errors)].join('。') : ''));
@@ -373,7 +471,8 @@ async function studioDiscussion(bullet) {
       if (token !== revision) return;
       if (!data.items.length && filters.page) return reload({},notice);
       status.textContent = notice;
-      list.replaceChildren(...data.items.map(row));
+      if (bullet) list.replaceChildren(danmakuTable(data.items));
+      else list.replaceChildren(...data.items.map(row));
       if (!data.items.length) list.append(node('p','dc-empty','暂无相关'+noun));
       pagination(data.total);
       sync();
