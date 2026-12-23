@@ -17,8 +17,9 @@ async function check(state, expectedLabel) {
     return element;
   };
   const group = (cls, ...children) => { const element = node('div', cls); element.append(...children); return element; };
-  const existing = { id: '42', title: 'video', state: 'pending', publicationState: 'draft', visibility: 'public', metrics: {} };
-  const tasks = state === 'submitted' ? [] : [{ token: 'task', title: 'video', state, editId: '', visibility: 'public', hasCover: false }];
+  const existing = { id: '42', title: 'video', state: state === 'removed' ? 'removed' : 'pending', publicationState: state === 'removed' ? 'removed' : 'draft', visibility: 'public', metrics: {} };
+  const persisted = ['submitted', 'removed'].includes(state);
+  const tasks = persisted ? [] : [{ token: 'task', title: 'video', state, editId: '', visibility: 'public', hasCover: false }];
   const context = {
     node, group, panel: (...children) => group('panel', ...children),
     svg: tag => node(tag),
@@ -27,10 +28,10 @@ async function check(state, expectedLabel) {
     manuscriptCollectionMode: false, videoQuery: { state: 'pending', q: '', sort: 'latest', page: 0 },
     savedUploadDrafts: () => [],
     account: { level: 'Lv2' }, URLSearchParams, Set, Math, Object, overviewMetrics: {},
-    states: { all: '全部稿件', pending: '进行中' }, iso: value => value,
+    states: { all: '全部稿件', pending: '进行中', removed: '已下架' }, iso: value => value,
     setTimeout: callback => { timers.push(callback); return 1; }, clearTimeout() {},
     api: async path => path === '/upload/submissions' ? tasks : {
-      items: state === 'submitted' ? [existing] : [], counts: { pending: state === 'submitted' ? 1 : 0 }, total: state === 'submitted' ? 1 : 0
+      items: persisted ? [existing] : [], counts: { pending: persisted ? 1 : 0 }, total: persisted ? 1 : 0
     }
   };
   vm.createContext(context);
@@ -48,5 +49,6 @@ async function check(state, expectedLabel) {
   await check('processing', '正在提交审核');
   await check('submitted', '投稿等待审核');
   await check('failed', '提交失败');
+  await check('removed', '已下架');
   console.log('Submission list checks passed: processing badge, audit handoff, failure retry and counts.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
