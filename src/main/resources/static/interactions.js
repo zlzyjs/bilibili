@@ -886,7 +886,7 @@ function setupVideoInteractions(id, author, player, duration, onDanmaku, authorN
   const guestPrompt = el('danmaku-guest'), guestSend = el('danmaku-guest-send');
   guestPrompt.onclick = () => openLogin(guestPrompt);
   const quizPrompt = el('danmaku-quiz');
-  quizPrompt.onclick = () => accountNotice('答题功能暂未开放');
+  quizPrompt.onclick = () => location.assign('/quiz');
   const needsQuiz = () => /^(?:lv)?0$/i.test(currentAccount?.level);
   const composer = el('danmaku-entry'), danmaku = el('danmaku-text'), send = el('danmaku-send');
   const color = setupDanmakuStyle();

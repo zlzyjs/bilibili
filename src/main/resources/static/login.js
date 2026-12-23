@@ -153,6 +153,8 @@ async function loadAccountCard(uid) {
     if (!summary || String(summary.uid) !== String(uid)) return;
     el('card-name').textContent = summary.name;
     const level = renderCardLevel(summary.level);
+    el('card-quiz-entry').hidden = level !== 0;
+    el('card-level-next').hidden = level === 0;
     el('card-coins').textContent = Math.round(Number(summary.coins) || 0);
     el('card-bcoins').textContent = Math.round(Number(summary.bcoins) || 0);
     el('card-following').textContent = summary.following;
