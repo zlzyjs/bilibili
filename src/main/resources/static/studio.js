@@ -421,7 +421,7 @@ async function videos() {
     const tools = group('studio-tools');
     const edit = action('编辑', () => editVideo(video));
     const processing = video.submissionTask && video.submissionTask.state !== 'failed';
-    edit.disabled = account.level !== 'Lv2' || video.state === 'removed' || Boolean(processing);
+    edit.disabled = account.level !== 'Lv2' || Boolean(processing);
     if (processing) edit.title = '视频正在处理，完成后可编辑';
     const remove = action('', () => confirmDeleteVideo(video, async () => {
       if (location.pathname !== '/studio/videos') return;
@@ -827,7 +827,7 @@ function createStudioCollectionPage(item) {
         for(const [index,video] of episodeDraft.entries()){
           const row=node('tr'),titleCell=node('td'),tools=node('td');
           titleCell.append(video.playable?link('/video/'+encodeURIComponent(video.id),video.title):node('span','',video.title));
-          const edit=action('编辑稿件',()=>editVideo(video));edit.disabled=['pending','removed'].includes(video.state);
+          const edit=action('编辑稿件',()=>editVideo(video));edit.disabled=video.state==='pending';
           const remove=action('移出合集',()=>{
             const {dialog,error,close}=collectionDialog('移出合集');
             const confirm=action('确定',async()=>{

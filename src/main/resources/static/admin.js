@@ -168,7 +168,9 @@
     const items=[{label:'全部操作人',value:''},...logOperators.filter(item=>
       (item.label+' (UID '+item.value+')').toLowerCase().includes(query))];
     for(const item of items){
-      const option=button(item.value?item.label+' (UID '+item.value+')':item.label,()=>{
+      const self=item.value!==''&&String(item.value)===String(account?.UID);
+      const label=(item.value?item.label+' (UID '+item.value+')':item.label)+(self?'（我）':'');
+      const option=button(label,()=>{
         input.value=item.value?item.label+' (UID '+item.value+')':'';
         input.focus();
         list.hidden=true;

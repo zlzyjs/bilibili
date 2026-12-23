@@ -414,9 +414,7 @@ class StudioController {
     }
 
     OwnedVideo editableVideo(String uid, String id) {
-        var video = ownVideo(uid, id);
-        if (video.removed()) throw new ResponseStatusException(CONFLICT, "稿件已下架，无法编辑或重新提交");
-        return video;
+        return ownVideo(uid, id);
     }
 
     private OwnedVideo ownVideo(String uid, String id) {

@@ -183,8 +183,9 @@ public class VideoVisibilityMigration {
             run(db, "CALL " + ROUTINE + "(1,5,'ordered-tags','description','cover.jpg','ordered-tags.mp4',1,1,NULL,20,'private',JSON_ARRAY('other-tag','tag'))");
             check("0".equals(scalar(db, "SELECT COUNT(*) FROM videopendingaudittable WHERE VideoID=5")), "tag order does not trigger review");
             run(db, "UPDATE videotable SET VideoStatus='removed' WHERE VideoID=5");
-            expectDenied(db, "CALL " + ROUTINE + "(1,5,'ordered-tags','description','cover.jpg','ordered-tags.mp4',1,1,NULL,20,'public',JSON_ARRAY('other-tag','tag'))");
-            check("private".equals(scalar(db, "SELECT VisibleStatus FROM videotable WHERE VideoID=5")), "removed video cannot be made public");
+            run(db, "CALL " + ROUTINE + "(1,5,'ordered-tags','description','cover.jpg','ordered-tags.mp4',1,1,NULL,20,'public',JSON_ARRAY('other-tag','tag'))");
+            check("draft".equals(scalar(db, "SELECT VideoStatus FROM videotable WHERE VideoID=5")), "removed video requires fresh review");
+            check("1".equals(scalar(db, "SELECT COUNT(*) FROM videopendingaudittable WHERE VideoID=5")), "removed visibility change cannot bypass review");
             System.out.println("PASS: visibility-only changes in both directions create no audit, preserve published status and existing pending review; content edits still require audit; ownership and rollback enforced.");
         } finally {
             run(db, "USE `" + production.replace("`", "``") + "`");
