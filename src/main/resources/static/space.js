@@ -373,6 +373,21 @@ async function spaceCollectionContent({ view, params, page, url, videos, collect
   }
 }
 
+function renderSpaceAvatar(author, editable) {
+  const avatar = node('img');
+  avatar.alt = author.name + '的头像';
+  avatar.onerror = () => { avatar.onerror = null; avatar.src = '/assets/guest-avatar.gif'; };
+  avatar.src = '/api/authors/' + encodeURIComponent(author.id) + '/avatar';
+  const container = el('author-avatar');
+  if (!editable) return container.replaceChildren(avatar);
+
+  const edit = link('/account/profile', null, 'space-avatar-edit');
+  edit.target = '_self';
+  edit.setAttribute('aria-label', '更换头像');
+  edit.append(avatar, node('span', '', '更换头像'));
+  container.replaceChildren(edit);
+}
+
 async function loadSpace() {
   const base = '/space/' + encodeURIComponent(authorId);
   const profile = el('author-profile');
@@ -398,7 +413,11 @@ async function loadSpace() {
     el('author-signature').textContent = author.signature || '这个人很神秘，什么都没有写';
     el('author-uid').replaceChildren(icon('uid'), author.id);
     const edit = el('author-profile-edit');
-    const syncEdit = () => { edit.hidden = currentAccount?.uid !== author.id; };
+    const syncEdit = () => {
+      const editable = currentAccount?.uid === author.id;
+      edit.hidden = !editable;
+      renderSpaceAvatar(author, editable);
+    };
     window.addEventListener('accountchange', syncEdit);
     syncEdit();
     el('author-following').textContent = shortCount(author.following);
@@ -406,11 +425,6 @@ async function loadSpace() {
     appendSpaceStats(profile.querySelector('.space-counts'), summary.stats);
     el('author-birthday').hidden = !author.birthday;
     el('author-birthday').replaceChildren(icon('cake'), author.birthday || '');
-    const avatar = node('img');
-    avatar.alt = author.name + '的头像';
-    avatar.onerror = () => { avatar.onerror = null; avatar.src = '/assets/guest-avatar.gif'; };
-    el('author-avatar').replaceChildren(avatar);
-    avatar.src = '/api/authors/' + author.id + '/avatar';
     document.title = author.name + '的个人空间 - dilidili';
     profile.querySelector('.charge-card').hidden = !author.videos;
     const tabLinks = spaceTabLinks(url, author.videos, collections.length, summary.folders.length > 0);

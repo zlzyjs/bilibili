@@ -258,9 +258,9 @@ button.studio-tile:hover{border-color:var(--accent)}
 .studio-recent-list strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:400}
 .studio-recent-list .studio-muted{font-size:13px}
 
-.studio-content:has(.studio-fans){max-width:1484px;padding:16px clamp(24px,5.9vw,100px) 48px}
-.studio-content:has(.studio-fans)>h1{display:none}
-.studio-panel.studio-fans{border:0;border-radius:0;padding:16px 40px;font-size:14px}
+.studio-content:has(.studio-fans,.discussion){max-width:1484px;padding:16px clamp(24px,5.9vw,100px) 48px}
+.studio-content:has(.studio-fans,.discussion)>h1{display:none}
+.studio-panel:is(.studio-fans,.discussion){--gutter:40px;border:0;border-radius:0;padding:16px var(--gutter);font-size:14px}
 .studio-fans-tab{position:relative;margin:0 -40px 12px;padding:0 40px 12px;border-bottom:1px solid #e3e5e7;font-size:16px;font-weight:600;color:var(--accent)}
 .studio-fans-tab::after{content:"";position:absolute;bottom:0;left:40px;width:64px;height:3px;background:var(--accent)}
 .studio-fans>.studio-row{margin-bottom:0;min-height:40px}
@@ -289,8 +289,8 @@ button.studio-tile:hover{border-color:var(--accent)}
 .studio-fans-status:not(:empty){padding:8px 0}
 .studio-fan-follow:disabled{opacity:.6;cursor:wait}
 @media(max-width:650px){
-  .studio-content:has(.studio-fans){padding:16px 11px 30px}
-  .studio-panel.studio-fans{padding:16px}
+  .studio-content:has(.studio-fans,.discussion){padding:16px 11px 30px}
+  .studio-panel:is(.studio-fans,.discussion){--gutter:16px}
   .studio-fans-tab{margin-inline:-16px;padding-inline:16px}
   .studio-fans-tab::after{left:16px}
   .studio-fan-actions{gap:8px}

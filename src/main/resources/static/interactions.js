@@ -18,27 +18,6 @@ function memberAction(button, action) {
   };
 }
 
-let interactionPanelSequence = 0;
-
-function interactionPanel(title, build, fullscreenParent = document.body) {
-  const dialog = node('dialog', 'interaction-dialog');
-  const heading = node('h2', '', title);
-  heading.id = 'interaction-dialog-title-' + ++interactionPanelSequence;
-  dialog.setAttribute('aria-labelledby', heading.id);
-  const close = node('button', 'interaction-close', '关闭');
-  close.type = 'button';
-  close.onclick = () => dialog.close();
-  const body = node('div', 'interaction-body');
-  const status = node('p', 'interaction-status');
-  status.setAttribute('role', 'status');
-  dialog.append(heading, close, body, status);
-  fullscreenParent.append(dialog);
-  dialog.addEventListener('close', () => dialog.remove(), { once: true });
-  dialog.showModal();
-  Promise.resolve().then(() => build(body, status, () => dialog.close())).catch(error => {
-    status.textContent = error.message;
-  });
-}
 
 function interactionForm(body, status, fields, label, submit) {
   const form = node('form', 'interaction-form');
@@ -874,6 +853,9 @@ function setupVideoInteractions(id, author, player, duration, onDanmaku, authorN
       api(resource + '/engagement').then(stats => { el('share-count').textContent = shortCount(stats.share); }).catch(() => {});
     }
   });
+  const syncVideoReport = () => { el('video-report').hidden = String(currentAccount?.uid) === String(author); };
+  syncVideoReport();
+  listen(window, 'accountchange', syncVideoReport);
   memberAction(el('video-report'), () => videoReportInteraction(id, author, authorName, () => {
     if (!signal.aborted) onReported();
   }));

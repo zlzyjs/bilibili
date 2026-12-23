@@ -119,7 +119,8 @@ class Element extends EventTarget {
   player.currentTime = 35;
   disposeB();
   context.currentAccount = {uid:'10', level:'Lv0'};
-  const disposeQuiz = context.setupVideoInteractions('quiz', '1', player, 100, () => {});
+  const disposeQuiz = context.setupVideoInteractions('quiz', '10', player, 100, () => {});
+  assert.equal(el('video-report').hidden, true, 'Hide reporting on own video');
   assert.equal(el('danmaku-quiz').hidden, false);
   assert.equal(el('danmaku-guest').hidden, true);
   assert.equal(el('danmaku-guest-send').hidden, false);
@@ -129,6 +130,7 @@ class Element extends EventTarget {
   assert.equal(timers.size, 0);
   context.currentAccount = {uid:'9', level:'Lv2'};
   context.window.dispatchEvent(new Event('accountchange'));
+  assert.equal(el('video-report').hidden, false, 'Restore reporting after switching accounts');
   assert.equal(el('danmaku-quiz').hidden, true);
   assert.equal(el('danmaku-entry').hidden, false);
   await settle();

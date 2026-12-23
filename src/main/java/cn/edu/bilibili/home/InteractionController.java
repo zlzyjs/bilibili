@@ -1287,7 +1287,8 @@ class InteractionController {
         requireTarget(target, id, member.uid());
         String description = target != Target.VIDEO && (input.description() == null || input.description().isBlank())
                 ? "" : content(input.description(), 200);
-        if (Boolean.TRUE.equals(input.blockAuthor())) {
+        boolean block = Boolean.TRUE.equals(input.blockAuthor());
+        if (block || target == Target.VIDEO || target == Target.COMMENT || target == Target.REPLY) {
             String query = switch (target) {
                 case VIDEO -> "SELECT UID FROM videotable WHERE VideoID=CAST(:id AS UNSIGNED)";
                 case DANMAKU -> "SELECT UID FROM danmakutable WHERE DanmakuID=CAST(:id AS UNSIGNED)";
@@ -1296,7 +1297,10 @@ class InteractionController {
                 default -> throw error(BAD_REQUEST, "该举报类型不支持同时拉黑");
             };
             String author = jdbc.sql(query).param("id", id).query(String.class).single();
-            relation(author, "block", new Toggle(true), request);
+            if (member.uid().equals(author)) {
+                throw error(FORBIDDEN, target == Target.VIDEO ? "不能举报自己发布的视频" : "不能举报自己发布的内容");
+            }
+            if (block) relation(author, "block", new Toggle(true), request);
         }
         if (jdbc.sql("""
                 SELECT ReportID FROM reporttable
