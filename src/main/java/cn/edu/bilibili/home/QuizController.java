@@ -24,7 +24,7 @@ class QuizController {
 
     record Question(int id, String text, List<String> options, int answer) {}
     record AnswerInput(Integer questionId, Integer option) {}
-    record GradeInput(List<AnswerInput> answers) {}
+    record GradeInput(List<AnswerInput> answers, Boolean finish) {}
     record PublicQuestion(int id, String text, List<String> options) {}
     record QuizView(String uid, String level, boolean passed, int total, int points, int passScore, Integer lastScore, List<PublicQuestion> questions) {}
     record GradeView(int score, boolean finished, boolean passed, boolean upgraded, String uid) {}
@@ -69,7 +69,7 @@ class QuizController {
             if (option < 0 || option >= question.options().size()) throw bad("答题选项无效");
             if (option == question.answer()) score += POINTS;
         }
-        boolean finished = answers.size() == QUESTIONS.size();
+        boolean finished = answers.size() == QUESTIONS.size() || Boolean.TRUE.equals(input.finish());
         boolean passed = finished && score >= PASS_SCORE;
         boolean upgraded = false;
         if (passed) {
