@@ -313,11 +313,7 @@ function setupPersonalSpace() {
       document.title = author.name + '的个人空间 - dilidili';
       el('author-name').textContent = author.name;
       setSpaceAuthorLevel(author.level);
-      const avatar = node('img');
-      avatar.alt = author.name + '的头像';
-      avatar.onerror = () => { avatar.onerror = null; avatar.src = '/assets/guest-avatar.gif'; };
-      avatar.src = '/api/authors/' + uid + '/avatar';
-      el('author-avatar').replaceChildren(avatar);
+      renderSpaceAvatar(author, true);
       document.querySelector('.space-actions').hidden = true;
       profile.setAttribute('aria-label', '我的空间');
       el('author-following').textContent = shortCount(author.following);

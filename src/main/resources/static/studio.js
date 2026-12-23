@@ -48,6 +48,8 @@ function setupStudioInbox() {
 setupStudioInbox();
 
 const routes = {
+  '/studio/comments': ['评论管理', () => studioDiscussion(false)],
+  '/studio/danmaku': ['弹幕管理', () => studioDiscussion(true)],
   '/studio/collections': ['稿件管理', studioCollections],
   '/studio/upload': ['视频投稿', uploadVideo],
   '/studio': ['首页', overview], '/studio/videos': ['稿件管理', videos],
@@ -1410,7 +1412,11 @@ async function renderStudioRoute() {
   manuscriptCollectionMode = false;
   manuscriptCollectionSelection.clear();
   for (const link of document.querySelectorAll('.studio-nav a')) {
-    if (link.pathname === location.pathname || link.pathname === '/studio/videos' && location.pathname === '/studio/collections') link.setAttribute('aria-current', 'page');
+    if (link.pathname === location.pathname || link.pathname === '/studio/videos' && location.pathname === '/studio/collections') {
+      link.setAttribute('aria-current', 'page');
+      const group = link.closest('details');
+      if (group) group.open = true;
+    }
     else link.removeAttribute('aria-current');
   }
   document.querySelector('dialog.studio-modal')?.close();
@@ -1433,7 +1439,11 @@ async function renderStudioRoute() {
   content.setAttribute('aria-busy', 'true');
   const preserveManagement = account && content.querySelector('.manuscript-list-page')
     && [videos, studioCollections].includes(route[1]) && !params.has('action') && !params.has('edit');
-  if (!preserveManagement) {
+  const previous = content.querySelector(':scope > :is(.studio-fans,.discussion)');
+  if (previous && ['/studio/fans','/studio/comments','/studio/danmaku'].includes(location.pathname)) {
+    // Keep the shell and current panel in place until setContent swaps in the next result.
+    previous.inert = true;
+  } else if (!preserveManagement) {
     leaveStudioView();
     content.replaceChildren();
   }

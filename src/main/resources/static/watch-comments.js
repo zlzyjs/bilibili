@@ -185,25 +185,6 @@ async function setupWatchComments(videoId, getUploaderId) {
     return root;
   }
 
-  function moderationDialog(body, className) {
-    const dialog = body.closest('dialog');
-    dialog.classList.add(className);
-    const closeButton = dialog.querySelector('.interaction-close');
-    closeButton.textContent = '×';
-    closeButton.setAttribute('aria-label', '关闭');
-    return { dialog, closeButton };
-  }
-
-  function moderationActions(close) {
-    const actions = node('div', 'comment-moderation-actions');
-    const cancel = node('button', 'comment-moderation-cancel', '取消');
-    cancel.type = 'button';
-    cancel.onclick = close;
-    const confirm = node('button', 'comment-moderation-confirm', '确定');
-    confirm.type = 'submit';
-    actions.append(cancel, confirm);
-    return { actions, cancel, confirm };
-  }
 
   function confirmCommentDeletion(entry, kind, root, refreshThread) {
     const reply = kind === 'reply';
@@ -289,79 +270,23 @@ async function setupWatchComments(videoId, getUploaderId) {
 
   function reportComment(entry, kind) {
     const viewer = currentAccount.uid;
-    interactionPanel('举报', async (body, status, close) => {
-      const { dialog, closeButton } = moderationDialog(body, 'comment-report-dialog');
-      const resource = '/reports/' + kind;
-      const reasons = await interaction(resource + '/reasons');
-      if (!dialog.open) return;
-      if (!reasons.length) { status.textContent = '当前没有可选的举报原因'; return; }
-      const form = node('form', 'comment-report-form');
-      const choices = node('fieldset', 'comment-report-choices');
-      choices.setAttribute('aria-label', '举报原因');
-      const details = node('label', 'comment-report-details');
-      const description = node('textarea');
-      description.maxLength = 200;
-      description.placeholder = '请描述具体违规内容，帮助审核人员判断';
-      details.append(node('span', '', '详细描述（选填）'), description);
-      const footer = node('div', 'comment-report-footer');
-      const blockLabel = node('label', 'comment-report-block');
-      const block = node('input', 'report-check');
-      block.type = 'checkbox';
-      block.checked = !entry.authorDeleted;
-      blockLabel.append(block, node('span', '', '拉黑 @' + entry.author));
-      const { actions, cancel, confirm } = moderationActions(close);
-      if (!entry.authorDeleted) footer.append(blockLabel);
-      footer.append(actions);
-      confirm.disabled = true;
-      let selected, submitting = false;
-      for (const reason of reasons) {
-        const row = node('div', 'comment-report-row');
-        const label = node('label', 'comment-report-reason');
-        const radio = node('input', 'report-radio');
-        radio.type = 'radio';
-        radio.name = 'comment-report-reason';
-        radio.value = reason.id;
-        radio.onchange = () => {
-          if (!radio.checked) return;
-          selected = reason.id;
-          confirm.disabled = false;
-          status.textContent = '';
-          row.append(details);
-          details.scrollIntoView({ block: 'nearest' });
-        };
-        const name = reason.name === '引战不友善言论' ? '引战、不友善言论' : reason.name;
-        label.append(node('span', '', name), radio);
-        row.append(label);
-        choices.append(row);
-      }
-      dialog.addEventListener('cancel', event => { if (submitting) event.preventDefault(); });
-      form.append(choices, status, footer);
-      body.append(form);
-      form.onsubmit = async event => {
-        event.preventDefault();
-        if (!selected || submitting) return;
+    const resource = '/reports/' + kind;
+    showCommentReport({
+      kinds: [kind],
+      author: entry.authorDeleted ? null : entry.author,
+      reasonsFor: () => interaction(resource + '/reasons'),
+      submit: async (payload, close) => {
         if (currentAccount?.uid !== viewer) { close(); return; }
-        submitting = choices.disabled = block.disabled = cancel.disabled = confirm.disabled = closeButton.disabled = true;
-        const blockAuthor = block.checked;
-        status.textContent = '';
-        try {
-          await interaction(resource + '/' + encodeURIComponent(entry.id), 'POST', {
-            reason: selected, description: description.value.trim(), blockAuthor
-          });
-          close();
-          if (currentAccount?.uid === viewer) {
-            const message = blockAuthor ? '已拉黑并为你隐藏该评论，举报已受理' : '已为您隐藏该评论，举报已受理';
-            accountNotice(message, 'comment-block');
-            await hideModeratedComments(data => blockAuthor
-              ? data.commentAuthor === entry.userId
-              : data.commentKey === kind + ':' + entry.id);
-          }
-        } catch (error) {
-          status.textContent = error.message;
-        } finally {
-          submitting = choices.disabled = block.disabled = cancel.disabled = confirm.disabled = closeButton.disabled = false;
-        }
-      };
+        const report = payload(kind);
+        await interaction(resource + '/' + encodeURIComponent(entry.id), 'POST', report);
+        close();
+        if (currentAccount?.uid !== viewer) return;
+        const message = report.blockAuthor ? '已拉黑并为你隐藏该评论，举报已受理' : '已为您隐藏该评论，举报已受理';
+        accountNotice(message, 'comment-block');
+        await hideModeratedComments(data => report.blockAuthor
+          ? data.commentAuthor === entry.userId
+          : data.commentKey === kind + ':' + entry.id);
+      }
     });
   }
 

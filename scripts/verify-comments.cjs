@@ -31,7 +31,11 @@ class E {
     document:{body:new E(),fullscreenElement:null,createElementNS:()=>new E(),querySelector:()=>new E(),addEventListener(){}},window:{innerWidth:1200,innerHeight:800,addEventListener(event,callback){accountEvents[event]=callback;},removeEventListener(){}},
     location:{search:''},URLSearchParams,
     ResizeObserver:class {constructor(fn){resize=fn;}observe(){}disconnect(){}},IntersectionObserver:class {constructor(fn){observer=fn;}observe(){}disconnect(){}}};
-  vm.createContext(context);vm.runInContext(fs.readFileSync('src/main/resources/static/watch-comments.js','utf8'),context);
+  const mockPanel = context.interactionPanel;
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync('src/main/resources/static/comment-report.js','utf8'),context);
+  context.interactionPanel = mockPanel;
+  vm.runInContext(fs.readFileSync('src/main/resources/static/watch-comments.js','utf8'),context);
   await context.setupWatchComments('123');assert.equal(el('comment-list').children.length,2);assert.equal(el('comment-total').textContent,'20');
   const first = el('comment-list').children[0];
   const body=first.children[1],replies=thread(first);assert.equal(replies.children.length,3,'two previews plus login-gated view link');

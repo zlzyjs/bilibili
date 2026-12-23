@@ -94,6 +94,29 @@ class StudioController {
         response.setHeader("Cache-Control", "no-store");
     }
 
+    @GetMapping("/discussion/videos")
+    List<StudioDiscussion.Video> discussionVideos(HttpServletRequest request) {
+        return new StudioDiscussion(jdbc).videos(member(request).uid());
+    }
+
+    @GetMapping("/discussion/{section:comments|danmaku}")
+    StudioDiscussion.Page discussion(@PathVariable String section, @RequestParam(defaultValue = "") String video,
+            @RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "latest") String sort,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "") String focus,
+            @RequestParam(defaultValue = "comment") String kind, @RequestParam(defaultValue = "false") boolean children,
+            HttpServletRequest request) {
+        return new StudioDiscussion(jdbc).list(member(request).uid(), section.equals("danmaku"), video,
+                q.strip(), sort, page, kind.equals("reply") ? 3 : 2, focus, children);
+    }
+
+    @DeleteMapping("/discussion/{kind}/{id}")
+    ResponseEntity<Void> removeDiscussion(@PathVariable String kind, @PathVariable String id, HttpServletRequest request) {
+        var creator = member(request);
+        if (!auth.validCsrf(request)) throw new ResponseStatusException(FORBIDDEN);
+        new StudioDiscussion(jdbc).remove(creator.uid(), kind, id);
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping("/overview")
     Overview overview(HttpServletRequest request) {
         String uid = member(request).uid();
