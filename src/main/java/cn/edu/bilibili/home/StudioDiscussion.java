@@ -14,7 +14,7 @@ final class StudioDiscussion {
     record Entry(String kind, String id, String uid, String name, String text, LocalDateTime time,
                  boolean image, boolean fan, boolean charged, String video, String title, boolean closed,
                  boolean liked, long likes, long replies, String parentKind, String parentId, String parentName,
-                 DanmakuStyle danmaku) {}
+                 String parentUid, DanmakuStyle danmaku) {}
     record Page(List<Entry> items, long total) {}
 
     private static final String OWN = """
@@ -70,12 +70,13 @@ final class StudioDiscussion {
                 ? "parentKind=:kind AND parentId=CAST(:focus AS UNSIGNED)"
                 : "kind=:kind AND item=CAST(:focus AS UNSIGNED)";
         String details = bullet ? """
-                SELECT t.*,d.Content AS body,0 AS image,NULL AS parentName,0 AS replies,
+                SELECT t.*,d.Content AS body,0 AS image,NULL AS parentName,NULL AS parentProfileUid,0 AS replies,
                        d.VideoTimestamp,d.DisplayMode,d.FontSize,d.Color
                 FROM recent t JOIN danmakutable d ON d.DanmakuID=t.item
                 """ : """
                 SELECT t.*,IF(t.kind=2,%s,%s) AS body,c.ImageUrl IS NOT NULL AS image,
                        IF(p.AccountStatus='banned','账号已注销',p.Name) AS parentName,
+                       IF(p.AccountStatus='banned',NULL,p.UID) AS parentProfileUid,
                        (SELECT COUNT(*) FROM replytable b WHERE b.ReplyTargetType=3-t.kind
                         AND b.ReplyTargetID=t.item AND b.ReplyStatus='active') AS replies
                 FROM recent t
@@ -117,6 +118,7 @@ final class StudioDiscussion {
                         rs.getString("VideoID"),rs.getString("VideoTitle"),
                         rs.getBoolean("closed"),rs.getBoolean("liked"),rs.getLong("likes"),rs.getLong("replies"),
                         kind(rs.getInt("parentKind")),rs.getString("parentId"),rs.getString("parentName"),
+                        rs.getString("parentProfileUid"),
                         bullet ? new DanmakuStyle(rs.getInt("VideoTimestamp"),rs.getString("DisplayMode"),
                                 rs.getString("FontSize"),rs.getString("Color")) : null));
             }

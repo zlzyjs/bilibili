@@ -153,7 +153,11 @@ async function studioDiscussion(bullet) {
     const info = node('div','dc-info');
     if (item.charged || item.fan) info.append(node('span','dc-badge',item.charged ? '已充电' : '粉丝'));
     info.append(profile(item,false));
-    if (item.parentId) info.append(' 回复 ',node('span','','@' + item.parentName),'的评论');
+    if (item.parentId) {
+      const name = '@' + (item.parentName || '账号已注销');
+      const target = item.parentUid ? profile({uid: item.parentUid, name}, false) : node('span', '', name);
+      info.append(' 回复 ', target, '的评论');
+    }
     return info;
   }
 

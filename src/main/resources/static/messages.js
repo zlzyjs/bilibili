@@ -12,6 +12,16 @@
   }
   syncRoute();
   const url = (key, extra = {}) => '/messages?' + new URLSearchParams({ tab: key, ...extra });
+  function navigate(href) {
+    const target = new URL(href, location.href);
+    if (target.origin !== location.origin || target.pathname !== '/messages') return;
+    if (target.href === location.href) return;
+    const previousTab = tab;
+    window.history.pushState(null, '', target.href);
+    document.querySelectorAll('.nav-item-wrap.open').forEach(item => item.classList.remove('open'));
+    syncRoute();
+    renderCenter(previousTab === 'chat' && tab === 'chat');
+  }
   const unreadKeys = ['chat', 'replies', 'mentions', 'likes', 'system'];
   const unread = Object.fromEntries(unreadKeys.map(key => [key, 0]));
   const sidebarBadges = {};
@@ -302,10 +312,10 @@
           }
           if (selected.size) {
             centerToast('部分转发成功');
-            setTimeout(() => { location.href = url('chat'); }, 1000);
+            setTimeout(() => { navigate(url('chat')); }, 1000);
             return;
           }
-          location.href = url('chat');
+          navigate(url('chat'));
         }, 'mc-dialog-ok');
         dialog.addEventListener('cancel', event => { if (confirm.disabled) event.preventDefault(); });
         actions.append(cancel, confirm);
@@ -524,7 +534,7 @@
       refreshMenuLabels();
       if (blocked) {
         localStorage.removeItem('mc:chat:' + peer);
-        location.assign(url('chat'));
+        navigate(url('chat'));
       }
     };
     blockItem.onclick = () => {
@@ -1164,16 +1174,14 @@
     } catch (error) { status.textContent = error.message; }
   }
 
-  root.addEventListener('click', event => {
-    const anchor = event.target.closest('a[href]');
-    if (!anchor || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  document.addEventListener('click', event => {
+    if (path !== '/messages') return;
+    const anchor = event.target.closest?.('a[href]');
+    if (!anchor || anchor.target === '_blank' || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const target = new URL(anchor.href, location.href);
-    if (target.origin !== location.origin || target.pathname !== '/messages' || tab !== 'chat') return;
-    if (new URLSearchParams(target.search).get('tab') !== 'chat') return;
+    if (target.origin !== location.origin || target.pathname !== '/messages') return;
     event.preventDefault();
-    if (target.href !== location.href) window.history.pushState(null, '', target.href);
-    syncRoute();
-    renderCenter(true);
+    navigate(target.href);
   });
   window.addEventListener('popstate', () => {
     syncRoute();
