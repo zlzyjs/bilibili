@@ -39,6 +39,16 @@ function setupAccountCenter() {
     return entry;
   };
 
+  document.addEventListener('click', event => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const entry = event.target.closest?.('a[href]');
+    if (!entry || entry.target === '_blank') return;
+    const href = entry.getAttribute('href') || '';
+    if (href !== '/account' && !href.startsWith('/account/')) return;
+    event.preventDefault();
+    navigate(href);
+  });
+
   const action = (label, css = 'ac-button') => {
     const entry = node('button', css, label);
     entry.type = 'button';
