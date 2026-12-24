@@ -17,12 +17,24 @@ function setupStudioInbox() {
   };
   wrap.addEventListener('mouseenter', show);
   wrap.addEventListener('mouseleave', () => { hideTimer = setTimeout(hide, 150); });
+  const triggerBadge = node('span', 'studio-unread-badge');
+  triggerBadge.hidden = true;
+  trigger.append(triggerBadge);
+  menu.querySelectorAll('a[href]').forEach(item => {
+    const key = new URL(item.href).searchParams.get('tab');
+    if (!key) return;
+    item.dataset.unread = key;
+    const badge = node('span', 'studio-unread-badge');
+    badge.hidden = true;
+    item.append(badge);
+  });
   trigger.addEventListener('click', event => {
-    if (!menu.hidden) hide();
-    else {
-      show();
-      if (event.detail === 0) menu.querySelector('a').focus();
+    if (event.detail === 0 && !menu.hidden) {
+      hide();
+      return;
     }
+    show();
+    if (event.detail === 0) menu.querySelector('a').focus();
   });
   trigger.addEventListener('keydown', event => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -46,6 +58,28 @@ function setupStudioInbox() {
 }
 
 setupStudioInbox();
+
+const studioUnreadKeys = ['replies', 'mentions', 'likes', 'system', 'chat'];
+async function refreshStudioInboxUnread() {
+  try {
+    const counts = await api('/api/message-center/unread');
+    const text = count => count > 99 ? '99+' : String(count);
+    let total = 0;
+    for (const key of studioUnreadKeys) {
+      const count = Number(counts?.[key]) || 0;
+      total += count;
+      const badge = document.querySelector('#studio-inbox-menu a[data-unread="' + key + '"] .studio-unread-badge');
+      if (!badge) continue;
+      badge.hidden = !count;
+      badge.textContent = text(count);
+    }
+    const badge = document.querySelector('.studio-inbox > .studio-unread-badge');
+    if (badge) {
+      badge.hidden = !total;
+      badge.textContent = text(total);
+    }
+  } catch {}
+}
 
 const routes = {
   '/studio/comments': ['评论管理', () => studioDiscussion(false)],
@@ -1472,6 +1506,7 @@ async function renderStudioRoute() {
     profile.querySelector('span').textContent = account.name;
     profile.hidden = false;
   }
+  refreshStudioInboxUnread();
   return refresh(route[1]);
 }
 
