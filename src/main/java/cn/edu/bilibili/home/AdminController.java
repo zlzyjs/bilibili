@@ -153,27 +153,27 @@ class AdminController {
         var a=current(r);allowed(a,section);Object adminUid=a.get("UID");String sql;
         switch(section){
             case "profile": sql="SELECT "+FIELDS+","+a.get("IsSuperAdmin")+" IsSuperAdmin,CONCAT(LEFT(Phone,3),'****',RIGHT(Phone,4)) Phone FROM usertable WHERE UID="+a.get("UID");break;
-            case "logs":sql="SELECT CAST(l.OperationLogID AS CHAR) OperationLogID,CAST(l.OperatorUID AS CHAR) OperatorUID,u.Name OperatorName,l.OperationType,l.TargetType,l.OperationResult,l.OperationDescription,l.OperationTime FROM operationlogtable l JOIN usertable u ON u.UID=l.OperatorUID WHERE "+(Integer.valueOf(1).equals(a.get("IsSuperAdmin"))?"1=1":"l.OperatorUID="+a.get("UID"));break;
+            case "logs":sql="SELECT CAST(l.OperationLogID AS CHAR) OperationLogID,CAST(l.OperatorUID AS CHAR) OperatorUID,l.OperatorName,l.OperationType,l.TargetType,l.OperationResult,l.OperationDescription,l.OperationTime FROM adminoperationlogview l WHERE "+(Integer.valueOf(1).equals(a.get("IsSuperAdmin"))?"1=1":"l.OperatorUID="+a.get("UID"));break;
             case "users":sql="""
-                    SELECT CAST(u.UID AS CHAR) UID,u.Name,u.Phone,u.AccountStatus,l.LevelName,u.RegistrationTime,
+                    SELECT CAST(u.UID AS CHAR) UID,u.Name,u.Phone,u.AccountStatus,info.LevelName,u.RegistrationTime,
                            CASE WHEN u.AccountStatus='banned' THEN (
                                SELECT h.HandleReason FROM reporttable r JOIN reporthandletable h USING(ReportID)
                                WHERE r.TargetType=5 AND r.TargetID=u.UID AND h.HandleResult=3
                                ORDER BY h.HandleTime DESC,r.ReportID DESC LIMIT 1
                            ) END BanReason,
                            EXISTS(SELECT 1 FROM userroletable ur WHERE ur.UID=u.UID) IsAdmin
-                    FROM usertable u LEFT JOIN userleveltable l ON l.LevelID=u.LevelID
+                    FROM usertable u LEFT JOIN userinfoview info ON info.UID=u.UID
                     """;break;
             case "profiles":sql="""
-                    SELECT CAST(a.AuditID AS CHAR) AuditID,a.AuditStatus,a.AuditReason,a.AuditTime,u.AccountStatus,p.*
-                    FROM audittable a JOIN userprofileaudittable p ON p.UserProfileAuditID=a.TargetID
-                    JOIN usertable u ON u.UID=p.UID WHERE a.TargetType=0
+                    SELECT CAST(p.AuditID AS CHAR) AuditID,p.AuditStatus,p.AuditReason,p.AuditTime,u.AccountStatus,
+                           p.UserProfileAuditID,p.UID,p.Name,p.HeadUrl,p.Signature,p.SubmitTime
+                    FROM userauditview p JOIN usertable u ON u.UID=p.UID
                     """;break;
             case "videos":sql="""
                     SELECT CAST(a.AuditID AS CHAR) AuditID,a.AuditStatus,a.AuditReason,a.AuditTime,
                            v.VideoStatus,v.VisibleStatus,u.Name UploaderName,c.CategoryName CategoryTitle,
                            co.CompilationTitle,p.*
-                    FROM audittable a JOIN videopendingaudittable p ON p.PendingAuditID=a.TargetID
+                    FROM videoaudithistoryview a JOIN videopendingaudittable p ON p.PendingAuditID=a.PendingAuditID
                     LEFT JOIN videotable v ON v.VideoID=p.VideoID
                     JOIN usertable u ON u.UID=p.UID
                     LEFT JOIN videocategorytable c ON c.CategoryID=p.CategoryID
@@ -456,11 +456,10 @@ class AdminController {
         if(section.equals("report-videos"))requireCategory(admin.get("UID"),scalar("SELECT CategoryID FROM videotable WHERE VideoID=?",targetId));
         String filter = state.isEmpty() ? "" : " AND r.Status="+state;
         var rows = db.queryForList("""
-                SELECT CAST(r.ReportID AS CHAR) ReportID,CAST(r.UID AS CHAR) ReporterUID,u.Name ReporterName,t.ReportTypeName,
+                SELECT CAST(r.ReportID AS CHAR) ReportID,CAST(r.ReporterUID AS CHAR) ReporterUID,r.ReporterName,r.ReportTypeName,
                        r.DetailedDescription,r.ReportTime,r.Status
-                FROM reporttable r JOIN reporttypetable t USING(ReportTypeID)
-                JOIN usertable u ON u.UID=r.UID
-                WHERE r.TargetType=? AND r.TargetID=CAST(? AS UNSIGNED) AND (?='' OR t.ReportTypeName=?)
+                FROM userreportrecordview r
+                WHERE r.TargetType=? AND r.TargetID=CAST(? AS UNSIGNED) AND (?='' OR r.ReportTypeName=?)
                 """+filter+" ORDER BY r.ReportTime DESC,r.ReportID DESC LIMIT 11 OFFSET ?",
                 type,targetId,reasonName,reasonName,Math.max(0L,(long)page-1)*10);
         return Map.of("rows",rows.subList(0,Math.min(10,rows.size())),"hasMore",rows.size()>10);
@@ -475,14 +474,13 @@ class AdminController {
         if(section.equals("report-videos"))requireCategory(admin.get("UID"),scalar("SELECT CategoryID FROM videotable WHERE VideoID=?",targetId));
         // No batch ID is stored. Summarize matching decisions per day before pagination.
         var rows=db.queryForList("""
-                SELECT CAST(h.HandlerUID AS CHAR) HandlerUID,MAX(u.Name) HandlerName,h.HandleResult,
-                       MAX(h.HandleReason) HandleReason,COUNT(*) ReportCount,
-                       MIN(h.HandleTime) FirstHandleTime,MAX(h.HandleTime) HandleTime
-                FROM reporttable r JOIN reporthandletable h USING(ReportID)
-                LEFT JOIN usertable u ON u.UID=h.HandlerUID
-                WHERE r.TargetType=? AND r.TargetID=CAST(? AS UNSIGNED) AND r.Status=1
-                GROUP BY DATE(h.HandleTime),h.HandlerUID,h.HandleResult,CAST(h.HandleReason AS BINARY)
-                ORDER BY MAX(h.HandleTime) DESC,MAX(r.ReportID) DESC LIMIT 11 OFFSET ?
+                SELECT CAST(r.HandlerUID AS CHAR) HandlerUID,MAX(r.HandlerName) HandlerName,r.HandleResult,
+                       MAX(r.HandleReason) HandleReason,COUNT(*) ReportCount,
+                       MIN(r.HandleTime) FirstHandleTime,MAX(r.HandleTime) HandleTime
+                FROM userreportrecordview r
+                WHERE r.TargetType=? AND r.TargetID=CAST(? AS UNSIGNED) AND r.Status=1 AND r.HandleResult IS NOT NULL
+                GROUP BY DATE(r.HandleTime),r.HandlerUID,r.HandleResult,CAST(r.HandleReason AS BINARY)
+                ORDER BY MAX(r.HandleTime) DESC,MAX(r.ReportID) DESC LIMIT 11 OFFSET ?
                 """,type,targetId,Math.max(0L,(long)page-1)*10);
         return Map.of("rows",rows.subList(0,Math.min(10,rows.size())),"hasMore",rows.size()>10);
     }

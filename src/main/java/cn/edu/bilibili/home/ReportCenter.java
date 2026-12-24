@@ -15,9 +15,9 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
 class ReportCenter {
     private static final String QUERY = """
             SELECT CAST(r.ReportID AS CHAR) AS id,r.TargetType AS targetType,
-                   CAST(r.TargetID AS CHAR) AS targetId,rt.ReportTypeName AS reason,
+                   CAST(r.TargetID AS CHAR) AS targetId,r.ReportTypeName AS reason,
                    r.DetailedDescription AS description,r.ReportTime AS reportTime,r.Status AS status,
-                   h.HandleResult AS handleResult,h.HandleReason AS handleReason,h.HandleTime AS handleTime,
+                   r.HandleResult AS handleResult,r.HandleReason AS handleReason,r.HandleTime AS handleTime,
                    CASE r.TargetType
                      WHEN 0 THEN v.VideoTitle
                      WHEN 1 THEN d.Content
@@ -26,9 +26,7 @@ class ReportCenter {
                      WHEN 4 THEN m.MessageContent
                      WHEN 5 THEN targetUser.Name
                    END AS targetTitle
-            FROM reporttable r
-            JOIN reporttypetable rt ON rt.ReportTypeID=r.ReportTypeID AND rt.TargetType=r.TargetType
-            LEFT JOIN reporthandletable h ON h.ReportID=r.ReportID
+            FROM userreportrecordview r
             LEFT JOIN videotable v ON r.TargetType=0 AND v.VideoID=r.TargetID
             LEFT JOIN danmakutable d ON r.TargetType=1 AND d.DanmakuID=r.TargetID
             LEFT JOIN commenttable c ON r.TargetType=2 AND c.CommentID=r.TargetID
@@ -50,19 +48,19 @@ class ReportCenter {
         if (!status.isEmpty() && !status.matches("[01]")) throw new ResponseStatusException(BAD_REQUEST, "无效的举报状态");
         String content = switch (type) {
             case "" -> "";
-            case "ip" -> " AND rt.ReportTypeName LIKE '侵犯个人知识产权%'";
-            case "rights" -> " AND rt.ReportTypeName LIKE '侵犯个人人身权益%'";
-            case "enterprise" -> " AND rt.ReportTypeName='侵犯企业权益'";
+            case "ip" -> " AND r.ReportTypeName LIKE '侵犯个人知识产权%'";
+            case "rights" -> " AND r.ReportTypeName LIKE '侵犯个人人身权益%'";
+            case "enterprise" -> " AND r.ReportTypeName='侵犯企业权益'";
             default -> " AND r.TargetType=" + type;
         };
-        String filter = " WHERE r.UID=CAST(:uid AS UNSIGNED)" + content
+        String filter = " WHERE r.ReporterUID=CAST(:uid AS UNSIGNED)" + content
                 + (status.isEmpty() ? "" : " AND r.Status=" + status);
         return jdbc.sql(QUERY + filter + " ORDER BY r.ReportTime DESC,r.ReportID DESC")
                 .param("uid", uid).query(this::item).list();
     }
 
     Item detail(String uid, String id) {
-        return jdbc.sql(QUERY + " WHERE r.UID=CAST(:uid AS UNSIGNED) AND r.ReportID=CAST(:id AS UNSIGNED)")
+        return jdbc.sql(QUERY + " WHERE r.ReporterUID=CAST(:uid AS UNSIGNED) AND r.ReportID=CAST(:id AS UNSIGNED)")
                 .param("uid", uid).param("id", id).query(this::item).optional()
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "举报记录不存在"));
     }
@@ -135,8 +133,8 @@ class ReportCenter {
         List<Notice> notices = new ArrayList<>();
         notices.addAll(jdbc.sql("""
                 SELECT CAST(a.AuditID AS CHAR) AS id,a.AuditStatus,a.AuditReason,a.AuditTime,p.VideoTitle
-                FROM audittable a
-                JOIN videopendingaudittable p ON a.TargetType=1 AND a.TargetID=p.PendingAuditID
+                FROM videoaudithistoryview a
+                JOIN videopendingaudittable p ON a.TargetType=1 AND a.PendingAuditID=p.PendingAuditID
                 JOIN videotable v ON v.VideoID=p.VideoID
                 WHERE v.UID=CAST(:uid AS UNSIGNED) AND a.AuditStatus IN (1,2) AND a.AuditTime IS NOT NULL
                 ORDER BY a.AuditTime DESC,a.AuditID DESC LIMIT 40
@@ -150,11 +148,10 @@ class ReportCenter {
                     ok ? "您的稿件已通过审核" : "您的稿件未通过审核", content);
         }).list());
         notices.addAll(jdbc.sql("""
-                SELECT CAST(a.AuditID AS CHAR) AS id,a.AuditStatus,a.AuditReason,a.AuditTime,p.Name
-                FROM audittable a
-                JOIN userprofileaudittable p ON a.TargetType=0 AND a.TargetID=p.UserProfileAuditID
-                WHERE p.UID=CAST(:uid AS UNSIGNED) AND a.AuditStatus IN (1,2) AND a.AuditTime IS NOT NULL
-                ORDER BY a.AuditTime DESC,a.AuditID DESC LIMIT 40
+                SELECT CAST(p.AuditID AS CHAR) AS id,p.AuditStatus,p.AuditReason,p.AuditTime,p.Name
+                FROM userauditview p
+                WHERE p.UID=CAST(:uid AS UNSIGNED) AND p.AuditStatus IN (1,2) AND p.AuditTime IS NOT NULL
+                ORDER BY p.AuditTime DESC,p.AuditID DESC LIMIT 40
                 """).param("uid", uid).query((rs, row) -> {
             boolean ok = rs.getInt("AuditStatus") == 1;
             String reason = trim(rs.getString("AuditReason"));

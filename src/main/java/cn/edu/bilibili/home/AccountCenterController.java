@@ -149,7 +149,7 @@ class AccountCenterController {
         String uid = member(request, false).uid();
         var rows = jdbc.sql("""
                 SELECT CAST(r.TargetUID AS CHAR),u.Name,u.AccountStatus,r.CreationTime
-                FROM relationtable r LEFT JOIN usertable u ON u.UID=r.TargetUID
+                FROM userrelationview r LEFT JOIN usertable u ON u.UID=r.TargetUID
                 WHERE r.UID=CAST(:uid AS UNSIGNED) AND r.RelationType=1
                 ORDER BY r.CreationTime DESC,r.TargetUID DESC LIMIT 31 OFFSET :offset
                 """).param("uid", uid).param("offset", offset(offset))
@@ -179,7 +179,7 @@ class AccountCenterController {
         int limit = recent ? 7 : 30;
         String window = recent ? "AND ChangeTime>=:since " : "";
         var query = jdbc.sql("""
-                SELECT CoinChange,ChangeReason,VideoID,ChangeTime FROM coinrecordtable
+                SELECT CoinChange,ChangeReason,VideoID,ChangeTime FROM coininformationview
                 WHERE UID=CAST(:uid AS UNSIGNED) %s
                 ORDER BY ChangeTime DESC,CoinRecordID DESC LIMIT :size OFFSET :offset
                 """.formatted(window)).param("uid", uid).param("size", limit + 1).param("offset", offset(offset));

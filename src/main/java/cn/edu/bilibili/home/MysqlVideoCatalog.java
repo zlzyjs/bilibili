@@ -44,7 +44,7 @@ class MysqlVideoCatalog {
     List<Video> recentlyCoinedVideos(String uid) {
         return recentPersonalVideos(uid, """
                 SELECT VideoID, MAX(ChangeTime) AS InteractedAt, MAX(CoinRecordID) AS TieBreaker
-                FROM coinrecordtable
+                FROM coininformationview
                 WHERE UID=CAST(:uid AS UNSIGNED) AND VideoID IS NOT NULL AND CoinChange<0
                 GROUP BY VideoID
                 """);
@@ -53,8 +53,8 @@ class MysqlVideoCatalog {
     List<Video> recentlyLikedVideos(String uid) {
         return recentPersonalVideos(uid, """
                 SELECT LikeTargetID AS VideoID, LikeTime AS InteractedAt, LikeTargetID AS TieBreaker
-                FROM liketable
-                WHERE UID=CAST(:uid AS UNSIGNED) AND LikeTargetType=0
+                FROM likeinformationview
+                WHERE LikeUsersID=CAST(:uid AS UNSIGNED) AND LikeTargetTypeCode=0
                 """);
     }
 
@@ -529,8 +529,8 @@ class MysqlVideoCatalog {
 
     List<Danmaku> danmaku(String id) {
         return jdbc.sql("""
-                SELECT DanmakuID, UID, Content, VideoTimestamp, SendTime, DisplayMode, FontSize, Color
-                FROM danmakutable
+                SELECT DanmakuID, SenderID AS UID, DanmakuContent AS Content, VideoTimeStamp AS VideoTimestamp, SendTime, DisplayMode, FontSize, Color
+                FROM danmakuinformationview
                 WHERE VideoID = CAST(:id AS UNSIGNED) AND DanmakuStatus = 'active'
                 ORDER BY SendTime, DanmakuID
                 """).param("id", id).query((rs, row) -> new Danmaku(rs.getString("DanmakuID"), rs.getString("UID"),

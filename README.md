@@ -24,6 +24,19 @@ Spring Boot、MySQL 和原生 HTML/CSS/JavaScript 实现首页、分区、搜索
 
 仓库不包含数据库备份和 SQL 安装脚本。组员使用单独发放的数据库文件，导入时需包含表结构、数据和存储过程，然后配置本机的数据库连接与 OSS 参数。
 
+页面读取已接入数据库现有视图，分发数据库时也需包含以下视图。接口保留原有字段、分页、用户隔离和管理员分区授权。
+
+| 页面或功能 | 使用的视图 |
+| --- | --- |
+| 后台用户列表、操作日志 | `userinfoview`、`adminoperationlogview` |
+| 后台资料审核、视频审核及审核结果通知 | `userauditview`、`videoaudithistoryview` |
+| 我的举报、后台举报明细及处理记录 | `userreportrecordview` |
+| 个人中心硬币记录、空间最近投币和点赞 | `coininformationview`、`likeinformationview` |
+| 黑名单、关注、粉丝及互相关注列表 | `userrelationview` |
+| 历史记录、视频弹幕 | `browsinghistoryview`、`danmakuinformationview` |
+
+视图缺少的账号状态、投稿字段等仍通过关联基础表补充。视频信息视图按标签展开，同一视频可能有多行，视频卡片查询暂保留原实现。回复相关视图的目标类型和层级规则还需与现有回复查询核对，因此回复列表暂保留原实现。角色和个人授权查询继续使用现有权限校验逻辑。
+
 ## 数据与媒体
 
 默认数据库为 `bilibili`。连接可通过 `BILI_DB_URL`、`BILI_DB_USER`、`BILI_DB_PASSWORD` 环境变量或本地配置调整。

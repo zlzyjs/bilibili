@@ -699,7 +699,7 @@ class InteractionController {
     List<VideoLink> history(HttpServletRequest request) {
         return jdbc.sql("""
                 SELECT v.VideoID,v.VideoTitle,h.LastViewingPosition,v.CoverUrl,u.Name,v.UID,v.VideoDuration,h.LatestBrowseTime
-                FROM browsinghistorytable h JOIN videotable v USING(VideoID)
+                FROM browsinghistoryview h JOIN videotable v USING(VideoID)
                 JOIN usertable u ON u.UID=v.UID
                 WHERE h.UID=CAST(:uid AS UNSIGNED) AND v.VideoStatus='published' AND v.VisibleStatus='public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1)
                 ORDER BY h.LatestBrowseTime DESC,v.VideoID DESC LIMIT 100
@@ -780,7 +780,7 @@ class InteractionController {
         String keyword = q.strip();
         if (keyword.length() > 80 || page < 0) throw error(BAD_REQUEST, "无效的搜索参数");
         String source = """
-                FROM relationtable r JOIN usertable u ON u.UID=%s
+                FROM userrelationview r JOIN usertable u ON u.UID=%s
                 LEFT JOIN relationtable reciprocal ON reciprocal.UID=r.TargetUID
                     AND reciprocal.TargetUID=r.UID AND reciprocal.RelationType=0
                 WHERE %s=CAST(:uid AS UNSIGNED) AND r.RelationType=0
