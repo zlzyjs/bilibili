@@ -36,14 +36,26 @@ async function check(state, expectedLabel) {
   };
   vm.createContext(context);
   vm.runInContext(labelSource + '\n' + listSource, context);
-  await context.videos();
+  const rendered = await context.videos();
   assert(elements.some(element => element.cls === 'manuscript-state' && element.text === expectedLabel));
   assert(elements.some(element => element.tag === 'button' && element.text === '进行中 1'));
   assert.equal(timers.length, state === 'processing' ? 1 : 0);
   assert(!elements.some(element => element.tag === 'button' && element.text === '查询进度'));
-  const edit = elements.find(element => element.tag === 'button' && element.text === '编辑');
-  assert(edit);
-  assert.equal(edit.disabled, state === 'processing');
+  const flatten = element => [element, ...(element.children || []).flatMap(flatten)];
+  const visible = rendered.flatMap(flatten);
+  const edit = visible.find(element => element.tag === 'button' && element.text === '编辑');
+  if (state !== 'failed') assert.equal(edit, undefined, 'Removed, processing and pending videos must not expose editing');
+  if (state === 'removed' || state === 'submitted') {
+    assert.equal(edit, undefined, 'Removed and pending videos must not expose editing');
+    const tools = visible.find(element => element.cls === 'studio-tools' && element.children.some(child => child.title === '删除视频'));
+    assert(tools);
+    assert.equal(tools.children.length, 1, 'Removed and pending videos must only expose deletion');
+    assert.equal(tools.children[0].title, '删除视频');
+    assert.equal(tools.children[0].disabled, false);
+  } else if (state === 'failed') {
+    assert(edit);
+    assert.equal(edit.disabled, state === 'processing');
+  }
 }
 (async () => {
   await check('processing', '正在提交审核');

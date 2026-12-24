@@ -5,7 +5,7 @@
     ['profile','个人资料','个人中心'],
     ['statistics','统计大屏','统计'],
     ['users','用户查询','用户管理','用户查询&资料审核'],['profiles','用户资料审核','用户管理','用户查询&资料审核'],['report-users','举报用户处理','用户管理','举报用户处理'],
-    ['categories','视频分区','视频管理','视频分区'],['video-list','视频查询','视频管理','视频查询&审核'],['videos','视频审核','视频管理','视频查询&审核'],['report-videos','举报视频处理','视频管理','举报视频处理'],
+    ['categories','视频分区','视频管理','视频分区'],['video-list','入站必刷管理','视频管理','入站必刷管理'],['videos','视频审核','视频管理','视频查询&审核'],['report-videos','举报视频处理','视频管理','举报视频处理'],
     ['report-danmaku','举报弹幕管理','互动管理','举报弹幕管理'],['report-comments','举报评论管理','互动管理','举报评论管理'],['report-replies','举报回复管理','互动管理','举报回复管理'],
     ['roles','\u89d2\u8272\u7ba1\u7406','\u7cfb\u7edf\u7ba1\u7406','roles'],['grants','\u7528\u6237\u6388\u6743','\u7cfb\u7edf\u7ba1\u7406','grants'],['report-types','\u4e3e\u62a5\u7c7b\u578b','\u7cfb\u7edf\u7ba1\u7406','report-types'],['logs','\u64cd\u4f5c\u65e5\u5fd7',null]
   ];
@@ -18,7 +18,7 @@
   for(const name of ['profiles','videos'])columns[name].splice(2,0,'ReviewerName');
   const responsibleToMe=row=>String(row.ReviewerUID||row.HandlerUID||'')===String(account.UID);
   Object.assign(labels,{PendingAuditID:'申请编号',VideoDuration:'视频时长（秒）',CompilationID:'所属合集',CategoryTitle:'所属分区',CompilationTitle:'所属合集',Statement:'创作声明',PendingTags:'申请标签',GrantedCount:'已授权管理员数',VideoStatus:'视频状态',VisibleStatus:'可见范围'});
-  const listTitles = {roles:'\u89d2\u8272\u4e0e\u6743\u9650',profile:'账号信息',admins:'管理员列表',permissions:'权限类型',grants:'授权明细',users:'用户列表',profiles:'资料审核列表','video-list':'视频列表',videos:'视频审核列表',categories:'分区列表','report-types':'举报类型列表',logs:'操作记录'};
+  const listTitles = {roles:'\u89d2\u8272\u4e0e\u6743\u9650',profile:'账号信息',admins:'管理员列表',permissions:'权限类型',grants:'授权明细',users:'用户列表',profiles:'资料审核列表','video-list':'入站必刷管理',videos:'视频审核列表',categories:'分区列表','report-types':'举报类型列表',logs:'操作记录'};
   const createNames = {permissions:'新增权限',grants:'授予权限',categories:'新增分区','report-types':'新增举报类型'};
   const icons = {
     '个人中心':'M20 21v-2a6 6 0 0 0-12 0v2M14 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8',

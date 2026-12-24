@@ -85,10 +85,10 @@
       return Array.isArray(list) ? list.filter(item => item && (typeof item.text === 'string' || item.videoId)) : [];
     } catch { return []; }
   }
-  function writeFailedMessages(uid, list) {
+  function writeFailedMessages(uid, list, key = failedStorageKey(uid)) {
     try {
-      if (list.length) localStorage.setItem(failedStorageKey(uid), JSON.stringify(list));
-      else localStorage.removeItem(failedStorageKey(uid));
+      if (list.length) localStorage.setItem(key, JSON.stringify(list));
+      else localStorage.removeItem(key);
     } catch {}
   }
   function rememberFailedMessage(uid, item) {
@@ -687,6 +687,9 @@
     let limited = false;
     const locked = () => !canSend && Boolean(issue);
     const failedMessages = readFailedMessages(peer);
+    const failedPeer = peer;
+    const failedKey = failedStorageKey(peer);
+    const retryingMessages = new Set();
     let busy = false;
     let latestIds;
     let loadedPages = 1;
@@ -774,6 +777,16 @@
       menu.append(button('删除', () => mcConfirm('提示', '消息删除后不再显示在聊天记录里，确认删除吗？', () => changeMessage(row.id, false), '确认'), 'mc-msg-action'));
       if (mine) menu.append(button('撤回', () => changeMessage(row.id, true), 'mc-msg-action'));
       body.append(menu);
+      attachMessageMenu(body, menu, mine);
+      const detail = node('div', 'mc-message-detail');
+      entry.dataset.messageId = row.id;
+      entry.dataset.sentAt = row.sentAt;
+      detail.append(body);
+      entry.append(node('time', '', chatTime(row.sentAt)), avatarLink(row.sender), detail);
+      return entry;
+    }
+
+    function attachMessageMenu(body, menu, mine = true) {
       body.oncontextmenu = event => {
         event.preventDefault();
         closeMessageMenu();
@@ -785,26 +798,97 @@
         menu.style.left = mine ? Math.min(box.left, innerWidth - menu.offsetWidth - 8) + 'px' : 'auto';
         menu.style.right = mine ? 'auto' : Math.min(innerWidth - box.right, innerWidth - menu.offsetWidth - 8) + 'px';
       };
-      const detail = node('div', 'mc-message-detail');
-      entry.dataset.messageId = row.id;
-      entry.dataset.sentAt = row.sentAt;
-      detail.append(body);
-      entry.append(node('time', '', chatTime(row.sentAt)), avatarLink(row.sender), detail);
-      return entry;
     }
 
     function failedBubble(item) {
       const entry = node('div', 'mc-message mc-mine mc-message-failed');
       const detail = node('div', 'mc-message-detail mc-failed-detail');
-      const mark = node('span', 'mc-failed-mark', '!');
-      mark.setAttribute('aria-label', '发送失败');
-      mark.title = '发送失败';
+      const mark = button('!', () => retryFailedMessage(item), 'mc-failed-mark');
+      const retrying = retryingMessages.has(item);
+      mark.disabled = retrying;
+      mark.classList.toggle('is-retrying', retrying);
+      mark.setAttribute('aria-label', retrying ? '正在重新发送' : '发送失败，点击重试');
+      mark.title = retrying ? '正在重新发送' : '发送失败，点击重试';
       const body = node('div', 'mc-message-body');
       if (item.kind === 'video' && item.videoId) body.append(videoCard({ videoId: item.videoId }));
+      else if (item.kind === 'image' && item.imageData) {
+        const image = node('img', 'mc-image');
+        image.src = item.imageData;
+        image.alt = '未发送的图片';
+        image.onclick = () => zoomImage(image.src);
+        body.append(image);
+      }
       else body.textContent = item.text || '[图片]';
+      const menu = node('div', 'mc-msg-menu');
+      menu.hidden = true;
+      menu.append(button('删除', () => mcConfirm('提示', '消息删除后不再显示在聊天记录里，确认删除吗？', () => {
+        if (retryingMessages.has(item)) return;
+        removeFailedMessage(item);
+        for (const row of [...bubbles.children]) {
+          if (row.failedMessage === item) row.remove();
+        }
+        closeMessageMenu();
+        dedupeTimes();
+      }, '确认'), 'mc-msg-action'));
+      body.append(menu);
+      attachMessageMenu(body, menu);
+      entry.failedMessage = item;
       detail.append(mark, body);
       entry.append(node('time', '', chatTime(item.sentAt)), avatarLink(currentAccount.uid), detail);
       return entry;
+    }
+
+    function removeFailedMessage(item) {
+      const index = failedMessages.indexOf(item);
+      if (index !== -1) failedMessages.splice(index, 1);
+      writeFailedMessages(failedPeer, failedMessages, failedKey);
+    }
+
+    function refreshFailedMessage(item) {
+      for (const entry of bubbles.children) {
+        if (entry.failedMessage === item) entry.replaceWith(failedBubble(item));
+      }
+    }
+
+    async function retryFailedMessage(item) {
+      if (busy || retryingMessages.has(item) || !failedMessages.includes(item) || !stillCurrent()) return;
+      busy = true;
+      retryingMessages.add(item);
+      closeMessageMenu();
+      refreshFailedMessage(item);
+      updateComposer();
+      let sent = false;
+      try {
+        if (item.kind === 'video') {
+          await interaction('/videos/' + encodeURIComponent(item.videoId) + '/forward', 'POST', { value: failedPeer });
+        } else if (item.kind === 'image' || (item.text === '[图片]' && !item.literalText)) {
+          if (!item.imageData) throw new Error('原图片未保留，请重新选择图片发送');
+          const image = await (await fetch(item.imageData)).blob();
+          await uploadImage(failedPeer, image, item.imageName || 'image.' + image.type.split('/')[1]);
+        } else {
+          await interaction('/authors/' + encodeURIComponent(failedPeer) + '/messages', 'POST', { value: item.text });
+        }
+        sent = true;
+        removeFailedMessage(item);
+        if (stillCurrent()) {
+          for (const entry of [...bubbles.children]) {
+            if (entry.failedMessage === item) entry.remove();
+          }
+          dedupeTimes();
+        }
+      } catch (error) {
+        if (stillCurrent()) notice(error.message || '消息发送失败');
+      } finally {
+        retryingMessages.delete(item);
+        busy = false;
+        if (stillCurrent()) {
+          refreshFailedMessage(item);
+          updateComposer();
+        }
+      }
+      if (sent && stillCurrent()) {
+        await loadLatest(true).catch(() => notice('消息已发送，聊天记录刷新失败，请稍后重试'));
+      }
     }
 
     async function loadOlder(event) {
@@ -939,31 +1023,35 @@
       }, 'mc-dialog-forward');
     }
 
-    async function sendMessage(action, sent, failedText) {
+    async function sendMessage(action, sent, failedItem) {
       if (busy || locked() || !stillCurrent()) return;
       busy = true;
       status.textContent = '';
       updateComposer();
       try {
-        await action();
+        try {
+          await action();
+        } catch (error) {
+          const item = { ...failedItem, sentAt: new Date().toISOString() };
+          failedMessages.push(item);
+          writeFailedMessages(failedPeer, failedMessages, failedKey);
+          if (!stillCurrent()) return;
+          if (item.kind === 'text') { text.value = ''; updateComposer(); }
+          bubbles.append(failedBubble(item));
+          dedupeTimes();
+          history.scrollTop = history.scrollHeight;
+          if (error.status === 409 && error.message.includes('最多发送')) {
+            notice('对方主动回复或关注你前，最多发送1条消息~');
+            updateNote();
+          } else {
+            notice(error.message || '消息发送失败');
+            await loadLatest().catch(() => {});
+          }
+          return;
+        }
         if (!stillCurrent()) return;
         sent();
-        await loadLatest(true);
-      } catch (error) {
-        const item = { kind: 'text', text: failedText ?? '[图片]', sentAt: new Date().toISOString() };
-        failedMessages.push(item);
-        writeFailedMessages(peer, failedMessages);
-        if (failedText !== undefined) { text.value = ''; updateComposer(); }
-        bubbles.append(failedBubble(item));
-        dedupeTimes();
-        history.scrollTop = history.scrollHeight;
-        if (error.status === 409 && error.message.includes('最多发送')) {
-          notice('对方主动回复或关注你前，最多发送1条消息~');
-          updateNote();
-        } else {
-          notice(error.message || '消息发送失败');
-          await loadLatest().catch(() => {});
-        }
+        await loadLatest(true).catch(() => notice('消息已发送，聊天记录刷新失败，请稍后重试'));
       } finally {
         busy = false;
         updateComposer();
@@ -976,7 +1064,7 @@
       if (send.disabled) return;
       const value = text.value;
       sendMessage(() => interaction('/authors/' + encodeURIComponent(peer) + '/messages', 'POST', { value }),
-        () => { text.value = ''; }, value);
+        () => { text.value = ''; }, { kind: 'text', text: value, literalText: true });
     };
     text.onkeydown = event => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
@@ -984,7 +1072,7 @@
         form.requestSubmit();
       }
     };
-    file.onchange = () => {
+    file.onchange = async () => {
       const image = file.files[0];
       if (!image) return;
       file.value = '';
@@ -992,7 +1080,16 @@
         status.textContent = '图片大小不能超过 4 MB';
         return;
       }
-      sendMessage(() => uploadImage(peer, image), () => {}, '[图片]');
+      try {
+        const imageData = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(new Error('图片读取失败，请重新选择'));
+          reader.readAsDataURL(image);
+        });
+        await sendMessage(() => uploadImage(failedPeer, image), () => {},
+          { kind: 'image', text: '[图片]', imageData, imageName: image.name });
+      } catch (error) { if (stillCurrent()) notice(error.message); }
     };
 
     updateComposer();

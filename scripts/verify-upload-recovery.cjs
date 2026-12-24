@@ -65,6 +65,9 @@ async function reload(complete, navigation = 'reload', saved = false, search = '
     assert.equal(calls.length, 0, 'Lower-level accounts must retain the upload restriction');
     return;
   }
+  const submitActions = elements.find(element => element.className === 'studio-tools upload-submit-actions');
+  assert.deepEqual(submitActions.children.map(element => element.textContent),
+    original ? ['立即投稿'] : ['存草稿', '立即投稿'], 'Only new video editors may offer saving a draft');
   const collection = elements.find(element => element.label === '加入合集');
   assert(collection, 'Lv2 upload/edit page must show the collection selector');
   assert.equal(collection.options[0][0], '', 'Joining a collection must remain optional');

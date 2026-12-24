@@ -21,11 +21,12 @@ class AdminMustWatchController {
     AdminMustWatchController(AdminAccess access, AuthController auth, JdbcTemplate db, MustWatchStore store) {
         this.access=access;this.auth=auth;this.db=db;this.store=store;
     }
-    private void guard(HttpServletRequest request, boolean write) {
+    private String guard(HttpServletRequest request, boolean write) {
         String uid=access.current(request);
         if(!access.superUser(uid))throw new ResponseStatusException(FORBIDDEN,"仅超级管理员可管理入站必刷");
-        access.require(uid,"video-list","must-watch");
+        access.require(uid,"video-list","");
         if(write&&!auth.validCsrf(request))throw new ResponseStatusException(FORBIDDEN,"页面会话已失效，请刷新重试");
+        return uid;
     }
     private ResponseEntity<View> view(MustWatchStore.Snapshot snapshot) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new View(snapshot.revision(),MustWatchStore.asMap(snapshot)));
@@ -35,9 +36,11 @@ class AdminMustWatchController {
 
     @PutMapping("/api/admin/video-list/{id}/must-watch")
     ResponseEntity<View> save(@PathVariable String id,@RequestBody Selection input,HttpServletRequest request) {
-        guard(request,true);
+        String uid=guard(request,true);
         if(input==null||!AuthController.validUid(id)||input.selected()==null||input.revision()==null)
             throw new ResponseStatusException(BAD_REQUEST,"请检查视频编号及入选设置");
+        String action=!input.selected()?"delete":MustWatchStore.asMap(store.snapshot()).containsKey(id)?"edit":"create";
+        access.require(uid,"video-list",action);
         var rows=db.queryForList("""
                 SELECT v.VideoTitle,v.VideoStatus,v.VisibleStatus,
                   EXISTS(SELECT 1 FROM videopendingaudittable p JOIN audittable a

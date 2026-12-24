@@ -251,6 +251,7 @@ class StudioUploadController {
             }
             if (videoPath == null || coverPath == null) throw invalid("请提供视频和封面");
             stage.accept("正在提交审核");
+            if (!editId.isEmpty()) studio.editableVideo(uid, editId);
             String id = session.sql("""
                 CALL sp_submit_video_audit_with_tags(:uid,:editId,:title,:description,:cover,:video,
                     :statement,:category,:collection,:duration,:visibility,:tags)

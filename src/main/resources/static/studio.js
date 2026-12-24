@@ -465,7 +465,8 @@ async function videos() {
     remove.append(trash);
     remove.disabled = Boolean(processing);
     if (processing) remove.title = '视频正在处理，完成后可删除';
-    tools.append(edit, remove);
+    if (video.state !== 'removed' && (video.state !== 'pending' || video.submissionTask?.state === 'failed')) tools.append(edit);
+    tools.append(remove);
     const cover = studioCover(video, true);
     if (video.visibility === 'private' && !['removed', 'draft'].includes(video.state)) cover.append(node('small', 'manuscript-private', '仅自己可见'));
     row.append(cover, details, tools);
@@ -868,7 +869,7 @@ function createStudioCollectionPage(item) {
             dialog.addEventListener('cancel',event=>{if(confirm.disabled)event.preventDefault();});
             dialog.append(node('p','','确定将“'+video.title+'”移出合集？视频稿件会保留。'),error,group('studio-tools',close,confirm));dialog.showModal();
           });
-          tools.append(group('studio-tools',edit,remove));
+          tools.append(group('studio-tools',...(['removed','pending'].includes(video.state) ? [] : [edit]),remove));
           row.append(node('td','',index+1),titleCell,
             node('td','',manuscriptStateLabel(video)),tools);body.append(row);
         }
@@ -1023,6 +1024,7 @@ function pickStudioCollectionVideos(item, onAdded = () => refresh(studioCollecti
 }
 
 function editVideo(video) {
+  if (video.state === 'removed' || (video.state === 'pending' && video.submissionTask?.state !== 'failed')) return;
   if (video.localDraft) {
     navigateStudio(savedUploadDraftUrl(video.localDraft));
     return;

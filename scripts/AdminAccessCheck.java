@@ -91,10 +91,10 @@ public class AdminAccessCheck {
         check(db.ids.isEmpty());
     }
     public static void main(String[] args){
-        check(AdminPermissions.CATALOG.stream().map(AdminPermissions.Entry::id).distinct().count()==48);
+        check(AdminPermissions.CATALOG.stream().map(AdminPermissions.Entry::id).distinct().count()==50);
         check(AdminPermissions.CATALOG.stream().filter(e->e.type().equals("page")).count()==13);
         check(AdminPermissions.normalize(List.of(211L)).equals(Set.of(210L,211L)));
-        for(long id:List.of(999L,200L,231L,241L,410L,411L,420L,423L))
+        for(long id:List.of(999L,200L,231L,240L,241L,242L,243L,410L,411L,420L,423L))
             expectError(400,()->AdminPermissions.normalize(List.of(id)));
         expectError(400,()->AdminPermissions.normalize(Collections.singletonList(null)));
         checkRoleEditing();

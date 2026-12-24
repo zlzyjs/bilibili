@@ -12,8 +12,8 @@ class Element {
  querySelector(){return descendants(this).find(e=>e.className==='grant-feedback');}
 }
 const root=new Element('root'),window={},saved=[];
-const catalog=[{id:200,type:'module',name:'Video'},{id:210,parent:200,type:'page',name:'Review'},{id:211,parent:210,type:'action',name:'Approve'},{id:212,parent:210,type:'action',name:'Reject'},{id:240,parent:200,type:'page',name:'Video list'},{id:241,parent:240,type:'action',name:'Must-watch management',superOnly:true}];
-async function api(path,data){if(data){saved.push(data);return {};}if(path==='access/catalog')return catalog;if(path==='access/roles')return [{RoleID:'3',RoleName:'Video reviewer',RoleStatus:'active'}];if(path==='access/roles/3/permissions')return [210];throw Error(path);}
+const catalog=[{id:200,type:'module',name:'Video'},{id:210,parent:200,type:'page',name:'Review'},{id:211,parent:210,type:'action',name:'Approve'},{id:212,parent:210,type:'action',name:'Reject'},{id:240,parent:200,type:'page',name:'入站必刷管理',superOnly:true},{id:241,parent:240,type:'action',name:'加入入站必刷',superOnly:true},{id:242,parent:240,type:'action',name:'编辑推荐标签',superOnly:true},{id:243,parent:240,type:'action',name:'移出入站必刷',superOnly:true}];
+async function api(path,data){if(data){saved.push(data);return {};}if(path==='access/catalog')return catalog;if(path==='access/roles')return [{RoleID:'3',RoleName:'Video reviewer',RoleStatus:'active'}];if(path==='access/roles/3/permissions')return [210,240,241,242,243];throw Error(path);}
 vm.runInNewContext(fs.readFileSync('src/main/resources/static/admin-rbac.js','utf8'),{window,URLSearchParams,location:{search:''},document:{createElement:tag=>new Element(tag)},confirm:()=>true,console});
 function descendants(node){return [node,...node.children.flatMap(descendants)];}
 (async()=>{
@@ -21,7 +21,13 @@ function descendants(node){return [node,...node.children.flatMap(descendants)];}
  let checkboxes=descendants(root).filter(e=>e.type==='checkbox');
  const [module,page,approve,reject]=checkboxes;
  const mustWatch=checkboxes.find(input=>input.value===241);
- assert.equal(mustWatch.disabled,true,'Must-watch management cannot be granted to ordinary roles');
+ for(const id of [240,241,242,243]){
+   const input=checkboxes.find(input=>input.value===id);
+   assert.equal(input.disabled,true,'The must-watch page and actions cannot be granted to ordinary roles');
+   assert.equal(input.checked,false,'Legacy grants must not select super-only permissions');
+ }
+ const mustWatchRow=descendants(root).find(e=>e.tag==='tr'&&descendants(e).some(n=>n.tag==='input'&&n.value===240));
+ assert(descendants(mustWatchRow.children[0]).some(e=>e.textContent==='仅超级管理员'),'The second-level page must explain the restriction');
  assert.equal(page.checked,true);assert.equal(approve.checked,false);assert.equal(reject.checked,false);
  page.checked=false;page.onchange();approve.checked=true;approve.onchange();assert.equal(page.checked,true,'action must select its page');assert.equal(module.indeterminate,true);
  page.checked=false;page.onchange();assert.equal(approve.checked,false,'removing page must clear its actions');

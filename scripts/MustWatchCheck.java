@@ -20,7 +20,7 @@ public class MustWatchCheck {
             check(sql.stripLeading().startsWith("SELECT"),"Only read video metadata");reads++;
             return exists?List.of(Map.of("VideoTitle","测试视频","VideoStatus",status,"VisibleStatus",visibility,"Approved",approved)):List.of();
         }
-        @Override public <T>List<T> queryForList(String sql,Class<T>type,Object...args){return List.of(type.cast(240L),type.cast(241L));}
+        @Override public <T>List<T> queryForList(String sql,Class<T>type,Object...args){return List.of(type.cast(240L),type.cast(241L),type.cast(242L),type.cast(243L));}
         @Override public int update(String sql,Object...args){throw new AssertionError("Unexpected database write");}
         @Override public void execute(String sql){throw new AssertionError("Unexpected database command");}
     }
@@ -81,8 +81,11 @@ public class MustWatchCheck {
             error(400,()->controller.save("90002",new AdminMustWatchController.Selection(true,reason,edited.revision()),request));
         error(400,()->controller.save("0",new AdminMustWatchController.Selection(true,"推荐",edited.revision()),request));
         error(400,()->controller.save("90002",null,request));
-        error(400,()->AdminPermissions.normalize(List.of(240L,241L)));
-        check(AdminPermissions.CATALOG.stream().anyMatch(entry->entry.id()==241&&entry.parent()==240&&entry.isSuperOnly()),"Expose a super-only action below video management");
+        for(long permission:List.of(240L,241L,242L,243L))
+            error(400,()->AdminPermissions.normalize(List.of(permission)));
+        check(AdminPermissions.CATALOG.stream().anyMatch(entry->entry.id()==240&&entry.name().equals("入站必刷管理")&&entry.isSuperOnly()),"The page itself must be super-only");
+        for(String action:List.of("create","edit","delete"))
+            check(AdminPermissions.CATALOG.stream().anyMatch(entry->entry.id()==AdminPermissions.id("video-list",action)&&entry.parent()==240&&entry.isSuperOnly()),"Expose separate super-only add/edit/remove actions");
         db.status="removed";
         error(409,()->controller.save("90002",new AdminMustWatchController.Selection(true,"推荐",edited.revision()),request));
         db.status="published";db.visibility="private";
@@ -98,8 +101,9 @@ public class MustWatchCheck {
         access.superAdmin=false;
         error(403,()->controller.current(request));
         error(403,()->controller.save("90002",new AdminMustWatchController.Selection(true,"推荐",edited.revision()),request));
-        error(403,()->access.require("1","video-list","must-watch"));
-        check(!access.effective("1").contains(241L),"Even legacy grants must not expose the super-only action");
+        for(String action:List.of("","create","edit","delete"))
+            error(403,()->access.require("1","video-list",action));
+        check(Collections.disjoint(access.effective("1"),Set.of(240L,241L,242L,243L)),"Even legacy grants must not expose the super-only page or actions");
         access.superAdmin=true;db.status="removed";
         var removed=controller.save("90001",new AdminMustWatchController.Selection(false,null,edited.revision()),request).getBody();
         check(!removed.entries().containsKey("90001")&&!catalog.isMustWatch("90001"),"Removed/private videos must still be removable from the list");

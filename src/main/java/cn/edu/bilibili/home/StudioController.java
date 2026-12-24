@@ -415,7 +415,10 @@ class StudioController {
     }
 
     OwnedVideo editableVideo(String uid, String id) {
-        return ownVideo(uid, id);
+        var video = ownVideo(uid, id);
+        if (video.removed()) throw new ResponseStatusException(CONFLICT, "已下架的视频不能编辑，只能删除");
+        if (video.pending()) throw new ResponseStatusException(CONFLICT, "审核中的稿件不能修改，可以删除");
+        return video;
     }
 
     private OwnedVideo ownVideo(String uid, String id) {
@@ -427,13 +430,13 @@ class StudioController {
                    CASE WHEN (v.VideoStatus='draft' OR active.AuditID IS NOT NULL) THEN COALESCE(p.CategoryID,v.CategoryID) ELSE v.CategoryID END,
                    CASE WHEN (v.VideoStatus='draft' OR active.AuditID IS NOT NULL) AND p.PendingAuditID IS NOT NULL THEN p.CompilationID ELSE v.CompilationID END,
                    CASE WHEN (v.VideoStatus='draft' OR active.AuditID IS NOT NULL) THEN COALESCE(p.VideoDuration,v.VideoDuration) ELSE v.VideoDuration END,
-                   v.VideoStatus='removed'
+                   v.VideoStatus='removed',active.AuditID IS NOT NULL
             FROM videotable v LEFT JOIN videopendingaudittable p
                 ON p.PendingAuditID=(SELECT h.PendingAuditID FROM videopendingaudittable h WHERE h.VideoID=v.VideoID ORDER BY h.SubmitTime DESC,h.PendingAuditID DESC LIMIT 1)
             LEFT JOIN audittable active ON active.TargetType=1 AND active.TargetID=p.PendingAuditID AND active.AuditStatus=0
             WHERE v.UID=CAST(:uid AS UNSIGNED) AND v.VideoID=CAST(:id AS UNSIGNED)
             """).param("uid", uid).param("id", id).query((rs, row) -> new OwnedVideo(rs.getString(1),
-                rs.getString(2),rs.getInt(3),rs.getString(4),rs.getString(5),rs.getInt(6),rs.getBoolean(7)))
+                rs.getString(2),rs.getInt(3),rs.getString(4),rs.getString(5),rs.getInt(6),rs.getBoolean(7),rs.getBoolean(8)))
             .optional().orElseThrow(() -> new ResponseStatusException(NOT_FOUND));
     }
 
@@ -454,6 +457,6 @@ class StudioController {
     record Charge(LocalDateTime date,String name,BigDecimal amount,int type,String message) {}
     record ChargePage(List<Charge> items,long total) {}
     record Edit(String title,String description) {}
-    record OwnedVideo(String cover,String content,int statement,String category,String collection,int duration,boolean removed) {}
+    record OwnedVideo(String cover,String content,int statement,String category,String collection,int duration,boolean removed,boolean pending) {}
 }
 

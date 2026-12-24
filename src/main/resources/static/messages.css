@@ -86,7 +86,10 @@ html:has(body.message-center-page){scrollbar-gutter:auto}
 .mc-failed-detail{flex-direction:row;align-items:center;gap:8px}
 .mc-mine .mc-failed-detail{align-items:center}
 .mc-failed-detail .mc-message-body{min-width:0}
-.mc-failed-mark{display:grid;place-items:center;flex:none;width:16px;height:16px;border-radius:50%;background:#f5222d;color:#fff;font-size:12px;font-weight:700;line-height:1}
+.mc-failed-mark{display:grid;place-items:center;flex:none;width:16px;height:16px;padding:0;border:0;border-radius:50%;background:#f5222d;color:#fff;font-size:12px;font-weight:700;line-height:1;cursor:pointer}
+.mc-failed-mark:focus-visible{outline:2px solid #f5222d;outline-offset:3px}
+.mc-failed-mark.is-retrying{color:transparent;background:transparent;border:2px solid #f8b4b8;border-top-color:#f5222d;box-sizing:border-box;animation:mc-retry-spin .7s linear infinite;cursor:wait}
+@keyframes mc-retry-spin{to{transform:rotate(360deg)}}
 .mc-message-detail:has(.mc-image){width:286px;flex:0 1 286px;max-width:calc(100% - 40px)}
 .mc-message-body{box-sizing:border-box;width:fit-content;max-width:100%;padding:8px 16px;border:0;border-radius:0 16px 16px;background:#fff;color:#18191c;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.5}
 .mc-mine .mc-message-body{background:var(--mc-accent);color:#fff;border-radius:16px 0 16px 16px}

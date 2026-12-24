@@ -11,7 +11,7 @@ function savedUploadDrafts() {
       if (!prefixes.some(prefix => key?.startsWith(prefix))) continue;
       try {
         const draft = JSON.parse(localStorage.getItem(key));
-        if (draft?.version !== 1 || !draft.saved || !/^[a-f0-9]{32}$/.test(draft.token)
+        if (draft?.version !== 1 || draft.editId || !draft.saved || !/^[a-f0-9]{32}$/.test(draft.token)
             || !draft.fields || !Array.isArray(draft.tags)) continue;
         if (!drafts.has(draft.token) || key.startsWith(prefixes[0])) drafts.set(draft.token, draft);
       } catch { /* Ignore one damaged draft without hiding the others. */ }
@@ -346,7 +346,7 @@ async function uploadVideo() {
   const draftNotice = node('p', 'upload-draft-notice');
   draftNotice.setAttribute('role', 'status');
   const saveDraft = action('存草稿', async () => {
-    if (busy || submitted || leaving) return;
+    if (editId || busy || submitted || leaving) return;
     saveDraft.disabled = true;
     draftNotice.textContent = '';
     try {
@@ -463,7 +463,7 @@ async function uploadVideo() {
     uploadField('创作声明', statementPicker), uploadField('分区', category),
     uploadField('标签', group('upload-tags-control', tagBox, tagError)),
     uploadField('简介', description), collectionField, uploadField('可见范围', visibilityOptions),
-    group('studio-tools upload-submit-actions', saveDraft, submit), draftNotice);
+    group('studio-tools upload-submit-actions', ...(!editId ? [saveDraft] : []), submit), draftNotice);
   const fileState = node('small', '', '正在读取视频…');
   const fileCardTitle = node('span');
   const fileCard = group('upload-file-card', fileCardTitle, fileState);
@@ -933,7 +933,7 @@ async function uploadVideo() {
       savedCoverBlob = cover;
     }
     const draft = {
-      version: 1, token, multipartReady, partHashes, complete: !hasIncompleteVideo(), saved: draftSaved, editId,
+      version: 1, token, multipartReady, partHashes, complete: !hasIncompleteVideo(), saved: !editId && draftSaved, editId,
       savedAt: draftSavedAt,
       file: selected ? { name: selected.name, size: selected.size, lastModified: selected.lastModified } : recoveredTask?.file || null,
       fields: { title: title.value, description: description.value, category: category.value, collection: collection.value,
@@ -1128,7 +1128,7 @@ async function uploadVideo() {
           || (original && draft.editId === editId && !draft.file))
         && draft.fields && Array.isArray(draft.tags)) {
       recoveredTask = draft.file ? draft : null;
-      draftSaved = draft.saved === true;
+      draftSaved = !editId && draft.saved === true;
       draftSavedAt = draft.savedAt;
       token = draft.token;
       multipartReady = draft.multipartReady;

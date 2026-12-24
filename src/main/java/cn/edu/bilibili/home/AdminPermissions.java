@@ -7,7 +7,7 @@ import org.springframework.web.server.ResponseStatusException;
 /** Stable identifiers shared by API authorization and the permission editor. */
 final class AdminPermissions {
     record Entry(long id, Long parent, String type, String section, String action, String name) {
-        public boolean isSuperOnly(){return section.equals("roles")||section.equals("grants")||(section.equals("categories")&&action.equals("create"))||(section.equals("video-list")&&action.equals("must-watch"));}
+        public boolean isSuperOnly(){return section.equals("roles")||section.equals("grants")||section.equals("video-list")||(section.equals("categories")&&action.equals("create"));}
     }
     static final List<Entry> CATALOG = new ArrayList<>();
     static {
@@ -16,7 +16,7 @@ final class AdminPermissions {
         page(120,100,"profiles","资料审核","approve","通过申请","reject","退回申请");
         page(130,100,"report-users","举报用户处理","keep","保留账号","remove","禁用账号");
         module(200,"视频管理");
-        page(240,200,"video-list","视频列表","must-watch","入站必刷管理");
+        page(240,200,"video-list","入站必刷管理","create","加入入站必刷","edit","编辑推荐标签","delete","移出入站必刷");
         page(210,200,"videos","视频审核","approve","通过申请","reject","退回申请");
         page(220,200,"report-videos","举报视频处理","keep","保留视频","remove","下架视频");
         page(230,200,"categories","视频分区","create","新增分区","edit","编辑分区","delete","删除分区");
@@ -40,7 +40,7 @@ final class AdminPermissions {
         for(Long id:ids){
             Entry e=CATALOG.stream().filter(v->Objects.equals(v.id(),id)&&!v.type().equals("module")).findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.BAD_REQUEST,"权限目录无效"));
             if(e.isSuperOnly())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    e.action().equals("must-watch")?"入站必刷管理仅限超级管理员":e.section().equals("categories")?"新增分区仅限超级管理员":"角色管理和用户授权仅限超级管理员");
+                    e.section().equals("video-list")?"入站必刷管理仅限超级管理员":e.section().equals("categories")?"新增分区仅限超级管理员":"角色管理和用户授权仅限超级管理员");
             if(e.type().equals("action"))result.add(e.parent());
             result.add(id);
         }

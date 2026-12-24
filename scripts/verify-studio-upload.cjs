@@ -154,16 +154,30 @@ async function main() {
   assert.equal(test.context.savedUploadDrafts().length, 1);
   assert(test.context.savedUploadDraftUrl(saved).includes('draft=' + saved.token));
 
-  // Metadata edits of an existing video can also be saved without a new file.
+  // Existing videos cannot become saved drafts, even if the handler is called directly.
   test.context.selected = undefined;
   test.context.original = { id: 'existing' };
   test.context.editId = 'existing';
+  test.context.draftKey = 'studio-upload-draft:7:existing';
+  test.context.token = 'c'.repeat(32);
+  const previousDestinations = destinations.length;
   await vm.runInContext('saveDraft.click()', test.context);
+  assert.equal(storage.has(test.context.draftKey), false);
+  assert.equal(destinations.length, previousDestinations);
+  // Refresh recovery still works, but must never mark edits as saved drafts.
+  await test.context.persistDraft();
   const edit = JSON.parse(storage.get(test.context.draftKey));
   assert.equal(edit.file, null);
   assert.equal(edit.editId, 'existing');
   assert.equal(edit.complete, true);
+  assert.equal(edit.saved, false);
+  storage.set('studio-upload-saved:7:' + edit.token, JSON.stringify({ ...edit, saved: true }));
+  assert.equal(test.context.savedUploadDrafts().length, 1, 'Legacy saved edits must not appear in drafts');
   // New drafts remain separate, and deleting one preserves the other.
+  test.context.original = null;
+  test.context.editId = null;
+  test.context.selected = { name: 'new.mp4', size: 10, lastModified: 1 };
+  test.context.draftKey = 'studio-upload-draft:7:new';
   test.context.token = 'b'.repeat(32);
   await vm.runInContext('saveDraft.click()', test.context);
   assert.equal(test.context.savedUploadDrafts().length, 2);
