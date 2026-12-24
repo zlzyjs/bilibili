@@ -40,9 +40,9 @@ public class ReportModerationCheck {
             check(sql.contains("FOR UPDATE"));
             if(sql.contains("FROM userroletable"))return lastAdmin?List.of(type.cast("10003")):List.of();
             if(sql.contains("FROM reporttable")){
-                check(sql.contains("TargetType=? AND TargetID=")&&sql.contains("Status=0")&&sql.contains("ORDER BY ReportID"));
+                check(sql.contains("TargetType=?")&&sql.contains("TargetID=")&&sql.contains("Status=0")&&(sql.contains("ORDER BY ReportID")||sql.contains("ORDER BY r.ReportID")));
                 check(args[1].equals("10003"));
-                if(sql.contains("AssignedUID"))return IntStream.rangeClosed(1,size).mapToObj(i->type.cast(wrongAssignee?"456":"123")).toList();
+                if(sql.contains("h.HandlerUID"))return IntStream.rangeClosed(1,size).mapToObj(i->type.cast(wrongAssignee?"456":"123")).toList();
                 return IntStream.rangeClosed(1,size).mapToObj(i->type.cast(String.valueOf(i))).toList();
             }
             check(args[0].equals("10003"));

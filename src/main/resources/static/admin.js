@@ -14,9 +14,9 @@
   Object.assign(labels,{ReportCount:'举报次数',PendingCount:'待处理',TypeCounts:'举报类型统计'});
   const columns={logs:['OperationTime','OperatorName','OperationIntroduction','OperationResult'],users:['UID','Name','Phone','AccountStatus','LevelName'],profiles:['Name','Signature','AuditTime','SubmitTime','AuditStatus'],'video-list':['VideoTitle','UploaderName','CategoryTitle','UploadTime','VideoStatus','RemovalReason'],videos:['VideoTitle','UploaderName','AuditTime','SubmitTime','AuditStatus'],categories:['CategoryID','CategoryName','CategoryDescription','VideoCount'], 'report-types':['ReportTypeName','TargetType','ReportTypeStatus','UsageCount','CreationTime']};
   const editFields={profile:['Name'],categories:['CategoryName','CategoryDescription'],'report-types':['ReportTypeName','ReportTypeDescription','TargetType','ReportTypeStatus']};
-  Object.assign(labels,{AssignedName:'负责人',AssignedUID:'负责人 UID'});
-  for(const name of ['profiles','videos'])columns[name].splice(2,0,'AssignedName');
-  const assignedToMe=row=>String(row.AssignedUID||'')===String(account.UID);
+  Object.assign(labels,{ReviewerName:'负责人',ReviewerUID:'负责人 UID',HandlerName:'负责人',HandlerUID:'负责人 UID'});
+  for(const name of ['profiles','videos'])columns[name].splice(2,0,'ReviewerName');
+  const responsibleToMe=row=>String(row.ReviewerUID||row.HandlerUID||'')===String(account.UID);
   Object.assign(labels,{PendingAuditID:'申请编号',VideoDuration:'视频时长（秒）',CompilationID:'所属合集',CategoryTitle:'所属分区',CompilationTitle:'所属合集',Statement:'创作声明',PendingTags:'申请标签',GrantedCount:'已授权管理员数',VideoStatus:'视频状态',VisibleStatus:'可见范围'});
   const listTitles = {roles:'\u89d2\u8272\u4e0e\u6743\u9650',profile:'账号信息',admins:'管理员列表',permissions:'权限类型',grants:'授权明细',users:'用户列表',profiles:'资料审核列表','video-list':'视频列表',videos:'视频审核列表',categories:'分区列表','report-types':'举报类型列表',logs:'操作记录'};
   const createNames = {permissions:'新增权限',grants:'授予权限',categories:'新增分区','report-types':'新增举报类型'};
@@ -557,7 +557,7 @@
         if(Number(row.ReportTypeStatus)===0&&can('enable'))actions.append(button('启用',()=>confirmAction(row,'enable')));
       }
       if(section==='admins'&&Number(row.IsSuperAdmin)===0)actions.append(button(row.AccountStatus==='active'?'禁用':'启用',()=>confirmAction(row,'status'),row.AccountStatus==='active'?'destructive':''));
-      if(['profiles','videos'].includes(section)&&Number(row.AuditStatus)===0&&assignedToMe(row)&&(can('approve')||can('reject')))actions.append(button('去审核',()=>review(row)));
+      if(['profiles','videos'].includes(section)&&Number(row.AuditStatus)===0&&responsibleToMe(row)&&(can('approve')||can('reject')))actions.append(button('去审核',()=>review(row)));
       td.append(actions);tr.append(td);
     });table.append(body);root.append(table);
   }
@@ -960,7 +960,7 @@
     return ({banned:'已禁用',private:'仅自己可见',draft:'草稿',public:'公开中',active:''})[row.TargetState]??'对象不可用';
   }
   function canDecide(row){
-    return assignedToMe(row) && row.TargetState && Number(row.PendingCount)>0 && (can('remove')||(!resolvedReport(row)&&can('keep')));
+    return responsibleToMe(row) && row.TargetState && Number(row.PendingCount)>0 && (can('remove')||(!resolvedReport(row)&&can('keep')));
   }
   function reportTitle(row){
     const title=row.TargetContent||'原内容不可用';
@@ -1113,7 +1113,7 @@
         if(waiting)amount.setAttribute('aria-label','查看 '+waiting+' 条待处理举报');
         values.push(amount);
       }
-      values.push(node('span',row.AssignedName||'—','report-assignee'));
+      values.push(node('span',row.HandlerName||'—','report-assignee'));
       values.push(node('span',waiting?'待处理':'已处理','report-state '+(waiting?'waiting':'done')));
       const time=node('time',null,'report-time');
       const timestamp=queue?row.PendingSubmitTime:row.HandleTime;
@@ -1377,7 +1377,7 @@
     fields.append(warning);
   }
   function review(row){
-    if(!assignedToMe(row)){notice('该审核事项未分配给你');return;}
+    if(!responsibleToMe(row)){notice('该审核事项未分配给你');return;}
     open(reviewTitle(row),'提交审核结果');
     pending={id:id(row),section};
     $('admin-fields').append(node('h3','申请详情','review-heading'));

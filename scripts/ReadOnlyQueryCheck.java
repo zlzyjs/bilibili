@@ -14,7 +14,15 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 public class ReadOnlyQueryCheck {
     static void check(boolean condition,String description){if(!condition)throw new AssertionError(description);}
     static Map<String,Object> list(AdminController controller,String section,String state,String urgency){
-        return controller.list(section,1,"",state,"","",urgency,"","","",null,null,null);
+        return list(controller,section,1,state,urgency);
+    }
+    static Map<String,Object> list(AdminController controller,String section,int page,String state,String urgency){
+        var response=controller.list(section,page,"",state,"","",urgency,"","","",null,null,null);
+        if(section.equals("profiles")||section.equals("videos")||(section.startsWith("report-")&&!section.equals("report-types"))) {
+            @SuppressWarnings("unchecked") var items=(List<Map<String,Object>>)response.get("rows");
+            for(var item:items)check(!Objects.toString(item.get(section.startsWith("report-")?"HandlerName":"ReviewerName"),"").isBlank(),"Missing responsible name in "+section+" / "+item);
+        }
+        return response;
     }
     public static void main(String[] args)throws Exception {
         var config=new Properties();
@@ -36,6 +44,12 @@ public class ReadOnlyQueryCheck {
             }
             check(statistics.live(null).getStatusCode().value()==200,"Live statistics failed");statisticsChecks++;
             var auth=new AuthController(null);
+            var historyController=new AdminController(db,auth,superAccess,manager,null,null);
+            for(String section:List.of("profiles","videos","report-users","report-videos","report-danmaku","report-comments","report-replies")) {
+                var first=list(historyController,section,1,"1","");adminLists++;
+                int pages=(int)((((Number)first.get("total")).longValue()+19)/20);
+                for(int page=2;page<=pages;page++){list(historyController,section,page,"1","");adminLists++;}
+            }
             var administrators=db.queryForList("SELECT DISTINCT CAST(u.UID AS CHAR) FROM usertable u JOIN userroletable ur USING(UID) JOIN roletable r USING(RoleID) WHERE u.AccountStatus='active' AND r.RoleStatus='active' ORDER BY 1",String.class);
             for(String uid:administrators) {
                 var access=new AdminAccess(db){@Override String current(jakarta.servlet.http.HttpServletRequest r){return uid;}};
@@ -50,7 +64,7 @@ public class ReadOnlyQueryCheck {
                         for(String severity:List.of("normal","medium","high")) {
                             var response=list(controller,section,"0",severity);adminLists++;
                             @SuppressWarnings("unchecked") var items=(List<Map<String,Object>>)response.get("rows");
-                            if(!access.superUser(uid))for(var item:items)check(uid.equals(Objects.toString(item.get("AssignedUID"),"")),"Another administrator's pending report exposed");
+                            if(!access.superUser(uid))for(var item:items)check(uid.equals(Objects.toString(item.get("HandlerUID"),"")),"Another administrator's pending report exposed");
                         }
                     }
                 }

@@ -56,8 +56,8 @@ final class ReportModeration {
             Long category=type==0?db.queryForObject("SELECT CategoryID FROM videotable WHERE VideoID=CAST(? AS UNSIGNED)",Long.class,id):null;
             Integer eligible=db.queryForObject("SELECT fn_moderator_eligible(?,?,?)",Integer.class,admin,type+2,category);
             if(eligible==null||eligible!=1)throw new ResponseStatusException(FORBIDDEN,"当前账号没有处理该事项的权限或分区授权");
-            var assignees=db.queryForList("SELECT CAST(AssignedUID AS CHAR) FROM reporttable WHERE TargetType=? AND TargetID=CAST(? AS UNSIGNED) AND Status=0 ORDER BY ReportID FOR UPDATE",String.class,type,id);
-            if(assignees.stream().anyMatch(uid->!Objects.equals(uid,admin.toString())))
+            var handlers=db.queryForList("SELECT CAST(h.HandlerUID AS CHAR) FROM reporttable r JOIN reporthandletable h USING(ReportID) WHERE r.TargetType=? AND r.TargetID=CAST(? AS UNSIGNED) AND r.Status=0 ORDER BY r.ReportID FOR UPDATE",String.class,type,id);
+            if(handlers.stream().anyMatch(uid->!Objects.equals(uid,admin.toString())))
                 throw new ResponseStatusException(FORBIDDEN,"该举报事项未分配给你");
             if (!state.equals(input.get("targetState"))) throw conflict("对象状态已变化，请重新核实");
             boolean resolved = state.equals(object.terminal);

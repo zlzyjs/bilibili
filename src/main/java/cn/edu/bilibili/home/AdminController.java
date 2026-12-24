@@ -95,11 +95,11 @@ class AdminController {
         String ids=allowedCategoryIds(uid);
         return ids.isEmpty()?" AND 1=0":" AND "+column+" IN ("+ids+")";
     }
-    private String assignedAuditScope(String status,String assignee,Object uid){
+    private String reviewerScope(String status,String assignee,Object uid){
         return access.superUser(uid)?"":" AND ("+status+"<>0 OR "+assignee+"="+uid+")";
     }
-    private String assignedReportScope(String alias,Object uid){
-        return access.superUser(uid)?"":" AND NOT EXISTS(SELECT 1 FROM reporttable assigned WHERE assigned.TargetType="+alias+".TargetType AND assigned.TargetID="+alias+".TargetID AND assigned.Status=0 AND (assigned.AssignedUID IS NULL OR assigned.AssignedUID<>"+uid+"))";
+    private String reportHandlerScope(String alias,Object uid){
+        return access.superUser(uid)?"":" AND NOT EXISTS(SELECT 1 FROM reporttable task LEFT JOIN reporthandletable handler ON handler.ReportID=task.ReportID WHERE task.TargetType="+alias+".TargetType AND task.TargetID="+alias+".TargetID AND task.Status=0 AND (handler.HandlerUID IS NULL OR handler.HandlerUID<>"+uid+"))";
     }
     private String videoScope(String column,Object uid){
         if(access.superUser(uid))return "";
@@ -112,7 +112,7 @@ class AdminController {
     @GetMapping("/profiles/{auditId}/avatar")
     org.springframework.http.ResponseEntity<org.springframework.core.io.Resource> profileAvatar(@PathVariable String auditId,HttpServletRequest r){
         var admin=current(r);allowed(admin,"profiles");
-        access.requireAuditAssignee(admin.get("UID"),auditId,false);
+        access.requireAuditReviewer(admin.get("UID"),auditId,false);
         if(!AuthController.validUid(auditId))throw fail(HttpStatus.BAD_REQUEST,"审核编号无效");
         var records=db.queryForList("SELECT p.HeadUrl FROM audittable a JOIN userprofileaudittable p ON p.UserProfileAuditID=a.TargetID WHERE a.TargetType=0 AND a.AuditID=?",auditId);
         if(records.isEmpty())throw fail(HttpStatus.NOT_FOUND,"审核记录不存在");
@@ -174,23 +174,21 @@ class AdminController {
             case "profiles":sql="""
                     SELECT CAST(p.AuditID AS CHAR) AuditID,p.AuditStatus,p.AuditReason,p.AuditTime,u.AccountStatus,
                            p.UserProfileAuditID,p.UID,p.Name,p.HeadUrl,p.Signature,p.SubmitTime,
-                           CAST(assignment.AssignedUID AS CHAR) AssignedUID,assignee.Name AssignedName
+                           CAST(p.ReviewerUID AS CHAR) ReviewerUID,reviewer.Name ReviewerName
                     FROM userauditview p JOIN usertable u ON u.UID=p.UID
-                    JOIN audittable assignment ON assignment.AuditID=p.AuditID
-                    LEFT JOIN usertable assignee ON assignee.UID=assignment.AssignedUID WHERE 1=1
-                    """+assignedAuditScope("p.AuditStatus","assignment.AssignedUID",adminUid);break;
+                    LEFT JOIN usertable reviewer ON reviewer.UID=p.ReviewerUID WHERE 1=1
+                    """+reviewerScope("p.AuditStatus","p.ReviewerUID",adminUid);break;
             case "videos":sql="""
                     SELECT CAST(a.AuditID AS CHAR) AuditID,a.AuditStatus,a.AuditReason,a.AuditTime,
                            v.VideoStatus,v.VisibleStatus,u.Name UploaderName,c.CategoryName CategoryTitle,
-                           co.CompilationTitle,p.*,CAST(assignment.AssignedUID AS CHAR) AssignedUID,assignee.Name AssignedName
+                           co.CompilationTitle,p.*,CAST(a.ReviewerUID AS CHAR) ReviewerUID,reviewer.Name ReviewerName
                     FROM videoaudithistoryview a JOIN videopendingaudittable p ON p.PendingAuditID=a.PendingAuditID
                     LEFT JOIN videotable v ON v.VideoID=p.VideoID
                     JOIN usertable u ON u.UID=p.UID
                     LEFT JOIN videocategorytable c ON c.CategoryID=p.CategoryID
                     LEFT JOIN compilationtable co ON co.CompilationID=p.CompilationID
-                    JOIN audittable assignment ON assignment.AuditID=a.AuditID
-                    LEFT JOIN usertable assignee ON assignee.UID=assignment.AssignedUID WHERE a.TargetType=1
-                    """+categoryScope("p.CategoryID",adminUid)+assignedAuditScope("a.AuditStatus","assignment.AssignedUID",adminUid);break;
+                    LEFT JOIN usertable reviewer ON reviewer.UID=a.ReviewerUID WHERE a.TargetType=1
+                    """+categoryScope("p.CategoryID",adminUid)+reviewerScope("a.AuditStatus","a.ReviewerUID",adminUid);break;
             case "video-list":sql="""
                     SELECT CAST(v.VideoID AS CHAR) VideoID,v.VideoTitle,CAST(v.UID AS CHAR) UID,
                            u.Name UploaderName,CAST(v.CategoryID AS CHAR) CategoryID,c.CategoryName CategoryTitle,v.VideoStatus,v.VisibleStatus,
@@ -227,7 +225,7 @@ class AdminController {
                         SELECT CAST(COALESCE(MAX(PendingID), MAX(LastID)) AS CHAR) ReportID,
                                CAST(r.TargetID AS CHAR) TargetID, r.TargetType, (%s) TargetContent, (%s) ContentUrl, (%s) TargetState,
                                SUM(Amount) TotalCount, SUM(Pending) PendingCount, SUM(Overdue) OverdueCount,
-                               CAST(COALESCE(MAX(IF(Pending>0,AssignedUID,NULL)),MAX(AssignedUID)) AS CHAR) AssignedUID,
+                               CAST(COALESCE(MAX(IF(Pending>0,HandlerUID,NULL)),MAX(HandlerUID)) AS CHAR) HandlerUID,
                                CASE WHEN SUM(Pending)=0 THEN MAX(LastHandled) END HandleTime,
                                %s ReportCount,
                                JSON_ARRAYAGG(JSON_OBJECT('name',ReportTypeName,'count',Amount,'pending',Pending,'overdue',Overdue)) TypeCounts,
@@ -235,7 +233,7 @@ class AdminController {
                                IF(SUM(Pending)>0,0,1) Status
                         FROM (
                             SELECT p.TargetID,p.TargetType,t.ReportTypeName,COUNT(*) Amount,
-                                   COALESCE(MAX(IF(p.Status=0,p.AssignedUID,NULL)),MAX(p.AssignedUID)) AssignedUID,
+                                   COALESCE(MAX(IF(p.Status=0,h.HandlerUID,NULL)),MAX(h.HandlerUID)) HandlerUID,
                                    SUM(IF(p.Status=0 AND p.ReportTime < %s,1,0)) Overdue,
                                    SUM(p.Status=0) Pending, MAX(IF(p.Status=1,h.HandleTime,NULL)) LastHandled,
                                    MAX(IF(p.Status=0,p.ReportID,NULL)) PendingID, MAX(p.ReportID) LastID,
@@ -252,7 +250,7 @@ class AdminController {
                                     case "0" -> "SUM(Pending)";
                                     default -> "SUM(Amount)";
                                 }, AdminStatisticsController.OVERDUE_CUTOFF, target,
-                                (target==0?videoScope("p.TargetID",adminUid):"")+assignedReportScope("p",adminUid),statusFilter);
+                                (target==0?videoScope("p.TargetID",adminUid):"")+reportHandlerScope("p",adminUid),statusFilter);
         }
         // Get trusted column names from the fixed query; bind all user search values.
         var names=db.query("SELECT * FROM ("+sql+") records LIMIT 0",(org.springframework.jdbc.core.ResultSetExtractor<List<String>>) rs->{
@@ -339,7 +337,7 @@ class AdminController {
         };
         var result=db.queryForList("SELECT "+projection+filtered+" "+orderBy+" LIMIT 20 OFFSET "+offset,args.toArray());
         if(TARGETS.containsKey(section))for(var row:result)
-            row.put("AssignedName",scalar("SELECT Name FROM usertable WHERE UID=?",row.get("AssignedUID")));
+            row.putAll(reportHandler(row));
         if(TARGETS.containsKey(section)){
             if(section.equals("report-comments") || section.equals("report-replies"))
                 linkVisibleComments(result,section.equals("report-replies"),a.get("UID"));
@@ -351,10 +349,20 @@ class AdminController {
                         WHERE TargetType=?%s GROUP BY TargetID
                         HAVING COUNT(*)>100 AND SUM(Status=0)>0
                     ) queue
-                    """.formatted((TARGETS.get(section)==0?videoScope("TargetID",adminUid):"")+assignedReportScope("reporttable",adminUid)),TARGETS.get(section));
+                    """.formatted((TARGETS.get(section)==0?videoScope("TargetID",adminUid):"")+reportHandlerScope("reporttable",adminUid)),TARGETS.get(section));
             return Map.of("rows",result,"total",count,"page",page,"filters",filters,"urgent",urgent);
         }
         return Map.of("rows",result,"total",count,"page",page,"filters",filters);
+    }
+    private Map<String,Object> reportHandler(Map<String,Object> row){
+        var handlers=db.queryForList("""
+                SELECT CAST(h.HandlerUID AS CHAR) HandlerUID,u.Name HandlerName
+                FROM reporttable r JOIN reporthandletable h USING(ReportID)
+                LEFT JOIN usertable u ON u.UID=h.HandlerUID
+                WHERE r.TargetType=? AND r.TargetID=?
+                ORDER BY (r.Status=0) DESC,COALESCE(h.HandleTime,r.ReportTime) DESC,r.ReportID DESC LIMIT 1
+                """,row.get("TargetType"),row.get("TargetID"));
+        return handlers.isEmpty()?Map.of():handlers.get(0);
     }
     // A blocked or recently reported comment is hidden for this viewer, not deleted.
     private void linkVisibleComments(List<Map<String,Object>> rows, boolean replies, Object viewer) {
@@ -481,7 +489,7 @@ class AdminController {
         if (type == null || !AuthController.validUid(targetId) || !Set.of("","0","1","overdue").contains(state))
             throw fail(HttpStatus.BAD_REQUEST,"无效的举报对象或状态");
         var admin=current(request);allowed(admin,section);
-        access.requireReportAssignee(admin.get("UID"),type,targetId);
+        access.requireReportHandler(admin.get("UID"),type,targetId);
         if(section.equals("report-videos"))requireCategory(admin.get("UID"),scalar("SELECT CategoryID FROM videotable WHERE VideoID=?",targetId));
         String filter = switch (state) {
             case "" -> "";
@@ -504,7 +512,7 @@ class AdminController {
         Integer type=TARGETS.get(section);
         if(type==null || !AuthController.validUid(targetId)) throw fail(HttpStatus.BAD_REQUEST,"无效的举报对象");
         var admin=current(request);allowed(admin,section);
-        access.requireReportAssignee(admin.get("UID"),type,targetId);
+        access.requireReportHandler(admin.get("UID"),type,targetId);
         if(section.equals("report-videos"))requireCategory(admin.get("UID"),scalar("SELECT CategoryID FROM videotable WHERE VideoID=?",targetId));
         // No batch ID is stored. Summarize matching decisions per day before pagination.
         var rows=db.queryForList("""
@@ -539,7 +547,7 @@ class AdminController {
             operation="enable";
         }
         else operation=action.equals("delete")?"delete":id.isEmpty()?"create":"edit";
-        if(Set.of("profiles","videos").contains(section))access.requireAuditAssignee(admin,id,true);
+        if(Set.of("profiles","videos").contains(section))access.requireAuditReviewer(admin,id,true);
         if(section.equals("videos")&&!id.isEmpty())
             requireCategory(admin,scalar("SELECT p.CategoryID FROM audittable a JOIN videopendingaudittable p ON p.PendingAuditID=a.TargetID WHERE a.TargetType=1 AND a.AuditID=?",id));
         else if(section.equals("report-videos")&&AuthController.validUid(b.getOrDefault("targetId","")))
