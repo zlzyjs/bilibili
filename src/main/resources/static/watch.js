@@ -603,7 +603,7 @@ async function loadWatchPage() {
   player.loop = preferences.loop;
   player.setAttribute('style', 'transform:' + (preferences.mirror ? 'scaleX(-1)' : 'none') + ';object-fit:' + (preferences.fill ? 'cover' : 'contain'));
   const pip = el('pip-toggle'), wide = el('wide-toggle'), web = el('web-fullscreen'), full = el('fullscreen-toggle');
-  let restoreFloatingPlayer;
+  let floatingPlayer;
   const setControl = (button, active, enter, exit) => {
     button.setAttribute('aria-pressed', String(active));
     button.setAttribute('data-tooltip', active ? exit : enter);
@@ -613,7 +613,15 @@ async function loadWatchPage() {
   pip.onclick = async () => {
     try {
       if (document.pictureInPictureElement === player) await document.exitPictureInPicture();
-      else if (shell.classList.contains('mini-player') || !watchPreferences.nativePip()) shell.classList.toggle('mini-player');
+      else if (shell.classList.contains('mini-player')) floatingPlayer.restore();
+      else if (!watchPreferences.nativePip()) {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        if (shell.classList.contains('web-full')) {
+          shell.classList.remove('web-full');
+          syncFullscreenLayout();
+        }
+        floatingPlayer.openPip();
+      }
       else if (document.pictureInPictureEnabled) await player.requestPictureInPicture();
       else notice('当前浏览器不支持原生画中画，可在更多播放设置中切换');
     } catch { notice('视频准备好后可开启画中画'); }
@@ -638,9 +646,8 @@ async function loadWatchPage() {
   };
   document.addEventListener('fullscreenchange', syncFullscreenLayout);
   web.onclick = () => {
-    restoreFloatingPlayer?.();
-    shell.classList.remove('mini-player');
-    syncPip();
+    floatingPlayer?.restore();
+
     shell.classList.toggle('web-full');
     syncFullscreenLayout();
   };
@@ -648,19 +655,24 @@ async function loadWatchPage() {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
       else {
-        restoreFloatingPlayer?.();
+        floatingPlayer?.restore();
         await shell.requestFullscreen();
-        shell.classList.remove('web-full', 'mini-player');
+        shell.classList.remove('web-full');
         syncPip();
         syncFullscreenLayout();
       }
     } catch { notice('当前浏览器无法开启全屏'); }
   };
   document.addEventListener('keydown', event => {
+    if (el('video-page').hidden) return;
     if (!receipt.hidden) return;
     if (event.key === 'Escape' && !shieldMenu.hidden) {
       event.preventDefault();
       hideDanmakuActions();
+      return;
+    }
+    if (event.key === 'Escape' && shell.classList.contains('mini-player')) {
+      floatingPlayer.restore();
       return;
     }
     if (event.key === 'Escape' && shell.classList.contains('web-full')) {
@@ -989,6 +1001,8 @@ async function loadWatchPage() {
     try {
     const { video, description, tags, mustWatch, bestSiteRank, statement, interactionFlags } = await api('/videos/' + encodeURIComponent(videoId));
     if (!current()) return false;
+    el('watch-error').hidden = true;
+    el('video-page').hidden = false;
     videoAuthor = video.authorId;
     bindCreator(id,videoAuthor,viewerId);
     applyFlags(interactionFlags);
@@ -1067,9 +1081,29 @@ async function loadWatchPage() {
       }, video.author, showReportReceipt, showResume, { resumeHistory });
     }
     return true;
-  } catch (error) { if (!current()) return false; el('video-title').textContent = error.message === '404' ? '视频不存在或已下架' : '视频加载失败'; el('player-status').hidden = false; el('player-status').textContent = '请返回首页选择其他视频'; }
+  } catch (error) {
+    if (!current()) return false;
+    player.pause();
+    stopPresence?.();
+    stopPresence = null;
+    floatingPlayer?.restore();
+    if (document.fullscreenElement === shell) document.exitFullscreen().catch(() => {});
+    if (shell.classList.contains('web-full')) {
+      shell.classList.remove('web-full');
+      syncFullscreenLayout();
+    }
+    const unavailable = error.message === '404' || error.message === '403';
+    const title = unavailable ? '视频暂不可用' : '视频加载失败';
+    document.title = title + ' - dilidili';
+    el('watch-error-title').textContent = title;
+    el('watch-error-message').textContent = unavailable
+      ? '视频可能已下架、未公开或不存在。' : '请检查网络连接或稍后刷新页面。';
+    el('video-page').hidden = true;
+    el('watch-error').hidden = false;
+    return false;
   }
-  await loadVideo();
+  }
+  if (!await loadVideo()) return;
   let collection = await api('/videos/' + id + '/collection').catch(() => null);
   let collectionVideoId = id;
   const queuePanel = el('video-collection'), queueList = el('collection-list');
@@ -1293,7 +1327,7 @@ async function loadWatchPage() {
   window.addEventListener('accountchange', refreshQueue);
   await refreshQueue();
   setupWatchComments(id, () => videoAuthor);
-  restoreFloatingPlayer = setupWatchScroll(player, shell);
+  floatingPlayer = setupWatchScroll(player, shell, syncPip);
   let stopRelatedPreview, recommendations = [];
   async function loadRelated() {
     const revision = videoRevision;
@@ -1382,11 +1416,11 @@ async function loadWatchPage() {
     setupWatchComments(id, () => videoAuthor);
     const loaded = await loadVideo({ resumeHistory });
     if (revision !== videoRevision) return;
-    if (folderIndex >= 0) {
+    if (!loaded || folderIndex >= 0) {
       switching = false;
       return;
     }
-    const nextCollection = loaded ? await api('/videos/' + encodeURIComponent(id) + '/collection').catch(() => null) : null;
+    const nextCollection = await api('/videos/' + encodeURIComponent(id) + '/collection').catch(() => null);
     if (revision !== videoRevision) return;
     collection = nextCollection;
     collectionVideoId = id;

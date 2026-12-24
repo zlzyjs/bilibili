@@ -53,6 +53,7 @@
     if(k==='TypeCounts')return reportTypes(v).map(t=>t.name+' '+t.count+' 次').join('、');
     if(k==='IsAdmin')return Number(v)?'已分配管理角色':'普通用户';
     if(v==null||v==='')return '—';
+    if(k==='DetailedDescription')return String(v).replace(/^演示样本[ \t]*(?:［[0-9]{8}-[0-9]{6}］|\[[0-9]{8}-[0-9]{6}\])[ \t]*/, '演示样本 ');
     if(k==='IsSuperAdmin')return Number(v)===1?'超级管理员':'普通管理员';
     if(['AccountStatus','AccountStatus'].includes(k))return v==='active'?'启用':'禁用';
     if(k==='VideoStatus')return ({draft:'草稿',published:'已发布',removed:'已下架'})[v]||v;
@@ -570,7 +571,7 @@
       const title=button(category.CategoryName,()=>categoryVideos(category),'category-card-title');
       heading.append(title,node('span','分区 #'+category.CategoryID,'category-card-id'));
       const count=node('div',null,'category-card-count');
-      count.append(node('strong',Number(category.VideoCount||0).toLocaleString('zh-CN')),node('span','个视频'));
+      count.append(node('strong',Number(category.VideoCount||0).toLocaleString('zh-CN')),node('span','个公开视频'));
       const description=node('p',category.CategoryDescription||'暂无分区描述','category-card-description');
       const actions=node('div',null,'category-card-actions');
       actions.append(button('查看视频',()=>categoryVideos(category),'primary'));
@@ -656,6 +657,10 @@
       clearSelection.disabled=!selectedIds.size;
     };
     const setSelectionMode=value=>{
+      pageChecks.clear();
+      content.replaceChildren();
+      pagination.replaceChildren();
+      currentPage=1;
       selectionMode=value;
       selectedIds.clear();
       destination.value='';
@@ -677,6 +682,7 @@
       selectionBar.inert=content.inert=true;
       try{
         const params=new URLSearchParams({page:currentPage,q:query.value.trim()});
+        if(selectionMode)params.set('moving','true');
         const result=await api('categories/'+category.CategoryID+'/videos?'+params);
         if(ticket!==request||!root.isConnected)return;
         totalRecords=result.total;
@@ -693,7 +699,7 @@
         content.replaceChildren();
         pageChecks.clear();
         content.scrollTop=0;
-        if(!result.rows.length)content.append(empty('暂无匹配的视频',query.value?'可以调整搜索条件。':'此分区当前没有视频。'));
+        if(!result.rows.length)content.append(empty('暂无匹配的视频',query.value?'可以调整搜索条件。':selectionMode?'此分区当前没有视频。':'此分区暂无公开可播放的视频。'));
         else{
           const grid=node('div',null,'category-video-grid');
           const states={draft:'草稿',published:'已发布',removed:'已下架'};
@@ -730,7 +736,8 @@
             image.src='/api/admin/categories/'+encodeURIComponent(category.CategoryID)+'/records/'+item.Source+'/'+encodeURIComponent(item.EntryID)+'/cover';
             const fallback=node('span','暂无封面','category-video-fallback');fallback.hidden=true;
             image.onerror=()=>{image.hidden=true;fallback.hidden=false;};
-            cover.append(image,fallback,node('span',states[item.RecordStatus]||item.RecordStatus||'待提交','category-video-state'));
+            const state=item.RecordStatus==='published'&&item.VisibleStatus==='private'?'仅自己可见':states[item.RecordStatus];
+            cover.append(image,fallback,node('span',state||item.RecordStatus||'待提交','category-video-state'));
             const info=node('div',null,'category-video-info');
             const title=node('h3',item.VideoTitle||'未命名视频');title.title=item.VideoTitle||'';
             info.append(title,node('p',item.UploaderName||'用户 '+item.UID,'category-video-author'),node('p','视频 #'+item.VideoID,'category-video-id'));
@@ -768,7 +775,7 @@
     const search=()=>{selectedIds.clear();currentPage=1;refresh();};
     query.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();search();}};
     const moveSelected=button('移动所选视频',move,'primary');moveSelected.disabled=true;
-    const modeButton=button('移动视频',()=>setSelectionMode(!selectionMode));
+    const modeButton=button('移动视频',()=>{setSelectionMode(!selectionMode);refresh();});
     toolbar.append(query,button('查询',search));
     if(editable)toolbar.append(modeButton,destination,moveSelected);
     root.append(toolbar);
@@ -1145,7 +1152,7 @@
     heading.append(node('strong',item.ReportTypeName),node('small','#'+item.ReportID));
     const reporter=item.ReporterName+'（UID '+item.ReporterUID+'）';
     record.append(heading,node('p',reporter+' · '+format('ReportTime',item.ReportTime),'report-record-meta'));
-    if(item.DetailedDescription)record.append(node('p',item.DetailedDescription));
+    if(item.DetailedDescription)record.append(node('p',format('DetailedDescription',item.DetailedDescription)));
     return record;
   }
   function reportDecision(item){
@@ -1294,7 +1301,7 @@
     if(section==='categories'&&action==='delete'){
       open('删除分区','确认删除',true);
       pending={id:id(row),action,section};
-      const count=Number(row.VideoCount||0);
+      const count=Number(row.TotalVideoCount??row.VideoCount??0);
       const message=count>0
         ?'这个分区里还有 '+count+' 个视频。请先把它们移到其他分区，再删除这个分区。'
         :'删除后，这个分区将从分区列表中移除，且无法恢复。';
