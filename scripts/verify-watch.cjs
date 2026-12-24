@@ -86,6 +86,16 @@ async function setup(storage = new Map(), collection = {title:null,items:[]}, ac
   return {finishCountdown(){for(const [fn,ms] of timers) if(ms===5000){ timers.delete(fn); fn(); }},el,p,location,presence,disposed,comments,fullReloads,storage,postDanmaku,resizeDanmaku,resizeDescription,interactionCalls,navigations,keydown:event=>(documentEvents.keydown||[]).forEach(fn=>fn(event)),pageEvent:(name,event={})=>(windowEvents[name]||[]).forEach(fn=>fn(event)),copied:()=>copied,fullscreen:flag=>{context.document.fullscreenElement=flag?el('player-shell'):null;(documentEvents.fullscreenchange||[]).forEach(fn=>fn());}, advance(ms,move=true){now+=ms;if(move&&!p.paused)p.currentTime+=ms/1000;tick();},prompts:()=>prompts};
 }
 (async()=>{
+  const missing = await setup(undefined, undefined, {}, {
+    videoRequest: async () => { throw new Error('404'); }
+  });
+  assert.equal(missing.el('video-page').hidden, true);
+  assert.equal(missing.el('watch-error').hidden, false);
+  assert.match(missing.el('watch-error-message').textContent, /未公开/);
+  assert.equal(missing.comments.length, 0);
+  assert.equal(missing.presence.length, 0);
+  console.log('PASS: unavailable video hides the player and skips comments and presence');
+
   const sidebar = await setup(new Map([['bili-playback-settings','{"muted":true}']]), undefined, {statement:2});
   assert.equal(sidebar.p.muted, false);
   assert.equal(sidebar.el('video-meta').children.at(-1).textContent, '含AI生成内容');

@@ -6,7 +6,7 @@
   layer.className = 'banner-leaves';
   layer.setAttribute('aria-hidden', 'true');
   const random = (min, max) => min + Math.random() * (max - min);
-  const count = 96;
+  const count = 48;
   for (let i = 0; i < count; i++) {
     const flake = document.createElement('span');
     flake.className = 'banner-snowflake';
@@ -30,6 +30,7 @@
     layer.append(canvas);
     return canvas;
   });
+  let snowTile;
   function drawBank(canvas, front) {
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
@@ -56,9 +57,19 @@
     ctx.fillStyle = slope;
     ctx.fill();
     ctx.clip();
-    ctx.fillStyle = 'rgba(255,255,255,.65)';
-    for (let i = 0; i < width * height * .24; i++) {
-      ctx.fillRect(Math.random() * width, Math.random() * height, 1, 1);
+    if (!snowTile) {
+      snowTile = document.createElement('canvas');
+      snowTile.width = snowTile.height = 32;
+      const tile = snowTile.getContext('2d');
+      if (tile) {
+        tile.fillStyle = 'rgba(255,255,255,.65)';
+        for (let i = 0; i < 32 * 32 * .24; i++) tile.fillRect(Math.random() * 32, Math.random() * 32, 1, 1);
+      }
+    }
+    const snow = snowTile ? ctx.createPattern(snowTile, 'repeat') : null;
+    if (snow) {
+      ctx.fillStyle = snow;
+      ctx.fillRect(0, 0, width, height);
     }
   }
   banner.prepend(layer);

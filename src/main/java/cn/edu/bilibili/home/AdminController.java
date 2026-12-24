@@ -224,7 +224,9 @@ class AdminController {
                     LEFT JOIN videocategorytable c ON c.CategoryID=v.CategoryID
                     WHERE v.VideoStatus IN ('published','removed')
                     """.formatted(reportHandlerScope("r",adminUid))+categoryScope("v.CategoryID",adminUid);break;
-            case "categories":sql="SELECT c.*,(SELECT COUNT(*) FROM videotable v WHERE v.CategoryID=c.CategoryID) VideoCount FROM videocategorytable c WHERE 1=1"+categoryScope("c.CategoryID",adminUid);break;
+            case "categories":sql="SELECT c.*,(SELECT COUNT(*) FROM videotable v "+MysqlVideoCatalog.PUBLIC_VIDEO_FILTER
+                    +" AND v.CategoryID=c.CategoryID) VideoCount,(SELECT COUNT(*) FROM videotable v WHERE v.CategoryID=c.CategoryID) TotalVideoCount"
+                    +" FROM videocategorytable c WHERE 1=1"+categoryScope("c.CategoryID",adminUid);break;
             case "report-types":sql=REPORT_TYPES;break;
             default:
                 Integer target=TARGETS.get(section);if(target==null)throw fail(HttpStatus.NOT_FOUND,"模块不存在");
@@ -420,8 +422,10 @@ class AdminController {
 
     @GetMapping("/categories/{categoryId}/videos")
     Map<String,Object> categoryVideos(@PathVariable String categoryId,@RequestParam(defaultValue="1") int page,
+            @RequestParam(defaultValue="false") boolean moving,
             @RequestParam(defaultValue="") String q,HttpServletRequest r){
         var admin=current(r);allowed(admin,"categories");
+        if(moving)access.require(admin.get("UID"),"categories","edit");
         if(!AuthController.validUid(categoryId))throw fail(HttpStatus.BAD_REQUEST,"分区编号无效");
         if(db.queryForList("SELECT CategoryID FROM videocategorytable WHERE CategoryID=?",categoryId).isEmpty())
             throw fail(HttpStatus.NOT_FOUND,"分区已不存在，请刷新列表");
@@ -429,10 +433,10 @@ class AdminController {
         String records="""
                 FROM (
                   SELECT CAST(v.VideoID AS CHAR) EntryID,CAST(v.VideoID AS CHAR) VideoID,
-                    'video' Source,v.VideoTitle,CAST(v.UID AS CHAR) UID,v.VideoStatus RecordStatus
-                  FROM videotable v WHERE v.CategoryID=?
+                    'video' Source,v.VideoTitle,CAST(v.UID AS CHAR) UID,v.VideoStatus RecordStatus,v.VisibleStatus
+                  FROM videotable v %s v.CategoryID=?
                 ) records WHERE LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',VideoID,VideoTitle,UID)))>0
-                """;
+                """.formatted(moving?"WHERE":MysqlVideoCatalog.PUBLIC_VIDEO_FILTER+" AND");
         Object[] values={categoryId,q.strip()};
         long count=db.queryForObject("SELECT COUNT(*) "+records,Long.class,values);
         int pageSize=15;

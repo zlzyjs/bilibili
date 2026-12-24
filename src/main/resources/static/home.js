@@ -9,8 +9,7 @@ if (search && !params.get('keyword') && params.get('tag')) {
   params.delete('tag');
   history.replaceState(history.state, '', path + '?' + params + location.hash);
 }
-const rank = path === '/popular/rank';
-const popularPage = path === '/popular' || path === '/popular/must-watch' || rank;
+const popularPage = path === '/popular' || path === '/popular/must-watch' || path === '/popular/rank';
 const collectionsPage = path === '/collections';
 const creatorsPage = path === '/creators';
 const discoveryPage = collectionsPage || creatorsPage;
@@ -225,17 +224,11 @@ function pageUrl(changes) {
   return path + '?' + next;
 }
 
-function slidePopularTab(tabs) {
-  const active = tabs.querySelector('[aria-current="page"]');
+function slidePopularTab(active, previous) {
   const line = node('span', 'popular-tab-line');
+  previous?.querySelector('.popular-tab-line')?.remove();
   active.append(line);
-  if (!document.referrer || !line.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  if (performance.getEntriesByType('navigation')[0]?.type !== 'navigate') return;
-  const from = new URL(document.referrer);
-  if (from.origin !== location.origin) return;
-  const previous = Array.from(tabs.children).find(tab => tab.pathname === from.pathname);
-  if (!previous || previous === active) return;
-
+  if (!previous || !line.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const start = previous.getBoundingClientRect();
   const end = active.getBoundingClientRect();
   if (!end.width) return;
@@ -245,68 +238,11 @@ function slidePopularTab(tabs) {
   ], { duration: 280, easing: 'cubic-bezier(.22,.8,.3,1)' });
 }
 
-async function loadPopular(categoriesRequest) {
-  const mustWatch = path === '/popular/must-watch';
-  const tabs = node('nav', 'popular-tabs');
-  tabs.setAttribute('aria-label', '热门栏目');
-  const pages = [['/popular', '综合热门', 'popular-flame'], ['/popular/must-watch', '入站必刷', 'popular-medal'], ['/popular/rank', '排行榜', 'popular-podium']];
-  for (const [url, label, symbol] of pages) {
-    const tab = link(url);
-    const badge = node('span', 'popular-tab-icon ' + symbol);
-    badge.append(icon(symbol));
-    tab.append(badge, node('span', '', label));
-    if (url === path) {
-      tab.setAttribute('aria-current', 'page');
-      document.title = label + ' - dilidili';
-    }
-    tabs.append(tab);
-  }
-  const grid = el('video-grid');
-  grid.classList.add('popular-grid');
-  grid.hidden = false;
-  grid.before(tabs);
-  slidePopularTab(tabs);
-  let categoryId = params.get('categoryId') || '';
-  let controller;
-  if (rank) {
-    const filters = node('nav', 'popular-filters');
-    filters.setAttribute('aria-label', '排行榜分区');
-    grid.before(filters);
-    function highlightCategory() {
-      for (const item of filters.children) {
-        if (item.dataset.categoryId === categoryId) item.setAttribute('aria-current', 'page');
-        else item.removeAttribute('aria-current');
-      }
-    }
-    function selectCategory(id) {
-      categoryId = id;
-      highlightCategory();
-      loadVideos();
-    }
-    categoriesRequest.then((categories) => {
-      for (const { id, name } of [{ id: '', name: '全部' }, ...categories]) {
-        const item = link(id ? path + '?categoryId=' + encodeURIComponent(id) : path, name);
-        item.dataset.categoryId = String(id);
-        item.addEventListener('click', event => {
-          if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-          event.preventDefault();
-          if (item.dataset.categoryId !== categoryId) history.pushState(null, '', item.href);
-          selectCategory(item.dataset.categoryId);
-        });
-        filters.append(item);
-      }
-      highlightCategory();
-    }).catch(() => { filters.textContent = '分区暂时无法加载'; });
-    window.addEventListener('popstate', () => {
-      const id = new URLSearchParams(location.search).get('categoryId') || '';
-      if (id !== categoryId) selectCategory(id);
-    });
-  }
+function popularInfo(rank, mustWatch, cutoff) {
   const info = node('div', 'popular-info');
   const description = node('p', 'popular-description', rank ? '按上一完整周期的有效播放排名，每周五 18:00 更新'
     : mustWatch ? '这里是值得一看的站内精选视频' : '各个领域中新奇好玩的优质内容都在这里~');
   info.append(description);
-  const cutoff = node('span', 'popular-cutoff');
   if (rank) info.append(cutoff);
   if (!rank && !mustWatch) {
     const trigger = node('button', 'popular-rules-trigger');
@@ -331,8 +267,75 @@ async function loadPopular(categoriesRequest) {
     dialog.onclick = (event) => { if (event.target === dialog) dialog.close(); };
     info.append(trigger, dialog);
   }
-  grid.before(info);
+  return info;
+}
+
+function loadPopular(categoriesRequest) {
+  const tabs = node('nav', 'popular-tabs');
+  tabs.setAttribute('aria-label', '热门栏目');
+  const pages = [['/popular', '综合热门', 'popular-flame'], ['/popular/must-watch', '入站必刷', 'popular-medal'], ['/popular/rank', '排行榜', 'popular-podium']];
+  for (const [url, label, symbol] of pages) {
+    const tab = link(url);
+    const badge = node('span', 'popular-tab-icon ' + symbol);
+    badge.append(icon(symbol));
+    tab.append(badge, node('span', '', label));
+    tabs.append(tab);
+  }
+  const grid = el('video-grid');
+  grid.classList.add('popular-grid');
+  grid.hidden = false;
+  grid.before(tabs);
+  const filters = node('nav', 'popular-filters');
+  filters.setAttribute('aria-label', '排行榜分区');
+  let controller, active, info, cutoff, categoryId;
+
+  function highlightCategory() {
+    for (const item of filters.children) {
+      if (item.dataset.categoryId === categoryId) item.setAttribute('aria-current', 'page');
+      else item.removeAttribute('aria-current');
+    }
+  }
+  categoriesRequest.then(categories => {
+    for (const { id, name } of [{ id: '', name: '全部' }, ...categories]) {
+      const item = link('/popular/rank' + (id ? '?categoryId=' + encodeURIComponent(id) : ''), name);
+      item.dataset.categoryId = String(id);
+      filters.append(item);
+    }
+    highlightCategory();
+  }).catch(() => { filters.textContent = '分区暂时无法加载'; });
+
+  function navigate(event) {
+    const target = event.target.closest('a');
+    if (!target || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (target.href !== location.href) history.pushState(null, '', target.href);
+    loadVideos();
+  }
+  tabs.addEventListener('click', navigate);
+  filters.addEventListener('click', navigate);
+  window.addEventListener('popstate', loadVideos);
+
   async function loadVideos() {
+    const tab = Array.from(tabs.children).find(item => item.pathname === location.pathname);
+    if (!tab) return;
+    const rank = tab.pathname === '/popular/rank';
+    const mustWatch = tab.pathname === '/popular/must-watch';
+    categoryId = rank ? new URLSearchParams(location.search).get('categoryId') || '' : '';
+    if (active !== tab) {
+      active?.removeAttribute('aria-current');
+      tab.setAttribute('aria-current', 'page');
+      slidePopularTab(tab, active);
+      active = tab;
+      document.title = tab.textContent + ' - dilidili';
+      info?.remove();
+      if (rank) grid.before(filters);
+      else filters.remove();
+      cutoff = node('span', 'popular-cutoff');
+      info = popularInfo(rank, mustWatch, cutoff);
+      grid.before(info);
+    }
+    if (rank) highlightCategory();
+    cancelCardPreview?.();
     controller?.abort();
     controller = new AbortController();
     const { signal } = controller;
@@ -347,7 +350,7 @@ async function loadPopular(categoriesRequest) {
       const emptyMessage = rank
         ? (result.cutoff ? '此分区本期暂无上榜视频' : '排行榜尚未发布')
         : (mustWatch ? '暂无入选视频' : '暂无上榜视频');
-      startListScroll(grid, result.items, popularCard, emptyMessage, signal);
+      startListScroll(grid, result.items, entry => popularCard(entry, rank), emptyMessage, signal);
     } catch {
       if (!signal.aborted) status(rank ? '排行榜加载失败，请重新选择分区' : '热门加载失败，请刷新重试');
     }
@@ -355,7 +358,7 @@ async function loadPopular(categoriesRequest) {
   return loadVideos();
 }
 
-function popularCard({ video, score, position, reason }) {
+function popularCard({ video, score, position, reason }, rank) {
   const item = node('article', 'popular-card');
   const url = '/video/' + encodeURIComponent(video.id);
   const cover = link(url, null, 'card-cover popular-cover');

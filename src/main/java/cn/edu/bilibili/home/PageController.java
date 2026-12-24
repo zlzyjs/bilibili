@@ -30,7 +30,6 @@ class PageController {
     ResponseEntity<Resource> page() {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .header("Clear-Site-Data", "\"cache\"")
                 .contentType(MediaType.TEXT_HTML)
                 .body(index);
     }

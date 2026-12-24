@@ -251,8 +251,8 @@ body:has(> .player-shell.scroll-mini) .watch-layout.has-short-comment-column:not
 .player-shell.scroll-mini { position:fixed;z-index:80;width:var(--watch-mini-width);height:auto;aspect-ratio:16/9;right:74px;bottom:var(--watch-mini-bottom);box-shadow:0 4px 20px #0004;border-radius:4px;container-type:inline-size;font-family:"Microsoft YaHei",sans-serif; }
 .scroll-mini .player-follow,.scroll-mini .player-tools,.scroll-mini .trial-tip,.scroll-mini .control-row,.scroll-mini .fullscreen-title { display:none; }
 .scroll-mini .player-controls { padding:0 4px 3px; }.scroll-mini .seek { margin:0; }
-.player-shell.scroll-mini .mini-close { position:absolute;right:7px;top:4px;z-index:10;display:block;font-size:24px;line-height:1;color:#fff;background:#0004;border:0;cursor:pointer;padding:2px 5px; }
-.scroll-mini .mini-drag-handle { position:absolute;left:0;right:42px;top:0;height:30px;display:block;z-index:9;cursor:move;touch-action:none; }
+.player-shell:is(.scroll-mini,.mini-player) .mini-close { position:absolute;right:7px;top:4px;z-index:10;display:block;font-size:24px;line-height:1;color:#fff;background:#0004;border:0;cursor:pointer;padding:2px 5px; }
+:is(.scroll-mini,.mini-player) .mini-drag-handle { position:absolute;left:0;right:42px;top:0;height:30px;display:block;z-index:9;cursor:move;touch-action:none; }
 .scroll-mini .trial-ended { font-size:12px;gap:10px;padding:12px;text-align:center; }.scroll-mini .trial-ended button { font-size:12px;padding:5px 9px; }
 @media(max-width:1000px){#related-extra .card{grid-template-columns:110px minmax(0,1fr);}.comment-actions{gap:14px;}}
 @media(max-width:800px){.watch-layout>.watch-main{position:static;}.comment-entry{gap:12px;padding-left:0;}.comment-compose{gap:12px;}.comment-actions{gap:12px;flex-wrap:wrap;}.comments-more{width:100%;margin-left:0;}.comment-content{font-size:14px;}}
