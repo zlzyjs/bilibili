@@ -8,11 +8,11 @@
   <link rel="stylesheet" href="/nav-brand.css?v=1">
   <link rel="stylesheet" href="/home.css?v=109">
   <link rel="stylesheet" href="/level.css?v=15">
-  <link rel="stylesheet" href="/watch.css?v=20261224-3">
+  <link rel="stylesheet" href="/watch.css?v=20261225-1">
   <link rel="stylesheet" href="/watch-fullscreen.css?v=5">
   <link rel="stylesheet" href="/banner-leaves.css?v=6">
   <script src="/banner-leaves.js?v=10" defer></script>
-  <link rel="stylesheet" href="/watch-comments.css?v=35">
+  <link rel="stylesheet" href="/watch-comments.css?v=36">
   <link rel="stylesheet" href="/interactions.css?v=20">
   <link rel="stylesheet" href="/space.css?v=29">
   <link rel="stylesheet" href="/charge.css">
@@ -30,7 +30,7 @@
   <script src="/message-emoji.js?v=1" defer></script>
   <script src="/comment-mentions.js?v=20261129" defer></script>
   <script src="/comment-report.js?v=1" defer></script>
-  <script src="/watch-comments.js?v=20261223-4" defer></script>
+  <script src="/watch-comments.js?v=20261225-1" defer></script>
   <link rel="stylesheet" href="/watch-creator.css?v=4">
   <script src="/watch-creator.js?v=4" defer></script>
   <script src="/watch.js?v=20261224-3" defer></script>
@@ -282,6 +282,11 @@
       <button id="feed-more" class="secondary home-more" type="button" hidden>加载更多</button>
       <nav id="pagination" class="pagination" aria-label="分页"></nav>
     </section>
+    <section id="watch-error" role="status" hidden>
+      <h1 id="watch-error-title"></h1>
+      <p id="watch-error-message"></p>
+      <a href="/" target="_self">返回首页</a>
+    </section>
     <section id="video-page" class="watch-layout" hidden>
       <article class="watch-main">
         <header class="watch-heading"><h1 id="video-title">正在加载…</h1>
@@ -380,7 +385,7 @@
               <div id="settings-control" class="control-popover"><button id="settings-toggle" aria-label="播放器设置"><svg class="watch-icon " aria-hidden="true"><use href="/assets/watch-icons.svg#settings"/></svg></button><div id="player-settings" class="hover-panel playback-settings"><div id="playback-main"><label>镜像画面 <input id="mirror-toggle" type="checkbox" role="switch"></label><label>单集循环 <input id="loop-toggle" type="checkbox" role="switch"></label><label>自动开播 <input id="auto-start" type="checkbox" role="switch" checked></label><button id="more-settings-open" class="panel-next">更多播放设置 <span>›</span></button></div><div id="playback-more" hidden><button id="more-settings-back" class="panel-back">‹ 更多播放设置</button>
 <strong>播放方式</strong><div class="preference-segments"><button id="mode-next">自动切集</button><button id="mode-pause">播完暂停</button></div>
 <strong>视频比例</strong><div class="preference-segments"><button id="ratio-auto">自动</button><button id="ratio-4">4:3</button><button id="ratio-16">16:9</button></div>
-<strong>其他设置</strong><div class="playback-other"><label><input id="hide-bars" type="checkbox"> 隐藏黑边</label><label><input id="lights-off" type="checkbox"> 关灯模式</label><label title="根据视频各时段的弹幕数量显示"><input id="heatmap-toggle" type="checkbox"> 高能进度条</label><label><input id="native-pip" type="checkbox" checked> 原生画中画</label></div>
+<strong>其他设置</strong><div class="playback-other"><label><input id="hide-bars" type="checkbox"> 隐藏黑边</label><label><input id="lights-off" type="checkbox"> 关灯模式</label><label title="根据视频各时段的弹幕数量显示"><input id="heatmap-toggle" type="checkbox"> 高能进度条</label><label title="勾选后使用浏览器独立小窗，可跨标签页观看。取消后使用当前网页内的悬浮小窗。"><input id="native-pip" type="checkbox" checked> 原生画中画</label></div>
 </div></div></div><button id="pip-toggle" aria-label="画中画" aria-pressed="false" data-tooltip="开启画中画"><svg class="watch-icon " aria-hidden="true"><use href="/assets/watch-icons.svg#pip"/></svg></button><button id="wide-toggle" type="button" aria-label="宽屏模式" aria-pressed="false" data-tooltip="宽屏模式"><svg class="watch-icon" aria-hidden="true"><use href="/assets/watch-icons.svg#wide"/></svg></button><button id="web-fullscreen" aria-label="网页全屏" aria-pressed="false" data-tooltip="网页全屏"><svg class="watch-icon " aria-hidden="true"><use href="/assets/watch-icons.svg#web-full"/></svg></button><button id="fullscreen-toggle" aria-label="全屏" aria-pressed="false" data-tooltip="进入全屏 (f)"><svg class="watch-icon " aria-hidden="true"><use href="/assets/watch-icons.svg#full"/></svg></button>
             </div>
           </div>

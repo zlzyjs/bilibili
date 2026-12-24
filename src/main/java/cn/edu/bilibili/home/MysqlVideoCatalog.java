@@ -23,7 +23,7 @@ class MysqlVideoCatalog {
             LEFT JOIN playcounttable p ON p.VideoID = v.VideoID
             LEFT JOIN compilationtable co ON co.CompilationID = v.CompilationID
             """;
-    private static final String PUBLIC_VIDEO_FILTER = """
+    static final String PUBLIC_VIDEO_FILTER = """
             WHERE v.VideoStatus = 'published' AND v.VisibleStatus = 'public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1)
             """;
     private static final String PUBLIC_VIDEOS = VIDEO_SELECT + PUBLIC_VIDEO_FILTER;
