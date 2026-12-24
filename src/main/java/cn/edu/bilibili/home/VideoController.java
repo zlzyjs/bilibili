@@ -272,10 +272,36 @@ class VideoController {
 
     ResponseEntity<Resource> image(String path, String directory) {
         URI remote = oss.location(path, directory);
-        if (remote != null) return redirect(remote);
+        if (remote != null) {
+            var cached = oss.cachedImage(path, directory);
+            if (cached == null) return redirect(remote);
+            var cacheControl = org.springframework.http.CacheControl.noCache().cachePrivate();
+            if (matchesEtag(cached.etag())) {
+                return ResponseEntity.status(org.springframework.http.HttpStatus.NOT_MODIFIED)
+                        .cacheControl(cacheControl).eTag(cached.etag()).build();
+            }
+            return ResponseEntity.ok()
+                    .cacheControl(cacheControl)
+                    .eTag(cached.etag())
+                    .contentType(MediaType.parseMediaType(cached.contentType()))
+                    .body(new org.springframework.core.io.ByteArrayResource(cached.bytes()));
+        }
         Path file = underMediaRoot(path, "media/" + directory);
         return fileResponse(file, MediaTypeFactory.getMediaType(file.getFileName().toString())
                 .filter(type -> type.getType().equals("image")).orElseThrow(() -> missingMedia()));
+    }
+
+    private static boolean matchesEtag(String etag) {
+        var attributes = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+        if (!(attributes instanceof org.springframework.web.context.request.ServletRequestAttributes servlet)) return false;
+        String header = servlet.getRequest().getHeader("If-None-Match");
+        if (header == null) return false;
+        for (String candidate : header.split(",")) {
+            String value = candidate.trim();
+            if (value.startsWith("W/")) value = value.substring(2);
+            if (value.equals("*") || value.equals(etag)) return true;
+        }
+        return false;
     }
 
     @GetMapping("/videos/{id}/stream")
