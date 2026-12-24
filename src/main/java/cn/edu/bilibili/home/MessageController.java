@@ -47,7 +47,7 @@ class MessageController {
         int start = offset(offset);
         var rows = new java.util.ArrayList<>(store.conversations(uid, start));
         if (start == 0 && reports.communityVisible(uid)) {
-            var community = new MessageStore.Conversation("community", "权益中心", 0, "举报进展反馈",
+            var community = new MessageStore.Conversation("community", "权益中心", 0, reports.latestTitle(uid),
                     reports.unread(uid), reports.latestActivity(uid));
             int position = 0;
             while (position < rows.size() && rows.get(position).sentAt() != null && community.sentAt() != null
