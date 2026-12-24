@@ -28,8 +28,15 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
 
 @Component
 class OssMedia {
+    private static final long IMAGE_CACHE_MILLIS = 30 * 60 * 1000L;
+    private static final int IMAGE_MAX_BYTES = 6 * 1024 * 1024;
+    private static final long IMAGE_CACHE_MAX_BYTES = 64L * 1024 * 1024;
     private final OSS client;
     private final String bucket;
+    private final java.util.Map<String, CachedImage> imageCache = new java.util.LinkedHashMap<>(64, 0.75f, true);
+    private long imageCacheBytes;
+
+    record CachedImage(byte[] bytes, String contentType, String etag, long expiresAt) {}
 
     OssMedia(@Value("${app.oss.endpoint:}") String endpoint,
              @Value("${app.oss.bucket:bilibili-media}") String bucket,
@@ -58,6 +65,85 @@ class OssMedia {
         requireClient();
         return URI.create(client.generatePresignedUrl(bucket, object,
                 Date.from(Instant.now().plusSeconds(3600))).toString());
+    }
+
+    CachedImage cachedImage(String path, String directory) {
+        String object = objectKey(path, directory);
+        String process = imageProcess(directory, object);
+        String cacheKey = process.isEmpty() ? object : object + "|" + process;
+        long now = System.currentTimeMillis();
+        synchronized (imageCache) {
+            CachedImage hit = imageCache.get(cacheKey);
+            if (hit != null) {
+                if (hit.expiresAt() > now) return hit;
+                imageCache.remove(cacheKey);
+                imageCacheBytes -= hit.bytes().length;
+            }
+        }
+        requireClient();
+        try {
+            return downloadImage(object, process, cacheKey, now);
+        } catch (OSSException ex) {
+            if ("NoSuchKey".equals(ex.getErrorCode())) throw new ResponseStatusException(NOT_FOUND, "图片不存在");
+            if (!process.isEmpty()) {
+                try {
+                    return downloadImage(object, "", object, now);
+                } catch (OSSException retry) {
+                    if ("NoSuchKey".equals(retry.getErrorCode())) throw new ResponseStatusException(NOT_FOUND, "图片不存在");
+                    throw new ResponseStatusException(SERVICE_UNAVAILABLE, "OSS 暂时无法读取图片", retry);
+                } catch (IOException | ClientException retry) {
+                    throw new ResponseStatusException(SERVICE_UNAVAILABLE, "OSS 暂时无法读取图片", retry);
+                }
+            }
+            throw new ResponseStatusException(SERVICE_UNAVAILABLE, "OSS 暂时无法读取图片", ex);
+        } catch (IOException | ClientException ex) {
+            throw new ResponseStatusException(SERVICE_UNAVAILABLE, "OSS 暂时无法读取图片", ex);
+        }
+    }
+
+    private CachedImage downloadImage(String object, String process, String cacheKey, long now) throws IOException {
+        var request = new com.aliyun.oss.model.GetObjectRequest(bucket, object);
+        if (!process.isEmpty()) request.setProcess(process);
+        try (var stored = client.getObject(request)) {
+            byte[] bytes = stored.getObjectContent().readNBytes(IMAGE_MAX_BYTES + 1);
+            if (bytes.length == 0 || bytes.length > IMAGE_MAX_BYTES) return null;
+            String contentType = stored.getObjectMetadata().getContentType();
+            if (contentType == null || !contentType.startsWith("image/")) contentType = guessImageType(object);
+            String rawEtag = stored.getObjectMetadata().getETag();
+            String etag = rawEtag != null && !rawEtag.isBlank()
+                    ? (rawEtag.startsWith("\"") ? rawEtag : "\"" + rawEtag + "\"")
+                    : "\"" + Integer.toHexString(java.util.Arrays.hashCode(bytes)) + "\"";
+            CachedImage image = new CachedImage(bytes, contentType, etag, now + IMAGE_CACHE_MILLIS);
+            synchronized (imageCache) {
+                CachedImage previous = imageCache.put(cacheKey, image);
+                if (previous != null) imageCacheBytes -= previous.bytes().length;
+                imageCacheBytes += bytes.length;
+                var iterator = imageCache.entrySet().iterator();
+                while (imageCacheBytes > IMAGE_CACHE_MAX_BYTES && iterator.hasNext()) {
+                    var entry = iterator.next();
+                    if (entry.getKey().equals(cacheKey)) continue;
+                    imageCacheBytes -= entry.getValue().bytes().length;
+                    iterator.remove();
+                }
+            }
+            return image;
+        }
+    }
+
+    private static String imageProcess(String directory, String object) {
+        String lower = object.toLowerCase(java.util.Locale.ROOT);
+        if (lower.endsWith(".gif") || lower.endsWith(".svg")) return "";
+        if ("avatars/".equals(directory)) return "image/resize,m_lfit,w_160/format,webp/quality,q_80";
+        return "image/resize,m_lfit,w_720/format,webp/quality,q_80";
+    }
+
+    private static String guessImageType(String object) {
+        String lower = object.toLowerCase(java.util.Locale.ROOT);
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".gif")) return "image/gif";
+        if (lower.endsWith(".webp")) return "image/webp";
+        if (lower.endsWith(".svg")) return "image/svg+xml";
+        return "image/jpeg";
     }
 
     private String objectKey(String path, String directory) {
