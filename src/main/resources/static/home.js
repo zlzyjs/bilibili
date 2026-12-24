@@ -1,7 +1,8 @@
 const el = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const path = location.pathname;
-const home = path === '/' || path === '/index.html';
+let home = path === '/' || path === '/index.html';
+const homeTitle = document.title;
 document.querySelector('base').target = home ? '_blank' : '_self';
 const search = path === '/search';
 if (search && !params.get('keyword') && params.get('tag')) {
@@ -16,12 +17,16 @@ const discoveryPage = collectionsPage || creatorsPage;
 const latestPage = path === '/latest';
 const watching = path.startsWith('/video/');
 const service = path.startsWith('/service/');
-const category = path.startsWith('/channel/') ? path.split('/')[2] : null;
+let category = path.startsWith('/channel/') ? path.split('/')[2] : null;
 const authorId = path.startsWith('/space/') ? path.split('/')[2] : null;
 const personalSpace = path === '/me';
-const sort = latestPage ? 'latest'
-  : ['popular', 'latest', 'recommend', 'danmaku', 'favorites'].includes(params.get('sort')) ? params.get('sort')
-  : authorId ? 'latest' : 'recommend';
+function videoSort(filters) {
+  const order = filters.get('sort');
+  if (latestPage) return 'latest';
+  if (['popular', 'latest', 'recommend', 'danmaku', 'favorites'].includes(order)) return order;
+  return authorId ? 'latest' : 'recommend';
+}
+const sort = videoSort(params);
 const page = Math.min(10000, Math.max(0, Number.parseInt(params.get('page'), 10) || 0));
 const keyword = params.get('keyword') || '';
 const tag = params.get('tag') || '';
@@ -40,6 +45,7 @@ let feedNextPage = 0;
 let feedHasMore = true;
 let feedLoading = false;
 let feedObserver;
+let feedController = new AbortController();
 let homeRefreshOffset = 0;
 function icon(name) {
   const ns = 'http://www.w3.org/2000/svg';
@@ -566,19 +572,22 @@ function rotateHomeCards() {
 
 async function loadScrollingFeed() {
   if (feedLoading || !feedHasMore) return;
+  const { signal } = feedController;
   feedLoading = true;
   const more = el('feed-more');
   feedObserver?.unobserve(more);
   more.disabled = true;
   status(items.length ? '正在加载更多视频…' : '正在加载视频…');
   try {
-    const query = new URLSearchParams({ page: feedNextPage, size: feedPageSize, sort });
+    const filters = new URLSearchParams(location.search);
+    const query = new URLSearchParams({ page: feedNextPage, size: feedPageSize, sort: videoSort(filters) });
     if (category) query.set('categoryId', category);
     if (!home) {
-      if (keyword) query.set('q', keyword);
-      if (tag) query.set('tag', tag);
+      if (filters.get('keyword')) query.set('q', filters.get('keyword'));
+      if (filters.get('tag')) query.set('tag', filters.get('tag'));
     }
-    const result = await api('/videos?' + query);
+    const result = await api('/videos?' + query, { signal });
+    if (signal.aborted) return;
     const start = items.length;
     for (const video of result.items) {
       if (feedVideoIds.has(video.id)) continue;
@@ -602,12 +611,15 @@ async function loadScrollingFeed() {
     status(feedHasMore ? '' : items.length ? '已展示全部视频' : category ? '本分区暂无视频' : '暂无视频');
     if (feedHasMore) feedObserver?.observe(more);
   } catch {
+    if (signal.aborted) return;
     more.hidden = false;
     more.textContent = '重试';
     status('视频加载失败，请重试');
   } finally {
-    feedLoading = false;
-    more.disabled = false;
+    if (!signal.aborted) {
+      feedLoading = false;
+      more.disabled = false;
+    }
   }
 }
 
@@ -759,7 +771,10 @@ async function init() {
   if (category) {
     document.querySelector('.carousel').setAttribute('aria-label', '分区精选视频');
   }
-  if (home || category) setupChannelNavigation();
+  if (home || category) {
+    setupChannelNavigation();
+    setupChannelSwitching();
+  }
   if (!home && !category && !latestPage) {
     const tabs = node('nav', 'sort-tabs');
     tabs.setAttribute('aria-label', '视频排序');
@@ -770,7 +785,7 @@ async function init() {
     }
     el('feed-toolbar').after(tabs);
   }
-  if (home) el('refresh').onclick = rotateHomeCards;
+  if (home || category) el('refresh').onclick = rotateHomeCards;
   feedObserver = observeMore(loadScrollingFeed);
   loadScrollingFeed();
   return loadCategories();
@@ -838,6 +853,65 @@ function setupChannelNavigation({ alwaysPinned = false } = {}) {
   pin(banner.getBoundingClientRect().bottom <= 0);
   const observer = new IntersectionObserver(([entry]) => pin(entry.boundingClientRect.bottom <= 0));
   observer.observe(banner);
+}
+
+function syncChannelHeader() {
+  const current = category ? '/channel/' + category : '/';
+  const heading = el('feed-title');
+  heading.textContent = home ? '推荐视频' : '分区视频';
+  document.title = home ? homeTitle : '分区视频 - dilidili';
+  for (const a of document.querySelectorAll('#categories a, #channel-nav-list a, .home-channel-options a')) {
+    const selected = a.pathname === current;
+    a.classList.toggle('active', selected);
+    if (selected) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+    if (selected && category && a.closest('#categories')) {
+      heading.replaceChildren(categoryIcon(a.textContent), a.textContent);
+      document.title = a.textContent + ' - dilidili';
+    }
+  }
+}
+
+function setupChannelSwitching() {
+  function switchFeed() {
+    const match = location.pathname.match(/^\/channel\/(\d+)$/);
+    if (!match && !['/', '/index.html'].includes(location.pathname)) return;
+    category = match ? match[1] : null;
+    home = !category;
+    document.querySelector('base').target = home ? '_blank' : '_self';
+    document.body.classList.toggle('channel-page', !home);
+    el('feed-toolbar').hidden = home;
+    document.querySelector('.carousel').setAttribute('aria-label', home ? '首页轮播' : '分区精选视频');
+    syncChannelHeader();
+
+    feedController.abort();
+    feedController = new AbortController();
+    feedObserver?.disconnect();
+    cancelCardPreview?.();
+    clearTimeout(slideTimer);
+    items = [];
+    slides = [];
+    slideIndex = homeRefreshOffset = feedNextPage = 0;
+    feedVideoIds.clear();
+    feedHasMore = true;
+    feedLoading = false;
+    el('top-cards').replaceChildren();
+    el('video-grid').replaceChildren();
+    el('featured').hidden = el('refresh').hidden = el('feed-more').hidden = true;
+    loadScrollingFeed();
+  }
+  document.addEventListener('click', event => {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const a = event.target.closest('#categories a, #channel-nav-list a, .home-channel-options a, .home-link, .channel-nav-logo, .banner-logo');
+    if (!a || a.origin !== location.origin || !/^\/(?:channel\/\d+)?$/.test(a.pathname)) return;
+    event.preventDefault();
+    if (a.href !== location.href) {
+      history.pushState(null, '', a.href);
+      switchFeed();
+    }
+    if (!a.closest('#categories')) window.scrollTo({ top: 0, behavior: 'instant' });
+  });
+  window.addEventListener('popstate', switchFeed);
 }
 
 function setupHomeChannelBar(categories) {
@@ -908,9 +982,9 @@ function setupHomeChannelBar(categories) {
     nav.hidden = !stuck;
     measure();
   };
-  pin(channels.getBoundingClientRect().bottom <= 64);
+  pin(home && channels.getBoundingClientRect().bottom <= 64);
   const intersection = new IntersectionObserver(([entry]) => {
-    pin(entry.boundingClientRect.bottom <= entry.rootBounds.top);
+    pin(home && entry.boundingClientRect.bottom <= entry.rootBounds.top);
   }, { rootMargin: '-64px 0px 0px' });
   intersection.observe(channels);
   new ResizeObserver(measure).observe(options);
@@ -920,38 +994,27 @@ async function loadCategories(categoriesRequest = api('/categories')) {
   const menu = el('channel-nav-list');
   try {
     const categories = await categoriesRequest;
-    el('categories').replaceChildren(link('/', '首页'), ...categories.map((item) => {
-      const a = link('/channel/' + item.id, item.name, item.id === category ? 'active' : '');
-      if (item.id === category) {
-        el('feed-title').textContent = item.name;
-        if (category) {
-          el('feed-title').prepend(categoryIcon(item.name));
-        }
-        document.title = item.name + ' - dilidili';
-        a.setAttribute('aria-current', 'page');
-      }
-      return a;
-    }));
-    if (home && categories.length) setupHomeChannelBar(categories);
+    el('categories').replaceChildren(link('/', '首页'), ...categories.map(item => link('/channel/' + item.id, item.name)));
+    if ((home || category) && categories.length) setupHomeChannelBar(categories);
     if (menu && categories.length) {
       menu.replaceChildren(...categories.map(({ id, name }) => {
         const row = node('li');
         const item = link('/channel/' + encodeURIComponent(id));
         item.append(categoryIcon(name), name);
-        if (id === category) item.setAttribute('aria-current', 'page');
         row.append(item);
         return row;
       }));
     } else if (menu) {
       menu.replaceChildren(node('li', 'channel-nav-message', '暂无可选分区'));
     }
+    if (home || category) syncChannelHeader();
   } catch {
     el('categories').textContent = '分区暂时不可用';
     if (menu) menu.replaceChildren(node('li', 'channel-nav-message', '分区暂时不可用'));
   }
 }
 
-if (home) {
+if (home || category) {
   const carousel = document.querySelector('.carousel');
   carousel.addEventListener('mouseenter', () => clearTimeout(slideTimer));
   carousel.addEventListener('mouseleave', scheduleHomeSlide);
