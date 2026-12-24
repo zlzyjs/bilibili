@@ -28,13 +28,8 @@ function setupStudioInbox() {
     badge.hidden = true;
     item.append(badge);
   });
-  trigger.addEventListener('click', event => {
-    if (event.detail === 0 && !menu.hidden) {
-      hide();
-      return;
-    }
-    show();
-    if (event.detail === 0) menu.querySelector('a').focus();
+  trigger.addEventListener('click', () => {
+    location.href = '/messages';
   });
   trigger.addEventListener('keydown', event => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
