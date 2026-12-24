@@ -65,10 +65,23 @@ function descendants(node){return [node,...node.children.flatMap(descendants)];}
  vm.runInNewContext(fs.readFileSync('src/main/resources/static/admin-grants.js','utf8'),{window,URLSearchParams,location:{search:''},document:{createElement:tag=>new Element(tag)},confirm:()=>true,console});
  const calls=[];
  async function grantApi(path,data){calls.push(path);if(data){saved.push(data);return {};}if(path==='access/categories')return [{CategoryID:'10001',CategoryName:'Knowledge'},{CategoryID:'10002',CategoryName:'Tech'}];if(path==='access/roles')return [{RoleID:'3',RoleName:'Video reviewer',RoleStatus:'active'},{RoleID:'4',RoleName:'Interaction reviewer',RoleStatus:'active'}];if(path==='access/roles/3/categories')return ['10001','10002'];if(path==='access/roles/4/categories')return ['10001'];if(path==='access/roles/4/permissions')return [210,211];if(path==='access/members?roleId=3')return [{UID:'1',Name:'Admin 1',AccountStatus:'active',RoleNames:'Other / Video reviewer'}];if(path==='access/members')return Array.from({length:18},(_,i)=>({UID:String(i+1),Name:'Admin '+i,AccountStatus:'active',RoleNames:'Video reviewer'}));if(path==='access/users/1')return {roles:[{RoleID:'2'},{RoleID:'3'}],permissions:[{RoleID:'3',PermissionID:210}],categories:[{RoleID:'3',CategoryID:10001}]};return api(path);}
- await window.AdminRoles(root,'grants',grantApi,()=>{});
+ await window.AdminRoles(root,'grants',async(path,data)=>{
+   if(path==='access/users?q=Admin')return [
+     {UID:'1',Name:'Admin 1',AccountStatus:'active',RoleNames:'Other / Video reviewer'},
+     {UID:'2',Name:'Admin 2',AccountStatus:'active',RoleNames:null}
+   ];
+   return grantApi(path,data);
+ },()=>{});
  assert.equal(descendants(root).filter(e=>e.className==='grant-configure').length,8,'roster must be paged');
  assert.equal(calls.some(p=>p.startsWith('access/users?q=')),false,'must not load all ordinary users by default');
  const filter=descendants(root).find(e=>e.className==='grant-role-filter');
+ const toolbar=descendants(root).find(e=>e.className==='grant-toolbar');
+ const query=toolbar.children.find(e=>e.tag==='input');
+ query.value='Admin';
+ await toolbar.onsubmit({preventDefault(){}});
+ const results=descendants(root).find(e=>e.tag==='tbody');
+ assert.deepEqual(results.children.map(row=>row.children[2].children[0].textContent),['Other / Video reviewer','未分配角色']);
+ query.value='';
  filter.value='3';
  await filter.onchange();
  assert.equal(calls.at(-1),'access/members?roleId=3');

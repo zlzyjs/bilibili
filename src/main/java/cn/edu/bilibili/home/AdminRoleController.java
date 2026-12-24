@@ -134,7 +134,19 @@ class AdminRoleController {
         AdminOperationLogs.describe(r,"删除角色「{}」",roleName);
         if(db.queryForObject("SELECT COUNT(*) FROM userroletable WHERE RoleID=?",Integer.class,id)>0)throw bad("请先撤销该角色的用户分配");
         db.update("DELETE FROM rolepermissiontable WHERE RoleID=?",id);db.update("DELETE FROM roletable WHERE RoleID=?",id);}
-    @GetMapping("/users") Object users(@RequestParam(defaultValue="") String q,HttpServletRequest r){guard(r,"grants","",false);String search=q.strip();return db.queryForList("SELECT CAST(UID AS CHAR) UID,Name,Phone,AccountStatus FROM usertable WHERE CAST(UID AS CHAR)=? OR Phone=? OR LOCATE(?,Name)>0 ORDER BY UID LIMIT 50",search,search,search);}
+    @GetMapping("/users")
+    Object users(@RequestParam(defaultValue="") String q,HttpServletRequest r){
+        guard(r,"grants","",false);
+        String search=q.strip();
+        return db.queryForList("""
+                SELECT CAST(u.UID AS CHAR) UID,u.Name,u.Phone,u.AccountStatus,
+                       GROUP_CONCAT(r.RoleName ORDER BY r.RoleID SEPARATOR ' / ') RoleNames
+                FROM usertable u LEFT JOIN userroletable ur ON ur.UID=u.UID
+                LEFT JOIN roletable r ON r.RoleID=ur.RoleID
+                WHERE CAST(u.UID AS CHAR)=? OR u.Phone=? OR LOCATE(?,u.Name)>0
+                GROUP BY u.UID,u.Name,u.Phone,u.AccountStatus ORDER BY u.UID LIMIT 50
+                """,search,search,search);
+    }
     @GetMapping("/members")
     Object members(@RequestParam(required=false) Long roleId,@RequestParam(defaultValue="") String q,HttpServletRequest r){
         guard(r,"grants","",false);

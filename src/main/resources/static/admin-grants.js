@@ -71,7 +71,7 @@ window.AdminGrantList=async function({root,catalog,roles,categories=[],api,notic
     for(const title of ['UID','用户昵称','已分配角色','账号状态','操作']){const th=el('th',title);th.scope='col';tr.append(th);}thead.append(tr);table.append(thead);
     for(const user of rows.slice((page-1)*8,page*8)){
       const tr=el('tr');tr.append(el('td',user.UID,'grant-uid'),el('td',user.Name));
-      const role=el('td');role.append(el('span',user.RoleNames||'打开查看 / 分配角色',user.RoleNames?'grant-role':'rbac-muted'));tr.append(role);
+      const role=el('td');role.append(el('span',user.RoleNames||'未分配角色',user.RoleNames?'grant-role':'rbac-muted'));tr.append(role);
       const state=el('td');state.append(el('span',user.AccountStatus==='active'?'正常':'已禁用','admin-status '+(user.AccountStatus==='active'?'is-positive':'is-negative')));tr.append(state);
       const action=el('td');action.append(btn('配置授权',()=>openUser(user),'grant-configure'));tr.append(action);body.append(tr);
     }table.append(body);results.append(table);if(!rows.length)results.append(el('p',emptyText,'grant-empty'));
