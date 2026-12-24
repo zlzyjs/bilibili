@@ -190,6 +190,13 @@ class ReportCenter {
         state.markRead(uid, "community", LocalDateTime.now());
     }
 
+    String latestTitle(String uid) {
+        var notices = notices(uid);
+        if (notices.isEmpty()) return "举报进展反馈";
+        Notice latest = notices.get(notices.size() - 1);
+        return "audit".equals(latest.type()) ? latest.title() : "举报进展反馈";
+    }
+
     private Item item(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
         int targetType = rs.getInt("targetType");
         String title = rs.getString("targetTitle");
