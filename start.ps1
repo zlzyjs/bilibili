@@ -34,7 +34,18 @@ function Test-ExecutableJar([string]$Path) {
         $manifest = $archive.GetEntry('META-INF/MANIFEST.MF')
         if ($null -eq $manifest) { return $false }
         $reader = [IO.StreamReader]::new($manifest.Open())
-        return $reader.ReadToEnd() -match '(?m)^Main-Class:\s*\S+'
+        if ($reader.ReadToEnd() -notmatch '(?m)^Main-Class:\s*\S+') { return $false }
+        foreach ($controllerName in @('VideoController', 'AdminController', 'AdminStatisticsController')) {
+            $classEntry = $archive.GetEntry("BOOT-INF/classes/cn/edu/bilibili/home/$controllerName.class")
+            if ($null -eq $classEntry) { return $false }
+            $parameterReader = [IO.StreamReader]::new($classEntry.Open(), [Text.Encoding]::ASCII)
+            try {
+                if (-not $parameterReader.ReadToEnd().Contains('MethodParameters')) { return $false }
+            } finally {
+                $parameterReader.Dispose()
+            }
+        }
+        return $true
     } catch {
         return $false
     } finally {
@@ -81,7 +92,7 @@ try {
         $buildStartedAt = [DateTime]::UtcNow
         & $maven "-Dmaven.repo.local=$repo" --batch-mode clean package
         if ($LASTEXITCODE -ne 0) { throw "Maven 构建失败（退出码 $LASTEXITCODE）。具体原因见上方首条 [ERROR]。" }
-        if (-not (Test-ExecutableJar $jar)) { throw 'JAR 未生成有效启动入口，请检查 Maven 打包结果。' }
+        if (-not (Test-ExecutableJar $jar)) { throw 'JAR 缺少启动入口或接口参数名，请检查 Maven 打包结果。' }
         (Get-Item -LiteralPath $jar).LastWriteTimeUtc = $buildStartedAt
     }
     Write-Host "首页地址 http://127.0.0.1:$Port/"

@@ -83,6 +83,7 @@ class AccountCenterController {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     Profile update(@RequestBody ProfileInput input, HttpServletRequest request) {
         String uid = member(request, true).uid();
+        jdbc.sql("SELECT RoleID FROM roletable WHERE RoleID=1 FOR UPDATE").query(Long.class).single();
         String name = text(input.name(), 16, false, "昵称");
         String signature = text(input.signature(), 60, true, "个性签名");
         if (input.gender() == null || input.gender() < 0 || input.gender() > 2) throw invalid("请选择性别");

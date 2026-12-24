@@ -50,8 +50,15 @@ final class ReportModeration {
             throw new ResponseStatusException(BAD_REQUEST,"请核实违规情况并确认处理范围");
 
         return tx.execute(status -> {
+            db.queryForList("SELECT RoleID FROM roletable WHERE RoleID=1 FOR UPDATE");
             if (type == 5 && remove) protectLastAdmin(id);
             String state = lockState(object,id);
+            Long category=type==0?db.queryForObject("SELECT CategoryID FROM videotable WHERE VideoID=CAST(? AS UNSIGNED)",Long.class,id):null;
+            Integer eligible=db.queryForObject("SELECT fn_moderator_eligible(?,?,?)",Integer.class,admin,type+2,category);
+            if(eligible==null||eligible!=1)throw new ResponseStatusException(FORBIDDEN,"当前账号没有处理该事项的权限或分区授权");
+            var assignees=db.queryForList("SELECT CAST(AssignedUID AS CHAR) FROM reporttable WHERE TargetType=? AND TargetID=CAST(? AS UNSIGNED) AND Status=0 ORDER BY ReportID FOR UPDATE",String.class,type,id);
+            if(assignees.stream().anyMatch(uid->!Objects.equals(uid,admin.toString())))
+                throw new ResponseStatusException(FORBIDDEN,"该举报事项未分配给你");
             if (!state.equals(input.get("targetState"))) throw conflict("对象状态已变化，请重新核实");
             boolean resolved = state.equals(object.terminal);
             if (resolved && !remove) throw conflict("对象已"+object.sanction+"，请合并结案");
@@ -76,6 +83,7 @@ final class ReportModeration {
             // Bound statement size without splitting the transaction or modifying historical decisions.
             for (int i=0; i<ids.size(); i+=500)
                 close(ids.subList(i,Math.min(i+500,ids.size())),admin,result,note);
+            db.execute("CALL sp_refresh_moderation_assignments()");
             String outcome = resolved ? "已"+object.sanction+"，未重复处罚" : remove ? "已"+object.sanction : "维持原状";
             String closed = ids.size()==1 ? "已结案 1 条举报" : "已合并结案 "+ids.size()+" 条举报";
             return new Decision(ids.size(),object.subject+" #"+id+" "+outcome+"，"+closed,note);

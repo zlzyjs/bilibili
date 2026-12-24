@@ -3,7 +3,10 @@ import argparse, concurrent.futures, html.parser, json, urllib.error, urllib.par
 
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--base-url',default='http://127.0.0.1:8080')
-BASE=parser.parse_args().base_url.rstrip('/')
+parser.add_argument('--unavailable-author',action='append',default=[],help='Known disabled author UID whose public profile must return 404; repeat for multiple accounts')
+arguments=parser.parse_args()
+BASE=arguments.base_url.rstrip('/')
+unavailable_authors=set(arguments.unavailable_author)
 def get(path):
     return urllib.request.urlopen(BASE+path,timeout=30)
 def api(path,**params):
@@ -50,6 +53,11 @@ def check(video):
     if video['streamUrl']:media(video['streamUrl'],optional=True)
 with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:list(pool.map(check,videos))
 for uid in {v['authorId'] for v in videos}:
+    if uid in unavailable_authors:
+        for path in ['/authors/'+uid,'/authors/'+uid+'/space']:
+            try:api(path);raise AssertionError('Disabled public author unexpectedly accessible: '+uid)
+            except urllib.error.HTTPError as failure:assert failure.code==404,(path,failure.code)
+        continue
     assert api('/authors/'+uid)['id']==uid
     api('/authors/'+uid+'/collections');media('/api/authors/'+uid+'/avatar')
 media('/api/avatar/default')
@@ -63,4 +71,4 @@ for kind in ('heat','week','must-watch'):
     assert isinstance(api('/popular/'+kind)['items'],list)
 for path in ['/search?keyword=test','/popular/rank','/space/'+videos[0]['authorId'],'/video/'+videos[0]['id'],'/channel/'+categories[0]['id']]:
     with get(path) as r:assert r.status==200,path
-print('PASS:',len(videos),'videos;',len(categories),'categories; assets, pages, details, comments, danmaku, collections, media signatures, authors, search sorting and pagination')
+print('PASS:',len(videos),'videos;',len(categories),'categories; assets, pages, details, comments, danmaku, collections, media signatures, authors, search sorting and pagination;',len(unavailable_authors),'known unavailable author profiles checked')

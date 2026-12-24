@@ -340,7 +340,7 @@ html:has(#admin-dialog.review-drawer[open]) { overflow:hidden }
   .report-workspace .admin-tabs{grid-column:1/-1}
   .report-workspace #admin-search{grid-row:2;grid-column:1/-1;justify-content:start;padding:12px 16px}
 }
-.admin-body .admin-report-groups{min-width:872px;table-layout:fixed;color:#18191c}
+.admin-body .admin-report-groups{min-width:982px;table-layout:fixed;color:#18191c}
 .admin-body .admin-report-groups :is(th,td){padding:16px 12px;max-width:none;box-sizing:border-box}
 .admin-body .admin-report-groups th{padding-block:13px;background:#f6f8fa;font-size:13px;color:#61666d}
 .admin-body .admin-report-groups :is(th,td):first-child{padding-left:22px}
@@ -348,6 +348,7 @@ html:has(#admin-dialog.review-drawer[open]) { overflow:hidden }
 .admin-body .admin-report-groups th.report-col-types{width:23%}
 .admin-body .admin-report-groups th.report-col-pending{width:90px}
 .admin-body .admin-report-groups th.report-col-status{width:100px}
+.admin-body .admin-report-groups th.report-col-assignee{width:110px}
 .admin-body .admin-report-groups th.report-col-time{width:116px}
 .admin-body .admin-report-groups th.report-col-actions{width:92px}
 .admin-body :is(.admin-report-groups,.admin-user-list,.admin-video-list) :is(th,td):last-child{position:static;box-shadow:none}

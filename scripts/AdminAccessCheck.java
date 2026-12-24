@@ -16,6 +16,7 @@ public class AdminAccessCheck {
         String status="active";
         int writes;
         @Override public <T>T queryForObject(String sql,Class<T> type,Object... args){
+            if(type==String.class&&sql.startsWith("SELECT RoleStatus FROM roletable"))return type.cast(status);
             return type.cast(sql.contains("FROM userroletable")&&superUser?1:0);
         }
         @Override public <T>List<T> queryForList(String sql,Class<T> type,Object... args){return ids.stream().map(type::cast).toList();}
@@ -24,10 +25,16 @@ public class AdminAccessCheck {
             return List.of(Map.of("RoleID",1L));
         }
         @Override public List<Map<String,Object>> queryForList(String sql,Object... args){
+            if(sql.startsWith("SELECT COALESCE(RoleName,"))return List.of(Map.of("RoleName","Reviewer"));
             check(sql.startsWith("SELECT RoleStatus FROM roletable"));
             if(args[0].equals(1L))return List.of(Map.of("RoleStatus","active"));
             return args[0].equals(3L)?List.of(Map.of("RoleStatus",status)):List.of();
         }
+        @Override public Map<String,Object> queryForMap(String sql,Object... args){
+            check(sql.startsWith("SELECT RoleName,COALESCE(RoleDescription"));
+            return Map.of("RoleName","Reviewer","RoleDescription","","RoleStatus",status);
+        }
+        @Override public void execute(String sql){check(sql.equals("CALL sp_refresh_moderation_assignments()"));}
         @Override public int update(String sql,Object... args){
             writes++;
             if(sql.equals("UPDATE roletable SET RoleStatus=? WHERE RoleID=?")){
@@ -87,7 +94,7 @@ public class AdminAccessCheck {
         check(AdminPermissions.CATALOG.stream().map(AdminPermissions.Entry::id).distinct().count()==47);
         check(AdminPermissions.CATALOG.stream().filter(e->e.type().equals("page")).count()==13);
         check(AdminPermissions.normalize(List.of(211L)).equals(Set.of(210L,211L)));
-        for(long id:List.of(999L,200L,410L,411L,420L,423L))
+        for(long id:List.of(999L,200L,231L,410L,411L,420L,423L))
             expectError(400,()->AdminPermissions.normalize(List.of(id)));
         expectError(400,()->AdminPermissions.normalize(Collections.singletonList(null)));
         checkRoleEditing();

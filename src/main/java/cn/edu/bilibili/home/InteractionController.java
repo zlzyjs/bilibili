@@ -1268,6 +1268,7 @@ class InteractionController {
     ResponseEntity<Void> report(@PathVariable String kind, @PathVariable String id, @RequestBody Report input,
                                 HttpServletRequest request) {
         var member = write(request, "举报", "Lv1");
+        jdbc.sql("SELECT RoleID FROM roletable WHERE RoleID=1 FOR UPDATE").query(Long.class).single();
         var target = target(kind);
         requireId(id);
         requireId(input.reason());

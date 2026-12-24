@@ -95,6 +95,12 @@ class AdminController {
         String ids=allowedCategoryIds(uid);
         return ids.isEmpty()?" AND 1=0":" AND "+column+" IN ("+ids+")";
     }
+    private String assignedAuditScope(String status,String assignee,Object uid){
+        return access.superUser(uid)?"":" AND ("+status+"<>0 OR "+assignee+"="+uid+")";
+    }
+    private String assignedReportScope(String alias,Object uid){
+        return access.superUser(uid)?"":" AND NOT EXISTS(SELECT 1 FROM reporttable assigned WHERE assigned.TargetType="+alias+".TargetType AND assigned.TargetID="+alias+".TargetID AND assigned.Status=0 AND (assigned.AssignedUID IS NULL OR assigned.AssignedUID<>"+uid+"))";
+    }
     private String videoScope(String column,Object uid){
         if(access.superUser(uid))return "";
         String ids=allowedCategoryIds(uid);
@@ -105,7 +111,8 @@ class AdminController {
     }
     @GetMapping("/profiles/{auditId}/avatar")
     org.springframework.http.ResponseEntity<org.springframework.core.io.Resource> profileAvatar(@PathVariable String auditId,HttpServletRequest r){
-        allowed(current(r),"profiles");
+        var admin=current(r);allowed(admin,"profiles");
+        access.requireAuditAssignee(admin.get("UID"),auditId,false);
         if(!AuthController.validUid(auditId))throw fail(HttpStatus.BAD_REQUEST,"审核编号无效");
         var records=db.queryForList("SELECT p.HeadUrl FROM audittable a JOIN userprofileaudittable p ON p.UserProfileAuditID=a.TargetID WHERE a.TargetType=0 AND a.AuditID=?",auditId);
         if(records.isEmpty())throw fail(HttpStatus.NOT_FOUND,"审核记录不存在");
@@ -166,19 +173,24 @@ class AdminController {
                     """;break;
             case "profiles":sql="""
                     SELECT CAST(p.AuditID AS CHAR) AuditID,p.AuditStatus,p.AuditReason,p.AuditTime,u.AccountStatus,
-                           p.UserProfileAuditID,p.UID,p.Name,p.HeadUrl,p.Signature,p.SubmitTime
+                           p.UserProfileAuditID,p.UID,p.Name,p.HeadUrl,p.Signature,p.SubmitTime,
+                           CAST(assignment.AssignedUID AS CHAR) AssignedUID,assignee.Name AssignedName
                     FROM userauditview p JOIN usertable u ON u.UID=p.UID
-                    """;break;
+                    JOIN audittable assignment ON assignment.AuditID=p.AuditID
+                    LEFT JOIN usertable assignee ON assignee.UID=assignment.AssignedUID WHERE 1=1
+                    """+assignedAuditScope("p.AuditStatus","assignment.AssignedUID",adminUid);break;
             case "videos":sql="""
                     SELECT CAST(a.AuditID AS CHAR) AuditID,a.AuditStatus,a.AuditReason,a.AuditTime,
                            v.VideoStatus,v.VisibleStatus,u.Name UploaderName,c.CategoryName CategoryTitle,
-                           co.CompilationTitle,p.*
+                           co.CompilationTitle,p.*,CAST(assignment.AssignedUID AS CHAR) AssignedUID,assignee.Name AssignedName
                     FROM videoaudithistoryview a JOIN videopendingaudittable p ON p.PendingAuditID=a.PendingAuditID
                     LEFT JOIN videotable v ON v.VideoID=p.VideoID
                     JOIN usertable u ON u.UID=p.UID
                     LEFT JOIN videocategorytable c ON c.CategoryID=p.CategoryID
-                    LEFT JOIN compilationtable co ON co.CompilationID=p.CompilationID WHERE a.TargetType=1
-                    """+categoryScope("p.CategoryID",adminUid);break;
+                    LEFT JOIN compilationtable co ON co.CompilationID=p.CompilationID
+                    JOIN audittable assignment ON assignment.AuditID=a.AuditID
+                    LEFT JOIN usertable assignee ON assignee.UID=assignment.AssignedUID WHERE a.TargetType=1
+                    """+categoryScope("p.CategoryID",adminUid)+assignedAuditScope("a.AuditStatus","assignment.AssignedUID",adminUid);break;
             case "video-list":sql="""
                     SELECT CAST(v.VideoID AS CHAR) VideoID,v.VideoTitle,CAST(v.UID AS CHAR) UID,
                            u.Name UploaderName,CAST(v.CategoryID AS CHAR) CategoryID,c.CategoryName CategoryTitle,v.VideoStatus,v.VisibleStatus,
@@ -215,6 +227,7 @@ class AdminController {
                         SELECT CAST(COALESCE(MAX(PendingID), MAX(LastID)) AS CHAR) ReportID,
                                CAST(r.TargetID AS CHAR) TargetID, r.TargetType, (%s) TargetContent, (%s) ContentUrl, (%s) TargetState,
                                SUM(Amount) TotalCount, SUM(Pending) PendingCount, SUM(Overdue) OverdueCount,
+                               CAST(COALESCE(MAX(IF(Pending>0,AssignedUID,NULL)),MAX(AssignedUID)) AS CHAR) AssignedUID,
                                CASE WHEN SUM(Pending)=0 THEN MAX(LastHandled) END HandleTime,
                                %s ReportCount,
                                JSON_ARRAYAGG(JSON_OBJECT('name',ReportTypeName,'count',Amount,'pending',Pending,'overdue',Overdue)) TypeCounts,
@@ -222,6 +235,7 @@ class AdminController {
                                IF(SUM(Pending)>0,0,1) Status
                         FROM (
                             SELECT p.TargetID,p.TargetType,t.ReportTypeName,COUNT(*) Amount,
+                                   COALESCE(MAX(IF(p.Status=0,p.AssignedUID,NULL)),MAX(p.AssignedUID)) AssignedUID,
                                    SUM(IF(p.Status=0 AND p.ReportTime < %s,1,0)) Overdue,
                                    SUM(p.Status=0) Pending, MAX(IF(p.Status=1,h.HandleTime,NULL)) LastHandled,
                                    MAX(IF(p.Status=0,p.ReportID,NULL)) PendingID, MAX(p.ReportID) LastID,
@@ -238,7 +252,7 @@ class AdminController {
                                     case "0" -> "SUM(Pending)";
                                     default -> "SUM(Amount)";
                                 }, AdminStatisticsController.OVERDUE_CUTOFF, target,
-                                target==0?videoScope("p.TargetID",adminUid):"",statusFilter);
+                                (target==0?videoScope("p.TargetID",adminUid):"")+assignedReportScope("p",adminUid),statusFilter);
         }
         // Get trusted column names from the fixed query; bind all user search values.
         var names=db.query("SELECT * FROM ("+sql+") records LIMIT 0",(org.springframework.jdbc.core.ResultSetExtractor<List<String>>) rs->{
@@ -324,6 +338,8 @@ class AdminController {
                     : "";
         };
         var result=db.queryForList("SELECT "+projection+filtered+" "+orderBy+" LIMIT 20 OFFSET "+offset,args.toArray());
+        if(TARGETS.containsKey(section))for(var row:result)
+            row.put("AssignedName",scalar("SELECT Name FROM usertable WHERE UID=?",row.get("AssignedUID")));
         if(TARGETS.containsKey(section)){
             if(section.equals("report-comments") || section.equals("report-replies"))
                 linkVisibleComments(result,section.equals("report-replies"),a.get("UID"));
@@ -335,7 +351,7 @@ class AdminController {
                         WHERE TargetType=?%s GROUP BY TargetID
                         HAVING COUNT(*)>100 AND SUM(Status=0)>0
                     ) queue
-                    """.formatted(TARGETS.get(section)==0?videoScope("TargetID",adminUid):""),TARGETS.get(section));
+                    """.formatted((TARGETS.get(section)==0?videoScope("TargetID",adminUid):"")+assignedReportScope("reporttable",adminUid)),TARGETS.get(section));
             return Map.of("rows",result,"total",count,"page",page,"filters",filters,"urgent",urgent);
         }
         return Map.of("rows",result,"total",count,"page",page,"filters",filters);
@@ -426,6 +442,9 @@ class AdminController {
         if(selected&&(videoIds.isEmpty()||videoIds.stream().anyMatch(value->value==null||!AuthController.validUid(value))))
             throw fail(HttpStatus.BAD_REQUEST,"请勾选需要移动的视频");
         return tx.execute(status->{
+            db.queryForList("SELECT RoleID FROM roletable WHERE RoleID=1 FOR UPDATE");
+            allowed(admin,"categories");access.require(admin.get("UID"),"categories","edit");
+            requireCategory(admin.get("UID"),categoryId);requireCategory(admin.get("UID"),destination);
             // Lock both categories in a stable order to coordinate moves with deletion and foreign-key checks.
             var categories=db.queryForList("SELECT CategoryID,CategoryName FROM videocategorytable WHERE CategoryID IN (?,?) ORDER BY CategoryID FOR UPDATE",categoryId,destination);
             if(categories.size()!=2)throw fail(HttpStatus.CONFLICT,"原分区或目标分区已不存在，请刷新重试");
@@ -447,6 +466,7 @@ class AdminController {
             if(!all&&moved==0)throw fail(HttpStatus.CONFLICT,"记录的分区已变更，请刷新重试");
             String from=scalar("SELECT CategoryName FROM videocategorytable WHERE CategoryID=?",categoryId);
             String to=scalar("SELECT CategoryName FROM videocategorytable WHERE CategoryID=?",destination);
+            access.refreshAssignments();
             AdminOperationLogs.describe(r,"将分区「{}」中的 {} 个视频移至「{}」",from,moved,to);
             return Map.of("message","已移动 "+moved+" 个视频","moved",moved);
         });
@@ -461,6 +481,7 @@ class AdminController {
         if (type == null || !AuthController.validUid(targetId) || !Set.of("","0","1","overdue").contains(state))
             throw fail(HttpStatus.BAD_REQUEST,"无效的举报对象或状态");
         var admin=current(request);allowed(admin,section);
+        access.requireReportAssignee(admin.get("UID"),type,targetId);
         if(section.equals("report-videos"))requireCategory(admin.get("UID"),scalar("SELECT CategoryID FROM videotable WHERE VideoID=?",targetId));
         String filter = switch (state) {
             case "" -> "";
@@ -483,6 +504,7 @@ class AdminController {
         Integer type=TARGETS.get(section);
         if(type==null || !AuthController.validUid(targetId)) throw fail(HttpStatus.BAD_REQUEST,"无效的举报对象");
         var admin=current(request);allowed(admin,section);
+        access.requireReportAssignee(admin.get("UID"),type,targetId);
         if(section.equals("report-videos"))requireCategory(admin.get("UID"),scalar("SELECT CategoryID FROM videotable WHERE VideoID=?",targetId));
         // No batch ID is stored. Summarize matching decisions per day before pagination.
         var rows=db.queryForList("""
@@ -517,6 +539,7 @@ class AdminController {
             operation="enable";
         }
         else operation=action.equals("delete")?"delete":id.isEmpty()?"create":"edit";
+        if(Set.of("profiles","videos").contains(section))access.requireAuditAssignee(admin,id,true);
         if(section.equals("videos")&&!id.isEmpty())
             requireCategory(admin,scalar("SELECT p.CategoryID FROM audittable a JOIN videopendingaudittable p ON p.PendingAuditID=a.TargetID WHERE a.TargetType=1 AND a.AuditID=?",id));
         else if(section.equals("report-videos")&&AuthController.validUid(b.getOrDefault("targetId","")))
@@ -578,6 +601,10 @@ class AdminController {
                     db.update("CALL sp_admin_review_video_audit(?,?,?,?)",id,admin,result,reason);
                 }
             }else tx.executeWithoutResult(status->{
+                db.queryForList("SELECT RoleID FROM roletable WHERE RoleID=1 FOR UPDATE");
+                if(section.equals("users"))access.require(admin,"report-users","remove");
+                else access.require(admin,section,operation);
+                if(section.equals("categories")&&!id.isEmpty())requireCategory(admin,id);
                 switch(section){
                     case "users"->{
                         if(db.update("UPDATE usertable SET AccountStatus='active' WHERE UID=? AND AccountStatus='banned'",id)!=1)
@@ -594,6 +621,7 @@ class AdminController {
                         if(action.equals("delete")){
                             if(db.queryForList("SELECT CategoryID FROM videocategorytable WHERE CategoryID=? FOR UPDATE",id).isEmpty())throw fail(HttpStatus.CONFLICT,"分区已不存在，请刷新列表");
                             long references=db.queryForObject("SELECT COUNT(*) FROM videotable WHERE CategoryID=?",Long.class,id);
+                            references+=db.queryForObject("SELECT COUNT(*) FROM videopendingaudittable p JOIN audittable a ON a.TargetType=1 AND a.TargetID=p.PendingAuditID AND a.AuditStatus=0 WHERE p.CategoryID=?",Long.class,id);
                             if(references>0)throw fail(HttpStatus.CONFLICT,"该分区仍有视频，请先通过「查看视频」将视频移至其他分区后再删除");
                             String name=scalar("SELECT COALESCE(CategoryName,'未知分区') FROM videocategorytable WHERE CategoryID=?",id);
                             AdminOperationLogs.describe(r,"删除视频分区「{}」",name);

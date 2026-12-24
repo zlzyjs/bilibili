@@ -17,12 +17,18 @@ public class ReportModerationCheck {
     static final class Fake extends JdbcTemplate implements PlatformTransactionManager {
         String state="public";
         int size=33, changes, handles, closes, commits, rollbacks;
-        boolean lostHandle, failedUpdate, lastAdmin;
+        boolean lostHandle, failedUpdate, lastAdmin, wrongAssignee, ineligible;
         final ReportModeration moderation=new ReportModeration(this,new TransactionTemplate(this));
 
         public TransactionStatus getTransaction(TransactionDefinition definition){return new SimpleTransactionStatus();}
         public void commit(TransactionStatus status){commits++;}
         public void rollback(TransactionStatus status){rollbacks++;}
+        @Override public void execute(String sql){check(sql.equals("CALL sp_refresh_moderation_assignments()"));}
+        @Override public <T>T queryForObject(String sql,Class<T> type,Object... args){
+            if(sql.startsWith("SELECT CategoryID"))return type.cast(10009L);
+            check(sql.startsWith("SELECT fn_moderator_eligible"));
+            return type.cast(ineligible?0:1);
+        }
         @Override public List<Map<String,Object>> queryForList(String sql){
             check(sql.contains("roletable WHERE RoleID=1 FOR UPDATE"));
             return List.of();
@@ -36,6 +42,7 @@ public class ReportModerationCheck {
             if(sql.contains("FROM reporttable")){
                 check(sql.contains("TargetType=? AND TargetID=")&&sql.contains("Status=0")&&sql.contains("ORDER BY ReportID"));
                 check(args[1].equals("10003"));
+                if(sql.contains("AssignedUID"))return IntStream.rangeClosed(1,size).mapToObj(i->type.cast(wrongAssignee?"456":"123")).toList();
                 return IntStream.rangeClosed(1,size).mapToObj(i->type.cast(String.valueOf(i))).toList();
             }
             check(args[0].equals("10003"));
@@ -77,6 +84,12 @@ public class ReportModerationCheck {
     }
 
     public static void main(String[] args){
+        var unauthorized=new Fake();unauthorized.wrongAssignee=true;
+        unauthorized.reject(0,2,403);
+        check(unauthorized.changes==0&&unauthorized.handles==0);
+        unauthorized=new Fake();unauthorized.ineligible=true;
+        unauthorized.reject(0,2,403);
+        check(unauthorized.changes==0&&unauthorized.handles==0);
         var f=new Fake();
         f.reject(0,2,400,"scope","single");
         f.reject(0,0,400,"scope","single");

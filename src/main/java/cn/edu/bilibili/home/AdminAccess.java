@@ -88,4 +88,18 @@ class AdminAccess {
         catch(NumberFormatException e){return false;}
     }
     void requireSuper(Object uid){if(!superUser(uid))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"仅超级管理员可管理角色和授权");}
+    void refreshAssignments(){db.execute("CALL sp_refresh_moderation_assignments()");}
+    void requireAuditAssignee(Object uid,String auditId,boolean writing){
+        var rows=db.queryForList("SELECT AuditStatus,CAST(AssignedUID AS CHAR) AssignedUID FROM audittable WHERE AuditID=?",auditId);
+        if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND,"审核事项不存在");
+        var row=rows.get(0);
+        if(((Number)row.get("AuditStatus")).intValue()==0 && (writing||!superUser(uid))
+                && !Objects.toString(row.get("AssignedUID"),"").equals(uid.toString()))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,"该审核事项未分配给你");
+    }
+    void requireReportAssignee(Object uid,int type,String targetId){
+        if(superUser(uid))return;
+        Integer others=db.queryForObject("SELECT COUNT(*) FROM reporttable WHERE TargetType=? AND TargetID=? AND Status=0 AND (AssignedUID IS NULL OR AssignedUID<>?)",Integer.class,type,targetId,uid);
+        if(others!=null&&others>0)throw new ResponseStatusException(HttpStatus.FORBIDDEN,"该举报事项未分配给你");
+    }
 }

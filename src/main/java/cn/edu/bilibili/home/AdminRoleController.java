@@ -6,6 +6,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import java.util.*;
 
 @RestController
@@ -48,19 +49,21 @@ class AdminRoleController {
         if(rows.isEmpty())throw bad("角色不存在");
         return (String)rows.get(0).get("RoleStatus");
     }
-    @PostMapping("/roles/{id}/status") @Transactional
+    @PostMapping("/roles/{id}/status") @Transactional(isolation=Isolation.READ_COMMITTED)
     void status(@PathVariable long id,@RequestBody StatusInput b,HttpServletRequest r){
         guard(r,"roles","active".equals(b.status())?"enable":"disable",true);
         validateStatus(b.status());
         if(id==AdminAccess.SUPER_ROLE)throw bad("内置超级管理员角色始终启用");
+        db.queryForList("SELECT RoleID FROM roletable WHERE RoleID=1 FOR UPDATE");
         String previous=lockRole(id);
         String roleName=scalar("SELECT COALESCE(RoleName,'未知角色') FROM roletable WHERE RoleID=?",id);
         AdminOperationLogs.describe(r,"active".equals(b.status())?"启用角色「{}」":"停用角色「{}」",roleName);
         if(!previous.equals(b.status())){
             db.update("UPDATE roletable SET RoleStatus=? WHERE RoleID=?",b.status(),id);
+            access.refreshAssignments();
         }
     }
-    @PostMapping("/roles") @Transactional
+    @PostMapping("/roles") @Transactional(isolation=Isolation.READ_COMMITTED)
     Object save(@RequestBody RoleInput b,HttpServletRequest r){
         String uid=guard(r,"roles",b.id()==null?"create":"edit",true);
         if(b.name()==null||b.name().isBlank()||b.name().strip().length()>50||b.description()!=null&&b.description().length()>255)throw bad("请检查角色名称和职责长度");
@@ -102,6 +105,7 @@ class AdminRoleController {
             for(Long old:previous)if(!selected.contains(old))db.update("DELETE FROM rolepermissiontable WHERE RoleID=? AND PermissionID=?",id,AdminAccess.categoryPermissionId(old));
             for(Long category:selected)if(!previous.contains(category))db.update("INSERT INTO rolepermissiontable(RoleID,PermissionID) VALUES(?,?)",id,AdminAccess.categoryPermissionId(category));
         }
+        access.refreshAssignments();
         Set<Long> now=new HashSet<>(db.queryForList("SELECT PermissionID FROM rolepermissiontable WHERE RoleID=? AND PermissionID<?",Long.class,id,AdminAccess.CATEGORY_PERMISSION_BASE));
         if(created){
             if(now.isEmpty())AdminOperationLogs.describe(r,"新增角色「{}」，暂未分配权限",name);
@@ -124,7 +128,7 @@ class AdminRoleController {
         else AdminOperationLogs.describe(r,"保存角色「{}」，内容未变更",name);
         return Map.of("id",id);
     }
-    @DeleteMapping("/roles/{id}") @Transactional
+    @DeleteMapping("/roles/{id}") @Transactional(isolation=Isolation.READ_COMMITTED)
     void delete(@PathVariable long id,HttpServletRequest r){guard(r,"roles","delete",true);db.queryForList("SELECT RoleID FROM roletable WHERE RoleID=1 FOR UPDATE");if(id==1)throw bad("不能删除超级管理员角色");
         String roleName=scalar("SELECT COALESCE(RoleName,'未知角色') FROM roletable WHERE RoleID=?",id);
         AdminOperationLogs.describe(r,"删除角色「{}」",roleName);
@@ -150,7 +154,7 @@ class AdminRoleController {
     @GetMapping("/users/{uid}") Object grants(@PathVariable String uid,HttpServletRequest r){guard(r,"grants","",false);return Map.of("roles",db.queryForList("SELECT CAST(ur.RoleID AS CHAR) RoleID,r.RoleName,r.RoleStatus FROM userroletable ur JOIN roletable r USING(RoleID) WHERE ur.UID=?",uid),"permissions",db.queryForList("SELECT CAST(RoleID AS CHAR) RoleID,PermissionID FROM userrolepermissiontable WHERE UID=? AND PermissionID<?",uid,AdminAccess.CATEGORY_PERMISSION_BASE),"categories",db.queryForList("SELECT CAST(RoleID AS CHAR) RoleID,PermissionID-? AS CategoryID FROM userrolepermissiontable WHERE UID=? AND PermissionID>?",AdminAccess.CATEGORY_PERMISSION_BASE,uid,AdminAccess.CATEGORY_PERMISSION_BASE));}
     record RoleGrantInput(Long roleId,List<Long> permissions,List<Long> categories){}
     record BatchGrantInput(String uid,List<RoleGrantInput> roles){}
-    @PostMapping("/grants/batch") @Transactional
+    @PostMapping("/grants/batch") @Transactional(isolation=Isolation.READ_COMMITTED)
     void batchGrant(@RequestBody BatchGrantInput b,HttpServletRequest r){
         guard(r,"grants","permissions",true);
         if(!AuthController.validUid(b.uid())||b.roles()==null)throw bad("请选择用户与角色");
@@ -168,7 +172,7 @@ class AdminRoleController {
         for(Long id:previous)if(!selected.contains(id))revoke(b.uid(),id,r);
         AdminOperationLogs.describe(r,"更新用户 UID {} 的管理员授权，共分配 {} 个角色",b.uid(),selected.size());
     }
-    @PostMapping("/grants") @Transactional
+    @PostMapping("/grants") @Transactional(isolation=Isolation.READ_COMMITTED)
     void grant(@RequestBody GrantInput b,HttpServletRequest r){
         guard(r,"grants","permissions",true);if(!AuthController.validUid(b.uid())||b.roleId()==null)throw bad("请选择用户与角色");
         db.queryForList("SELECT RoleID FROM roletable WHERE RoleID=1 FOR UPDATE");
@@ -207,11 +211,12 @@ class AdminRoleController {
             for(Long p:selected)db.update("INSERT INTO userrolepermissiontable(UID,RoleID,PermissionID) VALUES(?,?,?)",b.uid(),b.roleId(),p);
             for(Long category:selectedCategories)db.update("INSERT INTO userrolepermissiontable(UID,RoleID,PermissionID) VALUES(?,?,?)",b.uid(),b.roleId(),AdminAccess.categoryPermissionId(category));
         }
+        access.refreshAssignments();
     }
-    @DeleteMapping("/users/{uid}/roles/{role}") @Transactional
+    @DeleteMapping("/users/{uid}/roles/{role}") @Transactional(isolation=Isolation.READ_COMMITTED)
     void revoke(@PathVariable String uid,@PathVariable long role,HttpServletRequest r){guard(r,"grants","revoke",true);db.queryForList("SELECT RoleID FROM roletable WHERE RoleID=1 FOR UPDATE");
         String userName=scalar("SELECT COALESCE(Name,'未知用户') FROM usertable WHERE UID=?",uid);
         String roleName=scalar("SELECT COALESCE(RoleName,'未知角色') FROM roletable WHERE RoleID=?",role);
         AdminOperationLogs.describe(r,"撤销用户「{}」的角色「{}」",userName,roleName);
-        if(role==1&&access.superUser(uid)&&db.queryForObject("SELECT COUNT(*) FROM userroletable ur JOIN usertable u USING(UID) WHERE ur.RoleID=1 AND u.AccountStatus='active'",Integer.class)<=1)throw bad("至少保留一名有效超级管理员");db.update("DELETE FROM userroletable WHERE UID=? AND RoleID=?",uid,role);}
+        if(role==1&&access.superUser(uid)&&db.queryForObject("SELECT COUNT(*) FROM userroletable ur JOIN usertable u USING(UID) WHERE ur.RoleID=1 AND u.AccountStatus='active'",Integer.class)<=1)throw bad("至少保留一名有效超级管理员");db.update("DELETE FROM userroletable WHERE UID=? AND RoleID=?",uid,role);access.refreshAssignments();}
 }
