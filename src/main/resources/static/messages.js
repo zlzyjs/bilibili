@@ -76,6 +76,26 @@
   function writeChatPrefs(uid, prefs) {
     localStorage.setItem('mc:chat:' + uid, JSON.stringify(prefs));
   }
+  function failedStorageKey(uid) {
+    return 'mc:failed:' + (currentAccount?.uid || '') + ':' + uid;
+  }
+  function readFailedMessages(uid) {
+    try {
+      const list = JSON.parse(localStorage.getItem(failedStorageKey(uid)) || '[]');
+      return Array.isArray(list) ? list.filter(item => item && (typeof item.text === 'string' || item.videoId)) : [];
+    } catch { return []; }
+  }
+  function writeFailedMessages(uid, list) {
+    try {
+      if (list.length) localStorage.setItem(failedStorageKey(uid), JSON.stringify(list));
+      else localStorage.removeItem(failedStorageKey(uid));
+    } catch {}
+  }
+  function rememberFailedMessage(uid, item) {
+    const list = readFailedMessages(uid);
+    list.push(item);
+    writeFailedMessages(uid, list);
+  }
 
   function mcDialog(title, build, variant = '') {
     const dialog = node('dialog', 'mc-dialog' + (variant ? ' ' + variant : ''));
@@ -231,11 +251,13 @@
 
   function chatTime(iso) {
     if (!iso) return '';
-    const [date, time = ''] = String(iso).split('T');
-    const clock = time.slice(0, 5);
-    const [year, month, day] = date.split('-').map(Number);
+    const value = new Date(iso);
+    if (Number.isNaN(value.getTime())) return String(iso);
+    const pad = number => String(number).padStart(2, '0');
+    const date = value.getFullYear() + '-' + pad(value.getMonth() + 1) + '-' + pad(value.getDate());
+    const clock = pad(value.getHours()) + ':' + pad(value.getMinutes());
     const today = new Date();
-    const days = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()) - new Date(year, month - 1, day)) / 86400000);
+    const days = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()) - new Date(value.getFullYear(), value.getMonth(), value.getDate())) / 86400000);
     if (days === 0) return '今天 ' + clock;
     if (days === 1) return '昨天 ' + clock;
     return date + ' ' + clock;
@@ -265,6 +287,52 @@
     const selected = new Map(), sent = new Set(), failures = new Map();
     let updateForwardControls;
     if (videoToForward) {
+      const searchBox = node('div', 'mc-forward-search');
+      const searchInput = node('input', 'mc-forward-search-input');
+      searchInput.type = 'search';
+      searchInput.placeholder = '搜索用户昵称';
+      searchInput.setAttribute('aria-label', '搜索用户昵称');
+      searchInput.autocomplete = 'off';
+      searchBox.append(searchInput);
+      const searchResults = node('div', 'mc-forward-search-list');
+      searchResults.hidden = true;
+      searchResults.setAttribute('aria-live', 'polite');
+      list.insertBefore(searchBox, entries);
+      list.insertBefore(searchResults, entries);
+      let searchTimer;
+      let searchSeq = 0;
+      let searchRows = [];
+      const showSearchState = message => searchResults.replaceChildren(node('p', 'mc-forward-search-hint', message));
+      async function runSearch(keyword) {
+        const seq = ++searchSeq;
+        showSearchState('搜索中…');
+        try {
+          const users = await interaction('/comment-mention-users?' + new URLSearchParams({ q: keyword, offset: '0' }));
+          if (!stillCurrent() || seq !== searchSeq) return;
+          searchRows = users;
+          if (users.length) searchResults.replaceChildren(...searchRows.map(threadItem));
+          else showSearchState('未找到相关用户');
+        } catch (error) {
+          if (!stillCurrent() || seq !== searchSeq) return;
+          showSearchState(error.message || '搜索失败');
+        }
+      }
+      searchInput.oninput = () => {
+        clearTimeout(searchTimer);
+        const keyword = searchInput.value.trim();
+        if (!keyword) {
+          searchSeq++;
+          searchRows = [];
+          searchResults.hidden = true;
+          searchResults.replaceChildren();
+          entries.hidden = false;
+          return;
+        }
+        entries.hidden = true;
+        searchResults.hidden = false;
+        showSearchState('搜索中…');
+        searchTimer = setTimeout(() => runSearch(keyword), 250);
+      };
       const footer = node('div', 'mc-forward-footer');
       const count = node('span', 'mc-status');
       count.setAttribute('aria-live', 'polite');
@@ -302,6 +370,7 @@
               sent.add(uid);
             } catch (error) {
               failures.set(uid, error.message);
+              rememberFailedMessage(uid, { kind: 'video', videoId: videoToForward, sentAt: new Date().toISOString() });
             }
           }
           close();
@@ -348,6 +417,7 @@
         };
         if (sent.has(row.uid)) words.append(node('small', '', '已转发'));
         if (failures.has(row.uid)) words.append(node('small', 'mc-forward-error', failures.get(row.uid)));
+        if (typeof row.followed === 'boolean') words.append(node('small', 'mc-forward-follow' + (row.followed ? ' is-followed' : ''), row.followed ? '已关注' : '未关注'));
         item.prepend(checkbox);
         return item;
       }
@@ -616,7 +686,7 @@
     let canSend = true;
     let limited = false;
     const locked = () => !canSend && Boolean(issue);
-    const failedMessages = [];
+    const failedMessages = readFailedMessages(peer);
     let busy = false;
     let latestIds;
     let loadedPages = 1;
@@ -723,16 +793,17 @@
       return entry;
     }
 
-    function failedBubble(textValue, sentAt) {
+    function failedBubble(item) {
       const entry = node('div', 'mc-message mc-mine mc-message-failed');
       const detail = node('div', 'mc-message-detail mc-failed-detail');
       const mark = node('span', 'mc-failed-mark', '!');
       mark.setAttribute('aria-label', '发送失败');
       mark.title = '发送失败';
       const body = node('div', 'mc-message-body');
-      body.textContent = textValue;
+      if (item.kind === 'video' && item.videoId) body.append(videoCard({ videoId: item.videoId }));
+      else body.textContent = item.text || '[图片]';
       detail.append(mark, body);
-      entry.append(node('time', '', chatTime(sentAt)), avatarLink(currentAccount.uid), detail);
+      entry.append(node('time', '', chatTime(item.sentAt)), avatarLink(currentAccount.uid), detail);
       return entry;
     }
 
@@ -784,7 +855,7 @@
         const showLatest = latestIds === undefined || ids.split(',')[0] !== latestIds.split(',')[0];
         const ordered = messages.reverse();
         const nodes = ordered.map(bubble);
-        nodes.push(...failedMessages.map(item => failedBubble(item.text, item.sentAt)));
+        nodes.push(...failedMessages.map(item => failedBubble(item)));
         bubbles.replaceChildren(...nodes);
         dedupeTimes();
         oldest = ordered[0]?.id;
@@ -879,17 +950,18 @@
         sent();
         await loadLatest(true);
       } catch (error) {
+        const item = { kind: 'text', text: failedText ?? '[图片]', sentAt: new Date().toISOString() };
+        failedMessages.push(item);
+        writeFailedMessages(peer, failedMessages);
+        if (failedText !== undefined) { text.value = ''; updateComposer(); }
+        bubbles.append(failedBubble(item));
+        dedupeTimes();
+        history.scrollTop = history.scrollHeight;
         if (error.status === 409 && error.message.includes('最多发送')) {
-          const sentAt = new Date().toISOString();
-          failedMessages.push({ text: failedText, sentAt });
-          if (failedText !== undefined) { text.value = ''; updateComposer(); }
-          bubbles.append(failedBubble(failedText, sentAt));
-          dedupeTimes();
-          history.scrollTop = history.scrollHeight;
           notice('对方主动回复或关注你前，最多发送1条消息~');
           updateNote();
         } else {
-          status.textContent = error.message;
+          notice(error.message || '消息发送失败');
           await loadLatest().catch(() => {});
         }
       } finally {
