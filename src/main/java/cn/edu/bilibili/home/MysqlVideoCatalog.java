@@ -180,14 +180,18 @@ class MysqlVideoCatalog {
         return compilations(authorId, false);
     }
 
-    List<Compilation> compilations(String authorId, boolean includeEmpty) {
+    List<Compilation> compilations(String authorId, boolean ownerView) {
         return jdbc.sql("""
                 SELECT c.CompilationID, c.CompilationTitle, c.CompilationDescription, c.CoverUrl, COUNT(v.VideoID) AS Videos
                 FROM compilationtable c LEFT JOIN videotable v ON v.CompilationID = c.CompilationID
                   AND v.UID = c.UID AND v.VideoStatus = 'published' AND v.VisibleStatus = 'public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1)
-                WHERE c.UID = CAST(:id AS UNSIGNED) AND (:includeEmpty OR v.VideoID IS NOT NULL)
+                WHERE c.UID = CAST(:id AS UNSIGNED)
+                  AND (:ownerView OR v.VideoID IS NOT NULL OR NOT EXISTS (
+                      SELECT 1 FROM videotable member_video
+                      WHERE member_video.CompilationID = c.CompilationID AND member_video.UID = c.UID
+                  ))
                 GROUP BY c.CompilationID, c.CompilationTitle, c.CompilationDescription, c.CoverUrl ORDER BY c.CompilationID
-                """).param("id", authorId).param("includeEmpty", includeEmpty)
+                """).param("id", authorId).param("ownerView", ownerView)
                 .query((rs, row) -> new Compilation(rs.getString("CompilationID"),
                         rs.getString("CompilationTitle"), rs.getLong("Videos"),
                         rs.getString("CompilationDescription"), "/api/collections/" + rs.getString("CompilationID") + "/cover",
