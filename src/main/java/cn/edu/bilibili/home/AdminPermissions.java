@@ -7,7 +7,7 @@ import org.springframework.web.server.ResponseStatusException;
 /** Stable identifiers shared by API authorization and the permission editor. */
 final class AdminPermissions {
     record Entry(long id, Long parent, String type, String section, String action, String name) {
-        public boolean isSuperOnly(){return section.equals("roles")||section.equals("grants");}
+        public boolean isSuperOnly(){return section.equals("roles")||section.equals("grants")||(section.equals("categories")&&action.equals("create"));}
     }
     static final List<Entry> CATALOG = new ArrayList<>();
     static {
@@ -39,7 +39,8 @@ final class AdminPermissions {
         Set<Long> result=new LinkedHashSet<>();
         for(Long id:ids){
             Entry e=CATALOG.stream().filter(v->Objects.equals(v.id(),id)&&!v.type().equals("module")).findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.BAD_REQUEST,"权限目录无效"));
-            if(e.isSuperOnly())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"角色管理和用户授权仅限超级管理员");
+            if(e.isSuperOnly())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    e.section().equals("categories")?"新增分区仅限超级管理员":"角色管理和用户授权仅限超级管理员");
             if(e.type().equals("action"))result.add(e.parent());
             result.add(id);
         }
