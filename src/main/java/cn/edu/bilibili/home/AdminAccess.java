@@ -88,18 +88,33 @@ class AdminAccess {
         catch(NumberFormatException e){return false;}
     }
     void requireSuper(Object uid){if(!superUser(uid))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"仅超级管理员可管理角色和授权");}
+    static String requestedOperator(HttpServletRequest request){
+        return request==null?"":Objects.requireNonNullElse(request.getParameter("operator"),"");
+    }
+    String recordOwner(Object uid,String requested){
+        String operator=Objects.requireNonNullElse(requested,"").strip();
+        boolean superAdmin=superUser(uid);
+        if(!superAdmin){
+            if(!operator.isEmpty()&&!operator.equals(uid.toString()))
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN,"仅超级管理员可筛选其他管理员的记录");
+            return uid.toString();
+        }
+        if(!operator.isEmpty()&&!AuthController.validUid(operator))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"管理员编号无效");
+        return operator;
+    }
     void refreshAssignments(){db.execute("CALL sp_refresh_moderation_assignments()");}
     void requireAuditReviewer(Object uid,String auditId,boolean writing){
         var rows=db.queryForList("SELECT AuditStatus,CAST(ReviewerUID AS CHAR) ReviewerUID FROM audittable WHERE AuditID=?",auditId);
         if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND,"审核事项不存在");
         var row=rows.get(0);
-        if(((Number)row.get("AuditStatus")).intValue()==0 && (writing||!superUser(uid))
+        if((!superUser(uid)||(writing&&((Number)row.get("AuditStatus")).intValue()==0))
                 && !Objects.toString(row.get("ReviewerUID"),"").equals(uid.toString()))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,"该审核事项未分配给你");
     }
     void requireReportHandler(Object uid,int type,String targetId){
         if(superUser(uid))return;
-        Integer others=db.queryForObject("SELECT COUNT(*) FROM reporttable r LEFT JOIN reporthandletable h USING(ReportID) WHERE r.TargetType=? AND r.TargetID=? AND r.Status=0 AND (h.HandlerUID IS NULL OR h.HandlerUID<>?)",Integer.class,type,targetId,uid);
-        if(others!=null&&others>0)throw new ResponseStatusException(HttpStatus.FORBIDDEN,"该举报事项未分配给你");
+        Integer owned=db.queryForObject("SELECT COUNT(*) FROM reporttable r JOIN reporthandletable h USING(ReportID) WHERE r.TargetType=? AND r.TargetID=? AND h.HandlerUID=?",Integer.class,type,targetId,uid);
+        if(owned==null||owned==0)throw new ResponseStatusException(HttpStatus.FORBIDDEN,"该举报事项未分配给你");
     }
 }

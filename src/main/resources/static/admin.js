@@ -32,6 +32,54 @@
     empty:'M4 5h16v15H4zM8 9h8M8 13h5'
   };
   let account, section=location.pathname.split('/')[2]||'statistics', page=1,total=0,rows=[],pending=null,sequence=0,loading=false;
+  let mustWatchData;
+  const canManageMustWatch=()=>section==='video-list'&&Number(account.IsSuperAdmin)===1&&(account.permissionIds||[]).map(Number).includes(241);
+  Object.assign(labels,{MustWatch:'入站必刷',MustWatchReason:'推荐标签'});
+  let personnelRequest;
+  function personnelOptions(){
+    return personnelRequest ||= api('personnel').then(options=>{
+      const currentUid=String(account.UID);
+      const collator=new Intl.Collator('zh-CN-u-co-pinyin',{numeric:true,sensitivity:'base'});
+      return options.slice().sort((a,b)=>
+        Number(String(b.value)===currentUid)-Number(String(a.value)===currentUid)
+        ||collator.compare(a.label,b.label)||collator.compare(String(a.value),String(b.value)));
+    }).catch(error=>{personnelRequest=null;throw error;});
+  }
+  function personnelEnabled(){
+    return Number(account.IsSuperAdmin)===1 && (['profiles','videos','logs'].includes(section)||Boolean(reportSubjects[section]));
+  }
+  function selectedPersonnel(){
+    if(Number(account.IsSuperAdmin)!==1)return '';
+    return section==='statistics'?(workspace.get(section)?.personnel||''):($('admin-personnel')?.value||'');
+  }
+  function savePersonnel(operator){
+    const view=workspace.get(section);if(view)view.personnel=operator;
+    const url=new URL(location.href);
+    if(operator)url.searchParams.set('operator',operator);else url.searchParams.delete('operator');
+    history.replaceState(history.state,'',url.pathname+url.search);
+  }
+  async function setupPersonnelFilter(view,ticket){
+    let control=$('admin-personnel');
+    if(!control){
+      control=node('select');control.id='admin-personnel';control.name='personnel';
+      control.setAttribute('aria-label','按管理员筛选');
+      control.append(new Option('全部管理员',''));
+      control.onchange=()=>{page=1;savePersonnel(control.value);load();};
+      $('admin-search').insertBefore(control,$('admin-state'));
+    }
+    control.hidden=control.disabled=!personnelEnabled();
+    control.dataset.currentUid=String(account.UID);
+    const picker=window.AdminPersonnelPicker?.(control);
+    picker?.setVisible(!control.hidden);
+    if(control.hidden){control.value='';return;}
+    const selected=view.personnel??(control.dataset.section===section?control.value:'');
+    const options=await personnelOptions();
+    if(ticket!==sequence)return;
+    control.replaceChildren(new Option('全部管理员',''),...options.map(item=>new Option(item.label+'（UID '+item.value+'）',item.value)));
+    if(selected&&!options.some(item=>String(item.value)===selected))control.append(new Option('UID '+selected,selected));
+    control.value=selected;control.dataset.section=section;
+    picker?.sync();
+  }
   function node(tag,text,cls){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;}
   function icon(name){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.classList.add('admin-nav-icon');const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',icons[name]||icons.empty);svg.append(path);return svg;}
   function button(text,fn,cls){const b=node('button',text,cls);b.type='button';b.onclick=fn;return b;}
@@ -49,6 +97,7 @@
   function canEnableUser(){return section==='users'&&(account.permissionIds||[]).map(Number).includes(pageIds['report-users']+2);}
   const reportTargets=['视频','弹幕','评论','回复','私信','用户'];
   function format(k,v){
+    if(k==='MustWatch')return v?'已入选':'未入选';
     if(k==='ReportCount')return v+' 次';
     if(k==='TypeCounts')return reportTypes(v).map(t=>t.name+' '+t.count+' 次').join('、');
     if(k==='IsAdmin')return Number(v)?'已分配管理角色':'普通用户';
@@ -138,6 +187,7 @@
       objects+=item.urgentObjects;
       const link=node('a',reportSubjects[key]+' '+item.urgentReports.toLocaleString('zh-CN')+' 条');
       link.href='/admin/'+key+'?state=0&urgency=high';
+      if(selectedPersonnel())link.href+='&operator='+encodeURIComponent(selectedPersonnel());
       link.setAttribute('aria-label','查看'+item.urgentReports+'条紧急'+reportSubjects[key]+'举报');
       link.append(node('span','›'));
       entries.push(link);
@@ -239,7 +289,7 @@
         }
       }
       select.hidden=section!=='logs';
-      if(key==='operator')select.parentElement.hidden=section!=='logs';
+      if(key==='operator')select.parentElement.hidden=section!=='logs'||Number(account.IsSuperAdmin)===1;
     }
     for(const [name,title] of [['startDate','开始日期'],['endDate','结束日期']]){
       let input=form.elements[name];
@@ -273,7 +323,7 @@
   }
   const logModules={
     login:'登录后台',logout:'退出登录',password:'修改登录密码',phone:'修改手机号',profile:'修改个人资料',profiles:'审核用户资料',
-    videos:'审核视频',categories:'管理视频分区','report-types':'管理举报类型',access:'管理角色与授权'
+    videos:'审核视频','video-list':'管理入站必刷',categories:'管理视频分区','report-types':'管理举报类型',access:'管理角色与授权'
   };
   const reportSubjects={'report-users':'用户','report-videos':'视频','report-danmaku':'弹幕','report-comments':'评论','report-replies':'回复'};
   function logTypeLabel(type){
@@ -364,6 +414,7 @@
     for(const tab of $('admin-tabs').children)tab.disabled=value&&!reportSubjects[section];
   }
   async function load(view={}){
+    $('admin-personnel')?.personnelPicker?.close();
     const ticket=++sequence;notice('');const config=sections.find(s=>s[0]===section);
     if(!config){$('admin-content').replaceChildren(empty('管理模块不存在','请从左侧菜单选择管理模块。'));return;}
     $('admin-title').textContent=config[1];
@@ -387,7 +438,10 @@
       window.AdminStatistics(dashboard, api, (key, type) => {
         const section = key === 'reportType' ? reportQueues.get(type) : key;
         return account.permissions.includes(section) ? section : null;
-      }, updateDashboardAlert);
+      }, updateDashboardAlert, {
+        enabled:Number(account.IsSuperAdmin)===1,load:personnelOptions,operator:view.personnel||'',currentUid:String(account.UID),
+        onchange:savePersonnel
+      });
       // Fullscreen only includes descendants of the dashboard.
       dashboard.prepend(reportAlert);
       return;
@@ -420,6 +474,8 @@
       content.replaceChildren(empty('正在加载','请稍候，正在读取管理记录…'));
     }
     try{
+      await setupPersonnelFilter(view,ticket);
+      if(ticket!==sequence)return;
       const fields=$('admin-search').elements;
       const params=new URLSearchParams({page,state:$('admin-state').value});
       if(section==='video-list'){
@@ -437,8 +493,21 @@
         if(fields.startDate.value && fields.endDate.value && fields.startDate.value>fields.endDate.value)
           throw new Error('开始日期不能晚于结束日期');
       }else params.set('q',fields.q.value);
+      if(personnelEnabled()){
+        params.set('operator',$('admin-personnel').value);
+        params.delete('operatorName');
+      }
       const result=await api(section+'?'+params);
       if(ticket!==sequence)return;
+      if(canManageMustWatch()){
+        const config=await api('video-list/must-watch');
+        if(ticket!==sequence)return;
+        mustWatchData=config;
+        for(const row of result.rows){
+          row.MustWatch=Object.hasOwn(config.entries,String(row.VideoID));
+          row.MustWatchReason=config.entries[String(row.VideoID)]||'';
+        }
+      }
       if(section==='video-list'){
         const options=result.filters.categories.map(c=>new Option(c.CategoryName,c.CategoryID));
         category.replaceChildren(new Option('全部分区',''),...options);
@@ -470,7 +539,7 @@
       if(reports){
         content.dataset.reportSection=section;
         // Keep the current filter on reload without copying the search term to the URL.
-        const reportView={section,adminId:account.UID,state:params.get('state'),urgency:urgencyFilter,page,query:params.get('q')};
+        const reportView={section,adminId:account.UID,state:params.get('state'),urgency:urgencyFilter,page,query:params.get('q'),personnel:params.get('operator')||''};
         history.replaceState({...history.state,reportView},'');
       }
     }
@@ -498,13 +567,14 @@
     if(reportSubjects[section])return renderReports(root);
     if(section==='users')return renderUsers(root);
     if(section==='categories')return renderCategories(root);
-    const cols=columns[section];
+    const manageMustWatch=canManageMustWatch();
+    const cols=manageMustWatch?columns[section].concat('MustWatch'):columns[section];
     const table=node('table'),head=node('tr'),thead=node('thead'),body=node('tbody');
     if(section==='report-types')table.className='admin-report-types';
     if(section==='logs')table.className='admin-logs-table';
     const auditSection=['profiles','videos'].includes(section);
-    if(section==='video-list')table.className='admin-video-list';
-    const showActions=section!=='video-list'&&(section!=='report-types'||['edit','enable','disable'].some(can));
+    if(section==='video-list')table.className='admin-video-list'+(manageMustWatch?' has-must-watch-tools':'');
+    const showActions=manageMustWatch||(section!=='video-list'&&(section!=='report-types'||['edit','enable','disable'].some(can)));
     const headers=showActions?cols.concat('操作'):cols;
     for(const key of headers){
       const returned=key==='AuditTime'&&auditSection&&$('admin-state').value==='2';
@@ -535,6 +605,8 @@
             event.preventDefault();
             detail(row);
           };
+        }else if(key==='MustWatch'){
+          text=node('span',row.MustWatch?row.MustWatchReason:'未入选',row.MustWatch?'admin-must-watch-tag':'cell');
         }else if(/Status|Result/.test(key)){
           text=badge(key,row[key]);
         }else{
@@ -548,7 +620,14 @@
       }
       body.append(tr);
       if(!showActions)return;
-      const td=node('td'),actions=node('div',null,'row-actions');if(section!=='report-types'&&!auditSection)actions.append(button('查看详情',()=>detail(row)));
+      const td=node('td'),actions=node('div',null,'row-actions');if(section!=='report-types'&&!auditSection&&!manageMustWatch)actions.append(button('查看详情',()=>detail(row)));
+      if(manageMustWatch){
+        const edit=button(row.MustWatch?'编辑推荐标签':'设为入站必刷',()=>editMustWatch(row));
+        edit.disabled=row.VideoStatus!=='published'||row.VisibleStatus!=='public';
+        if(edit.disabled)edit.title='仅支持已审核通过的公开视频';
+        actions.append(edit);
+        if(row.MustWatch)actions.append(button('移出必刷',()=>editMustWatch(row,true),'destructive'));
+      }
       if(editFields[section]&&section!=='grants'&&can('edit'))actions.append(button('编辑',()=>edit(row)));
       if(section==='categories')actions.append(button('分区视频',()=>categoryVideos(row)));
       if(section==='categories'&&can('delete'))actions.append(button('删除',()=>confirmAction(row,'delete'),'destructive'));
@@ -562,6 +641,18 @@
     });table.append(body);root.append(table);
   }
   function id(row){return String(row[({profile:'UID',admins:'UID',permissions:'PermissionID',grants:'UID',categories:'CategoryID','report-types':'ReportTypeID',profiles:'AuditID',videos:'AuditID'}[section])||'ReportID']||'');}
+  function editMustWatch(row,remove=false){
+    if(!canManageMustWatch()||!mustWatchData)return;
+    open(remove?'移出入站必刷':row.MustWatch?'编辑入站必刷推荐标签':'设为入站必刷',remove?'确认移出':row.MustWatch?'保存标签':'加入入站必刷',remove);
+    pending={section:'must-watch',id:String(row.VideoID),selected:!remove,revision:mustWatchData.revision};
+    context(row.VideoTitle,remove?'移出后，该视频将不再显示在入站必刷列表中。':'推荐标签会显示在入站必刷视频卡片下方，保存后立即更新。');
+    if(!remove){
+      const input=field('MustWatchReason',row.MustWatchReason||'');
+      input.maxLength=50;input.placeholder='用一句话推荐这个视频（1–50 字）';
+      const length=node('small','','admin-must-watch-length');
+      input.oninput=()=>{length.textContent=[...input.value].length+' / 50';};input.oninput();input.after(length);input.focus();
+    }
+  }
   function renderCategories(root){
     const grid=node('div',null,'category-grid');
     for(const category of rows){
@@ -1166,12 +1257,13 @@
     const history=state==='history';
     const path=history?section+'/decisions/'+row.TargetID+'?'
       :section+'/reports/'+row.TargetID+'?state='+state+'&reasonName='+encodeURIComponent(type)+'&';
+    const operator=selectedPersonnel();
     async function showPage(index){
       list.textContent='正在加载…';
       const panel=list.closest('.report-history-panel');
       if(panel)panel.scrollTop=0;
       try{
-        const data=await api(path+'page='+index);
+        const data=await api(path+'page='+index+(operator?'&operator='+encodeURIComponent(operator):''));
         list.replaceChildren(...data.rows.map(history?reportDecision:reportEvidence));
         if(!data.rows.length)list.append(node('p',history?'暂无处理记录':state==='overdue'?'暂无超时举报':state==='0'?'暂无待处理举报':'暂无已处理举报','report-empty'));
         if(index>1||data.hasMore){
@@ -1401,6 +1493,7 @@
     if(section==='video-list')view.categoryId=$('video-category').value;
     view.state=$('admin-state').value;
     view.urgency=urgencyFilter;
+    if(personnelEnabled())view.personnel=$('admin-personnel')?.value||'';
     view.scroll=window.scrollY;
     if(section==='logs'){
       view.logs=Object.fromEntries(['operator','type','startDate','endDate'].map(key=>[key,form.elements[key].value]));
@@ -1441,20 +1534,22 @@
     const next=keys[i+1]||keys[i-1]||'statistics';
     navigate(next,{mode:'replace'});
   }
-  function navigate(next,{state,urgency,uid='',mode='push'}={}){
+  function navigate(next,{state,urgency,uid='',operator,mode='push'}={}){
     const pendingOnly=state==='0';
     if($('admin-save').disabled)return;
-    const explicit=pendingOnly||state==='overdue'||uid;
+    const explicit=pendingOnly||state==='overdue'||uid||operator!==undefined;
     if(next===section&&!explicit&&mode==='push')return;
     rememberView();
     $('admin-dialog').close();
     section=next;
     const view=(mode==='pop'&&savedReportView(next))||(!explicit&&workspace.get(next))||{};
     if(uid)view.uid=uid;
+    if(operator!==undefined&&Number(account.IsSuperAdmin)===1)view.personnel=operator;
     if(pendingOnly&&urgency==='high'&&reportSubjects[next]&&mode!=='pop')view.urgency='high';
     workspace.set(next,view);
     if(mode!=='pop'){
-      const query=view.uid?'?uid='+encodeURIComponent(view.uid):state==='overdue'?'?state=overdue':pendingOnly?'?state=0'+(view.urgency==='high'?'&urgency=high':''):'';
+      let query=view.uid?'?uid='+encodeURIComponent(view.uid):state==='overdue'?'?state=overdue':pendingOnly?'?state=0'+(view.urgency==='high'?'&urgency=high':''):'';
+      if(view.personnel)query+=(query?'&':'?')+'operator='+encodeURIComponent(view.personnel);
       history[mode==='replace'?'replaceState':'pushState']({},'','/admin/'+next+query);
     }
     page=view.page||1;
@@ -1478,7 +1573,7 @@
     }catch{}
     const saved=savedReportView(section);
     const params=new URLSearchParams(location.search);
-    workspace.set(section,saved||{uid:params.get('uid'),record:params.get('record')});
+    workspace.set(section,saved||{uid:params.get('uid'),record:params.get('record'),personnel:Number(account.IsSuperAdmin)===1?params.get('operator')||'':''});
     if(saved){page=saved.page;urgencyFilter=saved.urgency;}
     else if(reportSubjects[section]&&new URLSearchParams(location.search).get('urgency')==='high')urgencyFilter='high';
     paintWorkspace();
@@ -1492,7 +1587,7 @@
       if(!link||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
       e.preventDefault();
       const params=new URL(link.href).searchParams;
-      navigate(link.pathname.split('/')[2],{state:params.get('state'),urgency:params.get('urgency')});
+      navigate(link.pathname.split('/')[2],{state:params.get('state'),urgency:params.get('urgency'),operator:params.get('operator')||''});
     });
   }
   function buildNav(){
@@ -1509,6 +1604,14 @@
       const {section:target,...payload}=pending;
       const form=new FormData(event.currentTarget);
       const data={...payload,...Object.fromEntries(form)};
+      if(target==='must-watch'){
+        await api('video-list/'+encodeURIComponent(data.id)+'/must-watch',{
+          selected:data.selected,reason:data.MustWatchReason||'',revision:data.revision
+        },'PUT');
+        $('admin-dialog').close();await load();
+        notice(data.selected?'入站必刷及推荐标签已更新':'已移出入站必刷','success');
+        return;
+      }
       if(target==='report-types'&&payload.action==='save'){
         const ids=form.getAll('TargetType');
         data.TargetType=(ids.includes('-1')?reportTargets.map((_,i)=>i):ids).join(',');
@@ -1547,12 +1650,12 @@
   $('admin-close').onclick=$('admin-cancel').onclick=()=>$('admin-dialog').close();$('admin-create').onclick=()=>edit();
   setupUrgency();
   $('video-category').onchange=()=>{page=1;load();};
-  $('admin-search').onsubmit=e=>{e.preventDefault();page=1;load();};$('admin-reset').onclick=()=>{const state=$('admin-state').value;$('admin-search').reset();if(reportSubjects[section]){$('admin-state').value=state;urgencyFilter='';}page=1;load();};
+  $('admin-search').onsubmit=e=>{e.preventDefault();page=1;load();};$('admin-reset').onclick=()=>{const state=$('admin-state').value;$('admin-search').reset();if(personnelEnabled())savePersonnel('');if(reportSubjects[section]){$('admin-state').value=state;urgencyFilter='';}page=1;load();};
   $('admin-logout').onclick=async()=>{const b=$('admin-logout');b.disabled=true;try{await api('logout',{});location.replace('/');}catch(e){notice(e.message);b.disabled=false;}};
   window.onpopstate=()=>{
     const params=new URLSearchParams(location.search);
     navigate(location.pathname.split('/')[2]||'statistics',{
-      state:params.get('state'),urgency:params.get('urgency'),uid:params.get('uid'),mode:'pop'
+      state:params.get('state'),urgency:params.get('urgency'),uid:params.get('uid'),operator:params.get('operator')||'',mode:'pop'
     });
   };
   api('me').then(a=>{account=a;$('admin-name').textContent=a.Name;$('admin-avatar').textContent=a.Name.slice(0,1);$('admin-role').textContent=Number(a.IsSuperAdmin)===1?'超级管理员':'普通管理员';if(a.roles?.length)$('admin-role').textContent=a.roles.map(r=>r.RoleName).join(' / ');$('admin-role').title=$('admin-role').textContent;$('admin-logout').hidden=false;buildNav();startWorkspace();load(workspace.get(section));}).catch(e=>{notice(e.message);$('admin-content').replaceChildren(empty('暂时无法加载管理中心',e.message));});

@@ -47,8 +47,9 @@ class AdminStatisticsController {
             @RequestParam @DateTimeFormat(iso = DATE) LocalDate start,
             @RequestParam @DateTimeFormat(iso = DATE) LocalDate end,
             @RequestParam(defaultValue = "day") String group) {
-        access.current(request);
+        String uid = access.current(request);
         var params = range(start, end);
+        var scope = moderationScope(uid, AdminAccess.requestedOperator(request), params);
         var now = java.time.LocalDateTime.now(ZoneId.of("Asia/Shanghai"));
         params.put("now", now);
         params.put("cutoff", end.equals(now.toLocalDate()) ? now : params.get("end"));
@@ -80,11 +81,11 @@ class AdminStatisticsController {
                 + " UNION ALL " + aggregate("'publications'", "v.UploadTime", "videotable v", PUBLIC_VIDEO, singleDay)
                 + " UNION ALL " + aggregate("'plays'", "CountTime", "videoplaysessiontable", "1 = 1", singleDay)
                 + " UNION ALL " + daily("CASE WHEN TargetType=1 THEN IF(AuditStatus=1,'videoApproved','videoReturned') "
-                        + "ELSE IF(AuditStatus=1,'profileApproved','profileReturned') END", "AuditTime", "audittable",
+                        + "ELSE IF(AuditStatus=1,'profileApproved','profileReturned') END", "AuditTime", "(" + AUDITS + scope.audit() + ") tasks",
                         "TargetType IN (0,1) AND AuditStatus IN (1,2)")
-                + " UNION ALL " + daily("'reportsNew'", "r.ReportTime", "reporttable r", REPORT_TARGETS)
+                + " UNION ALL " + daily("'reportsNew'", "r.ReportTime", "reporttable r", REPORT_TARGETS + scope.report())
                 + " UNION ALL " + daily("'reportsHandled'", "h.HandleTime",
-                        "reporthandletable h JOIN reporttable r USING (ReportID)", REPORT_TARGETS + " AND r.Status=1");
+                        "reporthandletable h JOIN reporttable r USING (ReportID)", REPORT_TARGETS + " AND r.Status=1" + scope.report());
         db.query(activity, params, rs -> {
             LocalDate day = rs.getDate("activityDate").toLocalDate();
             LocalDate key = periodStart(day, group);
@@ -113,7 +114,7 @@ class AdminStatisticsController {
                         rs.getString("Name"), rs.getString("CategoryName"), rs.getLong("amount")));
         long days = ChronoUnit.DAYS.between(start, end) + 1;
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(new Dashboard(insights(params, days, group), totals, List.copyOf(periods.values()), growthHours, popular, audience(params, days), videoTags(params)));
+                .body(new Dashboard(insights(params, days, group, scope), totals, List.copyOf(periods.values()), growthHours, popular, audience(params, days), videoTags(params)));
     }
 
 
@@ -125,35 +126,64 @@ class AdminStatisticsController {
             LEFT JOIN userprofileaudittable u ON a.TargetType=0 AND a.TargetID=u.UserProfileAuditID
             """;
 
+    // The session determines ownership; request parameters cannot select another administrator.
+    private ModerationScope moderationScope(String uid, String operator, Map<String, Object> params) {
+        String owner = access.recordOwner(uid, operator);
+        if (owner.isEmpty()) return new ModerationScope("", "", false, "");
+        params.put("adminUid", owner);
+        if (access.superUser(uid)) return new ModerationScope(
+                " WHERE a.ReviewerUID=:adminUid",
+                " AND EXISTS (SELECT 1 FROM reporthandletable owned WHERE owned.ReportID=r.ReportID"
+                        + " AND owned.HandlerUID=:adminUid)", false, owner);
+        var categories = access.categories(uid);
+        String auditCategory = "1=0";
+        String reportCategory = "1=0";
+        if (!categories.isEmpty()) {
+            params.put("adminCategories", categories);
+            auditCategory = "v.CategoryID IN (:adminCategories)";
+            reportCategory = "EXISTS (SELECT 1 FROM videotable scopedVideo WHERE scopedVideo.VideoID=r.TargetID"
+                    + " AND scopedVideo.CategoryID IN (:adminCategories))";
+        }
+        return new ModerationScope(
+                " WHERE a.ReviewerUID=:adminUid AND (a.TargetType<>1 OR " + auditCategory + ")",
+                " AND EXISTS (SELECT 1 FROM reporthandletable owned WHERE owned.ReportID=r.ReportID"
+                        + " AND owned.HandlerUID=:adminUid) AND (r.TargetType<>0 OR " + reportCategory + ")", true, "");
+    }
+
+    private record ModerationScope(String audit, String report, boolean personal, String operator) {}
+
     @GetMapping("/api/admin/statistics/live")
     ResponseEntity<?> live(HttpServletRequest request) {
-        access.current(request);
+        String uid = access.current(request);
+        Map<String, Object> params = new LinkedHashMap<>();
+        var scope = moderationScope(uid, AdminAccess.requestedOperator(request), params);
         var pending = db.queryForObject("""
                 SELECT COUNT(CASE WHEN TargetType=1 THEN 1 END) videos,
                        COUNT(CASE WHEN TargetType=0 THEN 1 END) profiles,
                        COUNT(CASE WHEN TargetType=1 AND submitted < %s THEN 1 END) overdueVideos,
                        COUNT(CASE WHEN TargetType=0 AND submitted < %s THEN 1 END) overdueProfiles
                 FROM (%s) tasks WHERE AuditStatus=0
-                """.formatted(OVERDUE_CUTOFF, OVERDUE_CUTOFF, AUDITS), Map.of(),
+                """.formatted(OVERDUE_CUTOFF, OVERDUE_CUTOFF, AUDITS + scope.audit()), params,
                 (rs, row) -> new PendingAudits(rs.getLong("videos"), rs.getLong("profiles"),
                         rs.getLong("overdueVideos"), rs.getLong("overdueProfiles")));
-        // Urgency uses the object's lifetime count, while the workload includes only open reports.
+        // Match the list: lifetime reports in the selected scope determine urgency; only open reports add workload.
         var reports = db.query("""
                 SELECT TargetType, SUM(waiting) amount, SUM(overdue) overdueCount,
                        SUM(IF(total>100,waiting,0)) urgentReports,
                        SUM(total>100) urgentObjects
                 FROM (
-                    SELECT r.TargetType,r.TargetID,COUNT(*) total,SUM(r.Status=0) waiting,
+                    SELECT r.TargetType,r.TargetID,COUNT(*) total,
+                           SUM(r.Status=0) waiting,
                            SUM(IF(r.Status=0 AND r.ReportTime < %s,1,0)) overdue
                     FROM reporttable r WHERE %s
                     GROUP BY r.TargetType,r.TargetID HAVING SUM(r.Status=0)>0
                 ) queue
                 GROUP BY TargetType ORDER BY TargetType
-                """.formatted(OVERDUE_CUTOFF, REPORT_TARGETS), Map.of(),
+                """.formatted(OVERDUE_CUTOFF, REPORT_TARGETS + scope.report()), params,
                 (rs, row) -> new PendingReport(rs.getInt("TargetType"), rs.getLong("amount"),
                         rs.getLong("urgentReports"), rs.getLong("urgentObjects"), rs.getLong("overdueCount")));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(Map.of("pending", pending, "reports", reports));
+                .body(Map.of("pending", pending, "reports", reports, "personal", scope.personal(), "operator", scope.operator()));
     }
 
     // Keep all selectable event sources server-side. Only surviving records are counted.
@@ -182,8 +212,10 @@ class AdminStatisticsController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(rows);
     }
 
-    private Map<String,Object> insights(Map<String,Object> params, long days, String group) {
+    private Map<String,Object> insights(Map<String,Object> params, long days, String group, ModerationScope scope) {
         var result = new LinkedHashMap<String,Object>();
+        result.put("personal", scope.personal());
+        result.put("operator", scope.operator());
         var start = (java.time.LocalDateTime) params.get("start");
         var cutoff = (java.time.LocalDateTime) params.get("cutoff");
         params.put("previous", start.minusDays(days));
@@ -211,13 +243,13 @@ class AdminStatisticsController {
                   AVG(CASE WHEN AuditTime >= :start AND AuditTime < :end AND AuditTime >= submitted
                       THEN TIMESTAMPDIFF(SECOND,submitted,AuditTime) END) secondsAvg
                 FROM (%s) tasks
-                """.formatted(AUDITS), params));
+                """.formatted(AUDITS + scope.audit()), params));
         result.put("handling", db.queryForMap("""
                 SELECT AVG(TIMESTAMPDIFF(SECOND,r.ReportTime,h.HandleTime)) secondsAvg,
                     COUNT(CASE WHEN h.HandleResult IN (1,2,3) THEN 1 END) actionsTaken
                 FROM reporthandletable h JOIN reporttable r USING(ReportID)
                 WHERE r.Status=1 AND h.HandleTime >= :start AND h.HandleTime < :end AND %s
-                """.formatted(REPORT_TARGETS),params));
+                """.formatted(REPORT_TARGETS + scope.report()),params));
         String bucket = switch (group) {
             case "month" -> "DATE_SUB(DATE(CountTime), INTERVAL (DAYOFMONTH(CountTime)-1) DAY)";
             case "week" -> "DATE_SUB(DATE(CountTime), INTERVAL WEEKDAY(CountTime) DAY)";

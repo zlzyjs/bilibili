@@ -97,6 +97,10 @@ Lv2 用户可以在 `/studio/upload` 提交 MP4 视频（最多 5 GB，时长不
 
 离线勾选联动检查使用 `node scripts/verify-admin-rbac.cjs`。`scripts/AdminAccessCheck.java` 使用替身数据库检查鉴权，不连接数据库。
 
+超管可在“视频查询”中设置入站必刷、编辑推荐标签及移出名单。对应权限位于“视频管理 → 视频列表 → 入站必刷管理”，固定属于超管，不能分配给普通角色。只允许加入审核通过的公开视频。
+
+默认名单沿用 `src/main/resources/must-watch.txt`；后台首次保存后，完整配置写入 `.local/must-watch.txt`，重启时优先读取该文件。保存立即更新前台列表与视频入选标记，并检查版本以避免覆盖其他超管刚保存的内容。部署时保留 `.local/must-watch.txt`；此功能不新增数据库表或权限数据迁移。
+
 ```powershell
 node scripts/verify-watch.cjs
 node scripts/verify-comments.cjs

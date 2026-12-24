@@ -9,7 +9,7 @@ function functionSource(name) {
   return source.slice(start, source.indexOf('\n  }', start) + 4);
 }
 function assignment(startText, ending) {
-  const start = source.indexOf(startText);
+  const start = source.indexOf(startText, source.indexOf('async function uploadVideo()'));
   assert(start >= 0, startText);
   return source.slice(start, source.indexOf(ending, start) + ending.length);
 }
@@ -24,7 +24,7 @@ function setup() {
     confirmedBytes: 0, multipartReady: false, partHashes: {}, activeRequest: null,
     uploadPayload: undefined, latestTransfer: {}, autoCover: {}, suppliedCover: null,
     fileState: {}, status: {}, progress: {}, submit: input(), title: input(), description: input(),
-    category: input(), statement: input(), statementButton: input(), visibility: input(),
+    category: input(), collection: { ...input(), value: '7' }, statement: input(), statementButton: input(), visibility: input(),
     fields: { hidden: false }, waiting: { hidden: true }, footer: { hidden: false },
     videoDetails: { hidden: false }, preview: { pause() {} }, refreshUpload: {},
     tagError: {}, tagInput: input(), tags: ['tag'], form: { elements: [] },
@@ -62,6 +62,7 @@ async function main() {
   assert.equal(test.context.fields.hidden, false);
   assert.equal(test.context.title.disabled, false);
   await test.submit();
+  assert.equal(test.context.uploadPayload.get('collection'), '7', 'Selected collection must be submitted');
   assert.equal(test.context.fields.hidden, true);
   assert.equal(test.context.waiting.hidden, false);
   assert.equal(test.submissions.length, 0);
@@ -72,7 +73,19 @@ async function main() {
   test.requests[1].resolve(); await job;
   assert.equal(test.context.confirmedBytes, 10);
   assert.equal(test.submissions.length, 0);
+  test.context.collection.value = '';
   await test.submit();
+  assert.equal(test.context.uploadPayload.get('collection'), '', 'Clearing the selection must be submitted explicitly');
+  assert.equal(test.submissions.length, 1);
+
+  // Editing metadata must submit the newly selected collection without replacing the video.
+  test = setup();
+  test.context.original = { id: '42' };
+  test.context.selected = undefined;
+  test.context.collection.value = '9';
+  await test.submit();
+  assert.equal(test.context.uploadPayload.get('editId'), '42');
+  assert.equal(test.context.uploadPayload.get('collection'), '9');
   assert.equal(test.submissions.length, 1);
 
   // Queued submission commits exactly once when the final part arrives.
@@ -132,6 +145,7 @@ async function main() {
   const saved = JSON.parse(storage.get(test.context.draftKey));
   assert.equal(saved.saved, true);
   assert.equal(saved.fields.visibility, 'private');
+  assert.equal(saved.fields.collection, '7', 'Draft must preserve the selected collection');
   assert.equal(saved.fields.title, '');
   assert.equal(saved.complete, false);
   assert.equal(test.submissions.length, 0);

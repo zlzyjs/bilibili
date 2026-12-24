@@ -35,6 +35,150 @@ function removeSavedUploadDraft(draft) {
   }
 }
 
+function uploadCollectionPicker(collection, collections) {
+  collection.hidden = true;
+  const picker = group('studio-join-picker upload-collection-picker');
+  const trigger = action('请选择合集', () => setOpen(menu.hidden));
+  trigger.className = 'studio-join-select';
+  trigger.id = 'upload-collection-trigger';
+  trigger.setAttribute('aria-label', '加入合集');
+  trigger.setAttribute('aria-haspopup', 'listbox');
+  trigger.setAttribute('aria-expanded', 'false');
+  const menu = group('studio-join-options');
+  menu.id = 'upload-collection-options';
+  menu.hidden = true;
+  menu.setAttribute('role', 'listbox');
+  menu.setAttribute('aria-label', '选择合集');
+  trigger.setAttribute('aria-controls', menu.id);
+  const clear = action('清除', () => choose(''));
+  clear.classList.add('upload-collection-clear');
+  clear.setAttribute('aria-label', '清除所选合集');
+  clear.hidden = true;
+  const element = group('upload-collection-control', picker, clear);
+  picker.append(trigger, menu, collection);
+  let disposed = false, creating = false, dialog, toast, toastTimer;
+
+  function setOpen(open) {
+    menu.hidden = !open;
+    trigger.setAttribute('aria-expanded', String(open));
+    if (open) (menu.querySelector('[aria-selected="true"]') || menu.firstChild)?.focus();
+  }
+  function sync() {
+    const selected = collections.find(item => String(item.id) === collection.value);
+    if (!selected) collection.value = '';
+    trigger.textContent = selected?.title || '请选择合集';
+    trigger.classList.toggle('has-value', Boolean(selected));
+    clear.hidden = !selected;
+    for (const option of menu.querySelectorAll('[role="option"]'))
+      option.setAttribute('aria-selected', String(Boolean(selected) && option.dataset.id === collection.value));
+  }
+  function choose(id) {
+    collection.value = id;
+    sync();
+    setOpen(false);
+    collection.dispatchEvent(new Event('change', { bubbles: true }));
+    trigger.focus();
+  }
+  function addChoice(item) {
+    const option = action(item.title, () => choose(String(item.id)));
+    option.className = 'studio-join-option';
+    option.dataset.id = String(item.id);
+    option.setAttribute('role', 'option');
+    option.setAttribute('aria-selected', 'false');
+    menu.append(option);
+  }
+  const createOption = action('', openCreate);
+  createOption.className = 'studio-join-option is-create';
+  createOption.setAttribute('role', 'option');
+  createOption.setAttribute('aria-selected', 'false');
+  createOption.append(node('span', 'studio-join-plus', '＋'), node('span', '', '创建合集'));
+  menu.append(createOption);
+  collections.forEach(addChoice);
+  const empty = node('p', 'upload-collection-empty', '暂无合集，可点击上方创建');
+  empty.hidden = collections.length > 0;
+  menu.append(empty);
+  collection.addEventListener('change', sync);
+  picker.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !menu.hidden) {
+      event.preventDefault(); event.stopPropagation(); setOpen(false); trigger.focus();
+    } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+      event.preventDefault();
+      if (menu.hidden) { setOpen(true); return; }
+      const options = [...menu.querySelectorAll('[role="option"]')];
+      const index = options.indexOf(document.activeElement);
+      options[event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 :
+        (index + (event.key === 'ArrowUp' ? -1 : 1) + options.length) % options.length]?.focus();
+    }
+  });
+  const outside = event => { if (!picker.contains(event.target)) setOpen(false); };
+  document.addEventListener('click', outside);
+  picker.addEventListener('focusout', event => { if (!picker.contains(event.relatedTarget)) setOpen(false); });
+
+  function openCreate() {
+    if (disposed || creating || dialog?.open) return;
+    setOpen(false);
+    const modal = collectionDialog('创建合集');
+    dialog = modal.dialog;
+    dialog.classList.add('studio-join-collection', 'is-creating-collection');
+    const form = node('form', 'studio-create-collection-form');
+    const title = node('input', 'studio-input');
+    title.required = true; title.maxLength = 20;
+    title.placeholder = '请输入标题，创建合集';
+    title.setAttribute('aria-label', '合集名称');
+    const length = node('span', 'studio-create-length', '0/20');
+    length.setAttribute('aria-hidden', 'true');
+    const create = action('创建并加入', () => {}, true);
+    create.type = 'submit'; create.disabled = true;
+    title.oninput = () => {
+      length.textContent = title.value.length + '/20';
+      create.disabled = creating || !title.value.trim();
+    };
+    dialog.addEventListener('cancel', event => { if (creating) event.preventDefault(); });
+    dialog.addEventListener('close', () => { if (!disposed) trigger.focus(); }, { once: true });
+    form.append(group('studio-create-field', title, length), modal.error,
+      group('studio-join-actions', create, modal.close));
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const name = title.value.trim();
+      if (creating || !name) return;
+      if (name.length > 20) { modal.error.textContent = '合集名称最多 20 字'; return; }
+      creating = true;
+      create.disabled = title.disabled = modal.close.disabled = true;
+      modal.error.textContent = '';
+      try {
+        const created = await fanMutation('/api/interactions/me/collections?source=upload', 'POST', { title: name });
+        if (disposed) return;
+        const item = { id: String(created.id), title: created.title };
+        collections.push(item);
+        const option = node('option', '', item.title); option.value = item.id;
+        collection.append(option);
+        addChoice(item); empty.hidden = true;
+        choose(item.id);
+        dialog.close();
+        clearTimeout(toastTimer); toast?.remove();
+        toast = group('studio-collection-toast', node('span', '', '合集创建成功'));
+        toast.setAttribute('role', 'status'); toast.setAttribute('popover', 'manual');
+        document.body.append(toast);
+        if (toast.showPopover) toast.showPopover();
+        else toast.classList.add('upload-collection-toast-fallback');
+        toastTimer = setTimeout(() => toast?.remove(), 2500);
+      } catch (error) {
+        if (!disposed) modal.error.textContent = error.message || '创建失败，请重试';
+      } finally {
+        creating = false; title.disabled = modal.close.disabled = false; title.oninput();
+      }
+    };
+    dialog.append(form); dialog.showModal(); title.focus();
+  }
+  sync();
+  return { element, sync, dispose() {
+    disposed = true; document.removeEventListener('click', outside);
+    collection.removeEventListener('change', sync);
+    clearTimeout(toastTimer); toast?.remove();
+    if (dialog?.open) dialog.close();
+  } };
+}
+
 async function uploadVideo() {
   if (account.level !== 'Lv2') {
     return [panel(node('h2', '', '视频投稿需要 Lv2'),
@@ -51,7 +195,7 @@ async function uploadVideo() {
   }
   const editId = new URLSearchParams(location.search).get('edit');
   const original = editId ? await api('/videos/' + encodeURIComponent(editId) + '/edit') : null;
-  const categories = await api('/api/categories');
+  const [categories, collections] = await Promise.all([api('/api/categories'), api('/collections')]);
   const draftKey = 'studio-upload-draft:' + account.uid + ':' + (editId || 'new');
   let recoveredTask;
   let recoveringFile = false;
@@ -83,6 +227,9 @@ async function uploadVideo() {
   description.placeholder = '填写更全面的相关信息，让更多的人找到你的视频吧';
   const category = select('投稿分区', [['', '请选择分区'], ...categories.map(item => [item.id, item.name])], '');
   category.required = true;
+  const collection = select('加入合集', [['', '请选择合集'], ...collections.map(item => [item.id, item.title])], '');
+  const collectionPicker = uploadCollectionPicker(collection, collections);
+  const collectionField = uploadField('加入合集', collectionPicker.element);
   const statements = [['1', '内容无需标注'], ['2', '含AI生成内容'], ['3', '含虚构演绎内容'],
     ['4', '内容含营销信息'], ['5', '个人观点，仅供参考'], ['6', '内容为转载']];
   const statement = select('创作声明', statements, '1');
@@ -315,7 +462,7 @@ async function uploadVideo() {
     uploadField('标题', group('upload-title-input', title, titleCount)),
     uploadField('创作声明', statementPicker), uploadField('分区', category),
     uploadField('标签', group('upload-tags-control', tagBox, tagError)),
-    uploadField('简介', description), uploadField('可见范围', visibilityOptions),
+    uploadField('简介', description), collectionField, uploadField('可见范围', visibilityOptions),
     group('studio-tools upload-submit-actions', saveDraft, submit), draftNotice);
   const fileState = node('small', '', '正在读取视频…');
   const fileCardTitle = node('span');
@@ -688,6 +835,7 @@ async function uploadVideo() {
     paused = false;
     activeRequest?.abort();
     document.removeEventListener('click', outsideStatement);
+    collectionPicker.dispose();
     if (coverDialog.open) closeCoverDialog(true);
     frameGeneration++;
     frameUrls.splice(0).forEach(url => URL.revokeObjectURL(url));
@@ -717,7 +865,7 @@ async function uploadVideo() {
     }
     busy = true;
     const payload = new FormData();
-    for (const [key, input] of Object.entries({ title, description, category, statement, visibility })) {
+    for (const [key, input] of Object.entries({ title, description, category, collection, statement, visibility })) {
       payload.set(key, input.value);
     }
     if (selected || recoveredTask?.complete) payload.set('ossVideo', 'true');
@@ -788,7 +936,7 @@ async function uploadVideo() {
       version: 1, token, multipartReady, partHashes, complete: !hasIncompleteVideo(), saved: draftSaved, editId,
       savedAt: draftSavedAt,
       file: selected ? { name: selected.name, size: selected.size, lastModified: selected.lastModified } : recoveredTask?.file || null,
-      fields: { title: title.value, description: description.value, category: category.value,
+      fields: { title: title.value, description: description.value, category: category.value, collection: collection.value,
         statement: statement.value, visibility: visibility.value }, tags: [...tags], cover: savedCover
     };
     function writeDraft() {
@@ -929,6 +1077,7 @@ async function uploadVideo() {
     title.value = original.title;
     description.value = original.description || '';
     category.value = original.category;
+    collection.value = original.collection || '';
     visibility.value = original.visibility;
     syncVisibility();
     statement.value = String(original.statement);
@@ -984,7 +1133,8 @@ async function uploadVideo() {
       token = draft.token;
       multipartReady = draft.multipartReady;
       partHashes = draft.partHashes || {};
-      for (const [key, input] of Object.entries({ title, description, category, statement, visibility })) {
+      for (const [key, input] of Object.entries({ title, description, category, collection, statement, visibility })) {
+        if (key === 'collection' && !Object.hasOwn(draft.fields, key)) continue;
         if (key !== 'statement' || !original) input.value = draft.fields[key] || '';
       }
       syncVisibility();
@@ -1026,6 +1176,7 @@ async function uploadVideo() {
   } catch {
     status.textContent = '本地上传任务读取失败，请重新选择视频。';
   }
+  collectionPicker.sync();
   return [result];
 }
 

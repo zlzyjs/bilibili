@@ -12,7 +12,7 @@ class Element {
  querySelector(){return descendants(this).find(e=>e.className==='grant-feedback');}
 }
 const root=new Element('root'),window={},saved=[];
-const catalog=[{id:200,type:'module',name:'Video'},{id:210,parent:200,type:'page',name:'Review'},{id:211,parent:210,type:'action',name:'Approve'},{id:212,parent:210,type:'action',name:'Reject'}];
+const catalog=[{id:200,type:'module',name:'Video'},{id:210,parent:200,type:'page',name:'Review'},{id:211,parent:210,type:'action',name:'Approve'},{id:212,parent:210,type:'action',name:'Reject'},{id:240,parent:200,type:'page',name:'Video list'},{id:241,parent:240,type:'action',name:'Must-watch management',superOnly:true}];
 async function api(path,data){if(data){saved.push(data);return {};}if(path==='access/catalog')return catalog;if(path==='access/roles')return [{RoleID:'3',RoleName:'Video reviewer',RoleStatus:'active'}];if(path==='access/roles/3/permissions')return [210];throw Error(path);}
 vm.runInNewContext(fs.readFileSync('src/main/resources/static/admin-rbac.js','utf8'),{window,URLSearchParams,location:{search:''},document:{createElement:tag=>new Element(tag)},confirm:()=>true,console});
 function descendants(node){return [node,...node.children.flatMap(descendants)];}
@@ -20,6 +20,8 @@ function descendants(node){return [node,...node.children.flatMap(descendants)];}
  await window.AdminRoles(root,'roles',api,()=>{});
  let checkboxes=descendants(root).filter(e=>e.type==='checkbox');
  const [module,page,approve,reject]=checkboxes;
+ const mustWatch=checkboxes.find(input=>input.value===241);
+ assert.equal(mustWatch.disabled,true,'Must-watch management cannot be granted to ordinary roles');
  assert.equal(page.checked,true);assert.equal(approve.checked,false);assert.equal(reject.checked,false);
  page.checked=false;page.onchange();approve.checked=true;approve.onchange();assert.equal(page.checked,true,'action must select its page');assert.equal(module.indeterminate,true);
  page.checked=false;page.onchange();assert.equal(approve.checked,false,'removing page must clear its actions');
@@ -28,6 +30,7 @@ function descendants(node){return [node,...node.children.flatMap(descendants)];}
  assert.deepEqual(Array.from(saved[0].permissions),[210,211]);assert.equal(saved[0].id,3);assert.ok(!('status' in saved[0]));
  const toggle=descendants(root).find(e=>e.role==='switch');
  module.checked=true;module.onchange();
+ assert.equal(mustWatch.checked,false,'Module selection must not grant super-only actions');
  assert.ok(approve.checked&&reject.checked&&page.checked);
  module.checked=false;module.onchange();
  assert.ok(!approve.checked&&!reject.checked&&!page.checked);

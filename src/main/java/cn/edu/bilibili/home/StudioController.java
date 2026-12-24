@@ -277,6 +277,7 @@ class StudioController {
         result.put("id", id);
         result.put("statement", original.statement());
         result.put("category", original.category());
+        result.put("collection", original.collection());
         result.put("duration", original.duration());
         result.put("tags", jdbc.sql("SELECT t.TagName FROM videotagtable vt JOIN tagtable t ON t.TagID=vt.TagID WHERE vt.VideoID=CAST(:id AS UNSIGNED) ORDER BY t.TagID")
                 .param("id", id).query(String.class).list());

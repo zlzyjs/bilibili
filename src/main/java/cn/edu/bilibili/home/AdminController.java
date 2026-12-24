@@ -83,6 +83,19 @@ class AdminController {
         a.put("IsSuperAdmin",access.superUser(uid)?1:0);return a;
     }
     @GetMapping("/me") Map<String,Object> me(HttpServletRequest r){var a=current(r);var ids=access.effective(a.get("UID"));a.put("permissionIds",ids);a.put("roles",db.queryForList("SELECT CAST(r.RoleID AS CHAR) RoleID,r.RoleName FROM userroletable ur JOIN roletable r USING(RoleID) WHERE ur.UID=? AND r.RoleStatus='active' ORDER BY r.RoleID",a.get("UID")));a.put("permissions",AdminPermissions.CATALOG.stream().filter(e->ids.contains(e.id())&&e.type().equals("page")).map(AdminPermissions.Entry::section).toList());a.put("categoryIds",access.categories(a.get("UID")));return a;}
+    @GetMapping("/personnel") List<Map<String,Object>> personnel(HttpServletRequest request){
+        access.requireSuper(access.current(request));
+        return db.queryForList("""
+                SELECT CAST(people.UID AS CHAR) value,COALESCE(NULLIF(u.Name,''),CONCAT('UID ',people.UID)) label
+                FROM (
+                    SELECT UID FROM userroletable
+                    UNION SELECT ReviewerUID FROM audittable WHERE ReviewerUID IS NOT NULL
+                    UNION SELECT HandlerUID FROM reporthandletable WHERE HandlerUID IS NOT NULL
+                    UNION SELECT OperatorUID FROM adminoperationlogview WHERE OperatorUID IS NOT NULL
+                ) people LEFT JOIN usertable u ON u.UID=people.UID
+                ORDER BY label COLLATE utf8mb4_zh_0900_as_cs,people.UID
+                """);
+    }
     @PostMapping("/logout") void logout(HttpServletRequest r){csrf(r);current(r);AdminOperationLogs.describe(r,"退出登录");r.getSession().invalidate();}
     private void allowed(Map<String,Object>a,String section){access.require(a.get("UID"),section,"");}
     private String allowedCategoryIds(Object uid){
@@ -95,11 +108,17 @@ class AdminController {
         String ids=allowedCategoryIds(uid);
         return ids.isEmpty()?" AND 1=0":" AND "+column+" IN ("+ids+")";
     }
-    private String reviewerScope(String status,String assignee,Object uid){
-        return access.superUser(uid)?"":" AND ("+status+"<>0 OR "+assignee+"="+uid+")";
+    private String reviewerScope(String assignee,Object uid){
+        return reviewerOwnerScope(assignee,access.recordOwner(uid,""));
+    }
+    private String reviewerOwnerScope(String assignee,String owner){
+        return owner.isEmpty()?"":" AND "+assignee+"="+owner;
     }
     private String reportHandlerScope(String alias,Object uid){
-        return access.superUser(uid)?"":" AND NOT EXISTS(SELECT 1 FROM reporttable task LEFT JOIN reporthandletable handler ON handler.ReportID=task.ReportID WHERE task.TargetType="+alias+".TargetType AND task.TargetID="+alias+".TargetID AND task.Status=0 AND (handler.HandlerUID IS NULL OR handler.HandlerUID<>"+uid+"))";
+        return reportOwnerScope(alias,access.recordOwner(uid,""));
+    }
+    private String reportOwnerScope(String alias,String owner){
+        return owner.isEmpty()?"":" AND EXISTS(SELECT 1 FROM reporthandletable handler WHERE handler.ReportID="+alias+".ReportID AND handler.HandlerUID="+owner+")";
     }
     private String videoScope(String column,Object uid){
         if(access.superUser(uid))return "";
@@ -128,6 +147,7 @@ class AdminController {
             HttpServletRequest request,jakarta.servlet.http.HttpServletResponse response) throws java.io.IOException {
         var admin=current(request);allowed(admin,section);
         if(!AuthController.validUid(id))throw fail(HttpStatus.BAD_REQUEST,"记录编号无效");
+        if(section.equals("videos")||section.equals("profiles"))access.requireAuditReviewer(admin.get("UID"),id,false);
         String sql=switch(section){
             case "videos" -> "SELECT p.CoverUrl,p.VideoContent,p.CategoryID FROM audittable a JOIN videopendingaudittable p ON p.PendingAuditID=a.TargetID WHERE a.TargetType=1 AND a.AuditID=?";
             case "profiles" -> "SELECT p.HeadUrl FROM audittable a JOIN userprofileaudittable p ON p.UserProfileAuditID=a.TargetID WHERE a.TargetType=0 AND a.AuditID=?";
@@ -136,6 +156,7 @@ class AdminController {
             case "report-users" -> "SELECT u.HeadUrl FROM reporttable r JOIN usertable u ON u.UID=r.TargetID WHERE r.TargetType=5 AND r.ReportID=?";
             default -> throw fail(HttpStatus.NOT_FOUND,"该模块没有媒体资源");
         };
+        if(section.equals("report-videos")||section.equals("report-users"))sql+=reportHandlerScope("r",admin.get("UID"));
         var rows=db.queryForList(sql,id);
         if(rows.isEmpty())throw fail(HttpStatus.NOT_FOUND,"记录不存在");
         if(section.equals("videos")||section.equals("report-videos"))requireCategory(admin.get("UID"),rows.get(0).get("CategoryID"));
@@ -158,6 +179,7 @@ class AdminController {
             @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate endDate,HttpServletRequest r){
         var a=current(r);allowed(a,section);Object adminUid=a.get("UID");String sql;
+        String recordOwner=access.recordOwner(adminUid,operator);
         switch(section){
             case "profile": sql="SELECT "+FIELDS+","+a.get("IsSuperAdmin")+" IsSuperAdmin,CONCAT(LEFT(Phone,3),'****',RIGHT(Phone,4)) Phone FROM usertable WHERE UID="+a.get("UID");break;
             case "logs":sql="SELECT CAST(l.OperationLogID AS CHAR) OperationLogID,CAST(l.OperatorUID AS CHAR) OperatorUID,l.OperatorName,l.OperationType,l.TargetType,l.OperationResult,l.OperationDescription,l.OperationTime FROM adminoperationlogview l WHERE "+(Integer.valueOf(1).equals(a.get("IsSuperAdmin"))?"1=1":"l.OperatorUID="+a.get("UID"));break;
@@ -165,19 +187,19 @@ class AdminController {
                     SELECT CAST(u.UID AS CHAR) UID,u.Name,u.Phone,u.AccountStatus,info.LevelName,u.RegistrationTime,
                            CASE WHEN u.AccountStatus='banned' THEN (
                                SELECT h.HandleReason FROM reporttable r JOIN reporthandletable h USING(ReportID)
-                               WHERE r.TargetType=5 AND r.TargetID=u.UID AND h.HandleResult=3
+                               WHERE r.TargetType=5 AND r.TargetID=u.UID AND h.HandleResult=3%s
                                ORDER BY h.HandleTime DESC,r.ReportID DESC LIMIT 1
                            ) END BanReason,
                            EXISTS(SELECT 1 FROM userroletable ur WHERE ur.UID=u.UID) IsAdmin
                     FROM usertable u LEFT JOIN userinfoview info ON info.UID=u.UID
-                    """;break;
+                    """.formatted(reportHandlerScope("r",adminUid));break;
             case "profiles":sql="""
                     SELECT CAST(p.AuditID AS CHAR) AuditID,p.AuditStatus,p.AuditReason,p.AuditTime,u.AccountStatus,
                            p.UserProfileAuditID,p.UID,p.Name,p.HeadUrl,p.Signature,p.SubmitTime,
                            CAST(p.ReviewerUID AS CHAR) ReviewerUID,reviewer.Name ReviewerName
                     FROM userauditview p JOIN usertable u ON u.UID=p.UID
                     LEFT JOIN usertable reviewer ON reviewer.UID=p.ReviewerUID WHERE 1=1
-                    """+reviewerScope("p.AuditStatus","p.ReviewerUID",adminUid);break;
+                    """+reviewerOwnerScope("p.ReviewerUID",recordOwner);break;
             case "videos":sql="""
                     SELECT CAST(a.AuditID AS CHAR) AuditID,a.AuditStatus,a.AuditReason,a.AuditTime,
                            v.VideoStatus,v.VisibleStatus,u.Name UploaderName,c.CategoryName CategoryTitle,
@@ -188,20 +210,20 @@ class AdminController {
                     LEFT JOIN videocategorytable c ON c.CategoryID=p.CategoryID
                     LEFT JOIN compilationtable co ON co.CompilationID=p.CompilationID
                     LEFT JOIN usertable reviewer ON reviewer.UID=a.ReviewerUID WHERE a.TargetType=1
-                    """+categoryScope("p.CategoryID",adminUid)+reviewerScope("a.AuditStatus","a.ReviewerUID",adminUid);break;
+                    """+categoryScope("p.CategoryID",adminUid)+reviewerOwnerScope("a.ReviewerUID",recordOwner);break;
             case "video-list":sql="""
                     SELECT CAST(v.VideoID AS CHAR) VideoID,v.VideoTitle,CAST(v.UID AS CHAR) UID,
                            u.Name UploaderName,CAST(v.CategoryID AS CHAR) CategoryID,c.CategoryName CategoryTitle,v.VideoStatus,v.VisibleStatus,
                            v.UploadTime,v.VideoDuration,v.VideoDescription,
                            CASE WHEN v.VideoStatus='removed' THEN (
                                SELECT h.HandleReason FROM reporttable r JOIN reporthandletable h USING(ReportID)
-                               WHERE r.TargetType=0 AND r.TargetID=v.VideoID AND h.HandleResult=2
+                               WHERE r.TargetType=0 AND r.TargetID=v.VideoID AND h.HandleResult=2%s
                                ORDER BY h.HandleTime DESC,r.ReportID DESC LIMIT 1
                            ) END RemovalReason
                     FROM videotable v JOIN usertable u ON u.UID=v.UID
                     LEFT JOIN videocategorytable c ON c.CategoryID=v.CategoryID
                     WHERE v.VideoStatus IN ('published','removed')
-                    """+categoryScope("v.CategoryID",adminUid);break;
+                    """.formatted(reportHandlerScope("r",adminUid))+categoryScope("v.CategoryID",adminUid);break;
             case "categories":sql="SELECT c.*,(SELECT COUNT(*) FROM videotable v WHERE v.CategoryID=c.CategoryID) VideoCount FROM videocategorytable c WHERE 1=1"+categoryScope("c.CategoryID",adminUid);break;
             case "report-types":sql=REPORT_TYPES;break;
             default:
@@ -213,7 +235,7 @@ class AdminController {
                     case 5 -> "CONCAT('/space/',r.TargetID)";
                     default -> "CONCAT('/video/',r.TargetID)";
                 };
-                // Classify the object after counting its complete history. A new report reopens it.
+                // Count only visible reports before classifying and paginating each object.
                 String statusFilter = switch(state) {
                     case "" -> "";
                     case "overdue" -> "HAVING SUM(Overdue)>0";
@@ -250,7 +272,7 @@ class AdminController {
                                     case "0" -> "SUM(Pending)";
                                     default -> "SUM(Amount)";
                                 }, AdminStatisticsController.OVERDUE_CUTOFF, target,
-                                (target==0?videoScope("p.TargetID",adminUid):"")+reportHandlerScope("p",adminUid),statusFilter);
+                                (target==0?videoScope("p.TargetID",adminUid):"")+reportOwnerScope("p",recordOwner),statusFilter);
         }
         // Get trusted column names from the fixed query; bind all user search values.
         var names=db.query("SELECT * FROM ("+sql+") records LIMIT 0",(org.springframework.jdbc.core.ResultSetExtractor<List<String>>) rs->{
@@ -337,7 +359,7 @@ class AdminController {
         };
         var result=db.queryForList("SELECT "+projection+filtered+" "+orderBy+" LIMIT 20 OFFSET "+offset,args.toArray());
         if(TARGETS.containsKey(section))for(var row:result)
-            row.putAll(reportHandler(row));
+            row.putAll(reportHandler(row,adminUid,recordOwner));
         if(TARGETS.containsKey(section)){
             if(section.equals("report-comments") || section.equals("report-replies"))
                 linkVisibleComments(result,section.equals("report-replies"),a.get("UID"));
@@ -349,17 +371,21 @@ class AdminController {
                         WHERE TargetType=?%s GROUP BY TargetID
                         HAVING COUNT(*)>100 AND SUM(Status=0)>0
                     ) queue
-                    """.formatted((TARGETS.get(section)==0?videoScope("TargetID",adminUid):"")+reportHandlerScope("reporttable",adminUid)),TARGETS.get(section));
+                    """.formatted((TARGETS.get(section)==0?videoScope("TargetID",adminUid):"")+reportOwnerScope("reporttable",recordOwner)),TARGETS.get(section));
             return Map.of("rows",result,"total",count,"page",page,"filters",filters,"urgent",urgent);
         }
         return Map.of("rows",result,"total",count,"page",page,"filters",filters);
     }
-    private Map<String,Object> reportHandler(Map<String,Object> row){
+    private Map<String,Object> reportHandler(Map<String,Object> row,Object adminUid){
+        return reportHandler(row,adminUid,access.recordOwner(adminUid,""));
+    }
+    private Map<String,Object> reportHandler(Map<String,Object> row,Object adminUid,String owner){
         var handlers=db.queryForList("""
                 SELECT CAST(h.HandlerUID AS CHAR) HandlerUID,u.Name HandlerName
                 FROM reporttable r JOIN reporthandletable h USING(ReportID)
                 LEFT JOIN usertable u ON u.UID=h.HandlerUID
                 WHERE r.TargetType=? AND r.TargetID=?
+                """+reportOwnerScope("r",owner)+"""
                 ORDER BY (r.Status=0) DESC,COALESCE(h.HandleTime,r.ReportTime) DESC,r.ReportID DESC LIMIT 1
                 """,row.get("TargetType"),row.get("TargetID"));
         return handlers.isEmpty()?Map.of():handlers.get(0);
@@ -425,7 +451,9 @@ class AdminController {
         requireCategory(admin.get("UID"),categoryId);
         String sql=switch(source){
             case "video"->"SELECT CoverUrl FROM videotable WHERE CategoryID=? AND VideoID=?";
-            case "pending"->"SELECT CoverUrl FROM videopendingaudittable WHERE CategoryID=? AND PendingAuditID=?";
+            case "pending"->"SELECT p.CoverUrl FROM videopendingaudittable p WHERE p.CategoryID=? AND p.PendingAuditID=?"
+                    +(access.superUser(admin.get("UID"))?"":" AND EXISTS(SELECT 1 FROM audittable a WHERE a.TargetType=1 AND a.TargetID=p.PendingAuditID"
+                    +reviewerScope("a.ReviewerUID",admin.get("UID"))+")");
             default->throw fail(HttpStatus.BAD_REQUEST,"记录类型无效");
         };
         String path=scalar(sql,categoryId,entryId);
@@ -490,6 +518,7 @@ class AdminController {
             throw fail(HttpStatus.BAD_REQUEST,"无效的举报对象或状态");
         var admin=current(request);allowed(admin,section);
         access.requireReportHandler(admin.get("UID"),type,targetId);
+        String recordOwner=access.recordOwner(admin.get("UID"),AdminAccess.requestedOperator(request));
         if(section.equals("report-videos"))requireCategory(admin.get("UID"),scalar("SELECT CategoryID FROM videotable WHERE VideoID=?",targetId));
         String filter = switch (state) {
             case "" -> "";
@@ -501,7 +530,7 @@ class AdminController {
                        r.DetailedDescription,r.ReportTime,r.Status
                 FROM userreportrecordview r
                 WHERE r.TargetType=? AND r.TargetID=CAST(? AS UNSIGNED) AND (?='' OR r.ReportTypeName=?)
-                """+filter+" ORDER BY r.ReportTime DESC,r.ReportID DESC LIMIT 11 OFFSET ?",
+                """+filter+reportOwnerScope("r",recordOwner)+" ORDER BY r.ReportTime DESC,r.ReportID DESC LIMIT 11 OFFSET ?",
                 type,targetId,reasonName,reasonName,Math.max(0L,(long)page-1)*10);
         return Map.of("rows",rows.subList(0,Math.min(10,rows.size())),"hasMore",rows.size()>10);
     }
@@ -513,6 +542,7 @@ class AdminController {
         if(type==null || !AuthController.validUid(targetId)) throw fail(HttpStatus.BAD_REQUEST,"无效的举报对象");
         var admin=current(request);allowed(admin,section);
         access.requireReportHandler(admin.get("UID"),type,targetId);
+        String recordOwner=access.recordOwner(admin.get("UID"),AdminAccess.requestedOperator(request));
         if(section.equals("report-videos"))requireCategory(admin.get("UID"),scalar("SELECT CategoryID FROM videotable WHERE VideoID=?",targetId));
         // No batch ID is stored. Summarize matching decisions per day before pagination.
         var rows=db.queryForList("""
@@ -521,6 +551,7 @@ class AdminController {
                        MIN(r.HandleTime) FirstHandleTime,MAX(r.HandleTime) HandleTime
                 FROM userreportrecordview r
                 WHERE r.TargetType=? AND r.TargetID=CAST(? AS UNSIGNED) AND r.Status=1 AND r.HandleResult IS NOT NULL
+                """+reportOwnerScope("r",recordOwner)+"""
                 GROUP BY DATE(r.HandleTime),r.HandlerUID,r.HandleResult,CAST(r.HandleReason AS BINARY)
                 ORDER BY MAX(r.HandleTime) DESC,MAX(r.ReportID) DESC LIMIT 11 OFFSET ?
                 """,type,targetId,Math.max(0L,(long)page-1)*10);

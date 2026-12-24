@@ -68,7 +68,7 @@
     return cell;
   }
 
-  function queueMetric(title, entries, overdue = false) {
+  function queueMetric(title, entries, overdue = false, operator = '') {
     const total = entries.reduce((sum, entry) => sum + entry.count, 0);
     const cell = metric(title, total);
     if (overdue) {
@@ -86,6 +86,7 @@
       row.append(element('strong', format.format(count)));
       if (enabled) {
         row.href = '/admin/' + queue + '?state=' + (overdue ? 'overdue' : '0');
+        if (operator) row.href += '&operator=' + encodeURIComponent(operator);
       } else {
         row.setAttribute('aria-disabled', 'true');
         row.title = queue ? '暂无相关待办' : '无该分类处理权限';
@@ -489,7 +490,8 @@
     root.replaceChildren(profile);
   }
 
-  window.AdminStatistics = function (root, api, pendingSection, updateReportAlert) {
+  window.AdminStatistics = function (root, api, pendingSection, updateReportAlert, personnel = {}) {
+    root.querySelectorAll('.personnel-native').forEach(control=>control.personnelPicker?.dispose());
     const form = element('form', null, 'statistics-filters');
     const now = new Date();
     const today = date.format(now);
@@ -513,7 +515,18 @@
     groupLabel.append(group);
     const refresh = element('button', '查询', 'primary');
     refresh.type = 'submit';
-    form.append(groupLabel, refresh);
+    form.append(groupLabel);
+    const operator = select({ '': '全部管理员' }, '按管理员筛选');
+    operator.className = 'statistics-personnel';
+    operator.title = '筛选实时待办、审核及举报处理数据';
+    operator.value = '';
+    operator.dataset.currentUid = String(personnel.currentUid || '');
+    if (personnel.enabled) {
+      const label = element('label', '人员');label.append(operator);form.append(label);
+      window.AdminPersonnelPicker?.(operator);
+      operator.onchange = () => { personnel.onchange?.(operator.value);loadLive();load(); };
+    }
+    form.append(refresh);
 
     const status = element('p', null, 'statistics-status');
     status.setAttribute('role', 'status');
@@ -699,12 +712,16 @@
     let lastLive = '';
     async function loadLive() {
       if (liveRefresh.disabled) return;
+      const selectedOperator = operator.value;
       liveRefresh.disabled = true;
       liveStatus.textContent = '更新中…';
       try {
-        const current = await api('statistics/live');
-        if (!grid.isConnected) return;
+        const current = await api('statistics/live'+(selectedOperator?'?operator='+encodeURIComponent(selectedOperator):''));
+        if (!grid.isConnected || selectedOperator !== operator.value) return;
         const {pending,reports} = current;
+        liveHead.querySelector('h2').textContent = current.personal ? '我的实时待办' : current.operator ? '所选管理员的实时待办' : '实时待办';
+        reportPanel.card.querySelector('header p').textContent = current.personal
+          ? '分配给我的当前积压 · 视频限授权分区 · 按举报对象分类' : current.operator ? '所选管理员的当前积压 · 按举报对象分类' : '当前积压 · 按举报对象分类';
         updateReportAlert?.(reports);
         function pendingMetric(key,label,count) {
           const cell = metric(label,count);
@@ -712,6 +729,7 @@
           if (section) {
             const link = element('a','处理 →','statistics-go');
             link.href = '/admin/'+section+'?state=0';
+            if(selectedOperator)link.href+='&operator='+encodeURIComponent(selectedOperator);
             link.setAttribute('aria-label','前往'+label);
             cell.querySelector('.statistics-metric-label').append(link);
           }
@@ -723,14 +741,14 @@
           pendingMetric('profiles','待审资料',pending.profiles),
           queueMetric('待处理举报', reportTypes.map(([type, label, color]) => ({
             label: label + '举报', color, count: counts.get(type) || 0, queue: pendingSection('reportType', type)
-          }))),
+          })), false, selectedOperator),
           queueMetric('超时待处理', [
             { label: '视频审核', color: '#389be2', count: pending.overdueVideos, queue: pendingSection('videos') },
             { label: '资料审核', color: '#29b697', count: pending.overdueProfiles, queue: pendingSection('profiles') },
             ...reportTypes.map(([type, label, color]) => ({
               label: label + '举报', color, count: overdue.get(type) || 0, queue: pendingSection('reportType', type)
             }))
-          ], true));
+          ], true, selectedOperator));
         distribution(reportPanel.body, '待处理总计', reportTypes.map(([type, label, color, activeColor]) => ({
           label, color, activeColor, count: counts.get(type) || 0, unit: '件', suffix: '举报'
         })));
@@ -739,6 +757,7 @@
           if (!queue) return;
           const link = element('a');
           link.href = '/admin/'+queue+'?state=0';
+          if(selectedOperator)link.href+='&operator='+encodeURIComponent(selectedOperator);
           link.className = 'stats-report-link';
           link.textContent = node.childNodes[0].textContent;
           node.childNodes[0].replaceWith(link);
@@ -746,9 +765,13 @@
         lastLive = stamp();
         liveStatus.textContent = '不受日期筛选影响 · '+lastLive+' 更新';
       } catch (error) {
+        if(selectedOperator !== operator.value)return;
         liveStatus.textContent = '待办更新失败，请重试'+(lastLive ? ' · 保留 '+lastLive+' 数据' : '');
         if (!lastLive) reportPanel.body.textContent = '待办暂不可用，请刷新待办';
-      } finally { liveRefresh.disabled = false; }
+      } finally {
+        liveRefresh.disabled = false;
+        if(grid.isConnected && selectedOperator !== operator.value)loadLive();
+      }
     }
     const timer = setInterval(() => {
       if (!grid.isConnected) clearInterval(timer);
@@ -1042,9 +1065,22 @@
       status.textContent='正在读取统计数据… '+lastSuccess;
       try {
         const query={start:from,end:to,group:granularity};
+        if(personnel.enabled && operator.value)query.operator=operator.value;
         const next=await api('statistics/dashboard?'+new URLSearchParams(query));
         if (!grid.isConnected) return;
         data=next;
+        const personal = data.insights.personal;
+        const selected = Boolean(data.insights.operator);
+        auditHeading.textContent = personal ? '我的审核治理' : selected ? '所选管理员的审核治理' : '审核治理';
+        processingPanel.card.querySelector('header p').textContent = personal
+          ? '仅本人负责的记录 · 视频限授权分区 · 按审核完成、举报提交或处理日期汇总'
+          : selected ? '仅所选管理员负责的记录 · 按审核完成、举报提交或处理日期汇总' : '按审核完成、举报提交或处理日期汇总';
+        auditEfficiency.card.querySelector('header p').textContent = personal
+          ? '仅本人负责的资料审核及授权分区视频审核，耗时仅统计有提交时间的已完成记录。'
+          : selected ? '仅所选管理员负责的视频与资料审核，耗时仅统计有提交时间的已完成记录。' : '包含视频与资料审核，耗时仅统计有提交时间的已完成记录。';
+        reportEfficiency.card.querySelector('header p').textContent = personal
+          ? '仅本人负责的举报 · 视频限授权分区 · 新增按举报时间，已处理按处理时间统计。'
+          : selected ? '仅所选管理员负责的举报 · 新增按举报时间，已处理按处理时间统计。' : '新增按举报时间统计，已处理按处理时间统计。';
         applied=query;
         rankCache.clear();
         rankCache.set('plays', data.popular);
@@ -1069,7 +1105,26 @@
       }
     }
     form.onsubmit = event => {event.preventDefault();load();};
-    loadLive();
-    load();
+    async function initialize() {
+      refresh.disabled=liveRefresh.disabled=true;
+      try {
+        if(personnel.enabled) {
+          const options=await personnel.load();
+          if(!grid.isConnected)return;
+          for(const item of options){
+            const option=element('option',item.label+'（UID '+item.value+'）');option.value=item.value;operator.append(option);
+          }
+          const selected=personnel.operator||'';
+          if(selected&&!options.some(item=>String(item.value)===selected)){
+            const option=element('option','UID '+selected);option.value=selected;operator.append(option);
+          }
+          operator.value=selected;
+          operator.personnelPicker?.sync();
+        }
+      }catch(error){status.dataset.error='true';status.textContent='人员列表读取失败，请重新进入统计大屏。';return;}
+      finally{refresh.disabled=liveRefresh.disabled=false;}
+      loadLive();load();
+    }
+    initialize();
   };
 })();

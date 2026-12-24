@@ -153,8 +153,9 @@ class VideoController {
     }
 
     @GetMapping("/popular/must-watch")
-    PopularIssue popularMustWatch() {
-        return new PopularIssue(null, catalog.mustWatch().stream().map(this::popularCard).toList());
+    ResponseEntity<PopularIssue> popularMustWatch() {
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(new PopularIssue(null, catalog.mustWatch().stream().map(this::popularCard).toList()));
     }
 
     private PopularIssue popularIssue(String kind, String categoryId, int limit) {
@@ -257,6 +258,11 @@ class VideoController {
         var member = auth.currentMember(request);
         String path = catalog.compilationCover(id, member == null ? null : member.uid());
         if (path == null || path.isBlank()) throw new ResponseStatusException(NOT_FOUND);
+        if (MysqlVideoCatalog.DEFAULT_COMPILATION_COVER.equals(path)) {
+            return ResponseEntity.ok().contentType(MediaType.parseMediaType("image/svg+xml"))
+                    .cacheControl(org.springframework.http.CacheControl.noStore())
+                    .body(new org.springframework.core.io.ClassPathResource("static/" + path));
+        }
         boolean custom = path.contains("/compilation_covers/");
         return image(path, custom ? "compilation_covers/" : "covers/");
     }

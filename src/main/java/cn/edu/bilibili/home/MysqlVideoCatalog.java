@@ -6,11 +6,14 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Repository;
 
 @Repository
 class MysqlVideoCatalog {
+    static final String DEFAULT_COMPILATION_COVER = "assets/collection-default.svg";
+    static boolean customCompilationCover(String path) {
+        return path != null && !path.isBlank() && !DEFAULT_COMPILATION_COVER.equals(path);
+    }
     private static final String VIDEO_SELECT = """
             SELECT v.VideoID, v.VideoTitle, v.VideoDescription, v.Statement, u.UID, u.Name, v.CategoryID, c.CategoryName,
                    v.VideoDuration, COALESCE(p.PlayCount, 0) AS Plays, v.UploadTime,
@@ -31,9 +34,15 @@ class MysqlVideoCatalog {
             FROM videotagtable vt JOIN tagtable t ON t.TagID = vt.TagID
             """;
     private final JdbcClient jdbc;
+    private final MustWatchStore mustWatchStore;
 
     MysqlVideoCatalog(JdbcClient jdbc) {
+        this(jdbc, new MustWatchStore());
+    }
+    @org.springframework.beans.factory.annotation.Autowired
+    MysqlVideoCatalog(JdbcClient jdbc, MustWatchStore mustWatchStore) {
         this.jdbc = jdbc;
+        this.mustWatchStore = mustWatchStore;
     }
 
     List<Category> categories() {
@@ -191,7 +200,7 @@ class MysqlVideoCatalog {
                 .query((rs, row) -> new Compilation(rs.getString("CompilationID"),
                         rs.getString("CompilationTitle"), rs.getLong("Videos"),
                         rs.getString("CompilationDescription"), "/api/collections/" + rs.getString("CompilationID") + "/cover",
-                        rs.getString("CoverUrl") != null && !rs.getString("CoverUrl").isBlank())).list();
+                        customCompilationCover(rs.getString("CoverUrl")))).list();
     }
 
     List<String> tags(String id) {
@@ -334,8 +343,9 @@ class MysqlVideoCatalog {
 
     List<PopularEntry> mustWatch() {
         var items = new java.util.ArrayList<PopularEntry>();
-        for (int i = 0; i < MUST_WATCH.size(); i++) {
-            var pick = MUST_WATCH.get(i);
+        var picks = mustWatchStore.snapshot().picks();
+        for (int i = 0; i < picks.size(); i++) {
+            var pick = picks.get(i);
             long position = i + 1;
             findVideo(pick.videoId()).ifPresent(video -> items.add(new PopularEntry(video, null, position, pick.reason())));
         }
@@ -343,7 +353,7 @@ class MysqlVideoCatalog {
     }
 
     boolean isMustWatch(String videoId) {
-        return MUST_WATCH.stream().anyMatch(pick -> pick.videoId().equals(videoId));
+        return mustWatchStore.snapshot().picks().stream().anyMatch(pick -> pick.videoId().equals(videoId));
     }
 
     Long bestSiteRank(String videoId, int limit) {
@@ -364,22 +374,6 @@ class MysqlVideoCatalog {
                 SELECT COALESCE(MIN(Position), 0) FROM positions WHERE Position <= :limit
                 """).param("id", videoId).param("limit", limit).query(Long.class).single();
         return position == 0 ? null : position;
-    }
-
-    private record MustWatchPick(String videoId, String reason) {}
-
-    private static final List<MustWatchPick> MUST_WATCH = loadMustWatch();
-
-    private static List<MustWatchPick> loadMustWatch() {
-        try (var input = new ClassPathResource("must-watch.txt").getInputStream();
-             var reader = new java.io.BufferedReader(new java.io.InputStreamReader(input, java.nio.charset.StandardCharsets.UTF_8))) {
-            return reader.lines().filter(line -> !line.isBlank() && !line.startsWith("#"))
-                    .map(line -> line.split("\\|", 2))
-                    .map(parts -> new MustWatchPick(parts[0], parts[1]))
-                    .toList();
-        } catch (java.io.IOException error) {
-            throw new java.io.UncheckedIOException("Could not load the fixed must-watch list", error);
-        }
     }
 
     record PopularEntry(Video video, java.math.BigDecimal score, long position, String reason) {}
@@ -571,15 +565,20 @@ class MysqlVideoCatalog {
 
     String compilationCover(String id, String viewer) {
         return jdbc.sql("""
-                SELECT COALESCE(NULLIF(TRIM(c.CoverUrl), ''),
-                    (SELECT v.CoverUrl FROM videotable v WHERE v.CompilationID=c.CompilationID
-                      AND v.UID=c.UID AND v.VideoStatus='published' AND v.VisibleStatus='public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1)
-                     ORDER BY v.VideoID LIMIT 1)) AS Cover
+                SELECT COALESCE(NULLIF(NULLIF(TRIM(c.CoverUrl), ''), :defaultCover),
+                    (SELECT firstCover.CoverUrl FROM videotable firstCover WHERE firstCover.VideoID=(
+                        SELECT MIN(v.VideoID) FROM videotable v WHERE v.CompilationID=c.CompilationID
+                          AND v.UID=c.UID AND v.VideoStatus='published' AND v.VisibleStatus='public'
+                          AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a
+                            ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID
+                            WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1)
+                    )), :defaultCover) AS Cover
                 FROM compilationtable c WHERE c.CompilationID=CAST(:id AS UNSIGNED)
                   AND (c.UID=CAST(:viewer AS UNSIGNED) OR EXISTS
                     (SELECT 1 FROM videotable v WHERE v.CompilationID=c.CompilationID AND v.UID=c.UID
                        AND v.VideoStatus='published' AND v.VisibleStatus='public' AND EXISTS (SELECT 1 FROM videopendingaudittable approved_p JOIN audittable approved_a ON approved_a.TargetType=1 AND approved_a.TargetID=approved_p.PendingAuditID WHERE approved_p.VideoID=v.VideoID AND approved_a.AuditStatus=1)))
                 """).param("id", id).param("viewer", viewer, java.sql.Types.VARCHAR)
+                .param("defaultCover", DEFAULT_COMPILATION_COVER)
                 .query((rs, row) -> rs.getString("Cover")).list().stream().filter(java.util.Objects::nonNull)
                 .findFirst().orElse(null);
     }

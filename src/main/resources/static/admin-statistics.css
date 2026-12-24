@@ -29,6 +29,7 @@
 .statistics-overview h2 { font-size: 18px; }
 .statistics-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .statistics-filters label { display: grid; gap: 4px; color: var(--stats-muted); font-size: 12px; }
+.statistics-filters .statistics-personnel { width:220px; text-overflow:ellipsis; }
 #admin-statistics input, #admin-statistics select {
   min-width: 0;
   max-width: 100%;

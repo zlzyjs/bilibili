@@ -908,7 +908,8 @@ class InteractionController {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     MysqlVideoCatalog.Compilation createCollection(@RequestBody CollectionDraft input, HttpServletRequest request) {
         var member = write(request, "视频合集", "Lv2");
-        return createCollection(input, member.uid(), null);
+        return createCollection(input, member.uid(), null, "upload".equals(request.getParameter("source"))
+                ? MysqlVideoCatalog.DEFAULT_COMPILATION_COVER : null);
     }
 
     @PostMapping(path = "/me/collections", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -919,9 +920,13 @@ class InteractionController {
     }
 
     private MysqlVideoCatalog.Compilation createCollection(CollectionDraft input, String uid, MultipartFile image) {
+        return createCollection(input, uid, image, null);
+    }
+
+    private MysqlVideoCatalog.Compilation createCollection(CollectionDraft input, String uid, MultipartFile image, String defaultCover) {
         String title = content(input.title(), 100);
         String description = collectionDescription(input.description());
-        String cover = storeCover("compilation_covers", uid, image);
+        String cover = image == null ? defaultCover : storeCover("compilation_covers", uid, image);
         var keys = new org.springframework.jdbc.support.GeneratedKeyHolder();
         var insert = jdbc.sql("""
                 INSERT INTO compilationtable (UID, CompilationTitle, CompilationDescription, CoverUrl)
@@ -933,7 +938,7 @@ class InteractionController {
         String id = keys.getKey().toString();
         int added = input.videoIds() == null || input.videoIds().isEmpty()
                 ? 0 : addCollectionVideos(id, uid, input.videoIds());
-        return new MysqlVideoCatalog.Compilation(id, title, added, description, "/api/collections/" + id + "/cover", cover != null);
+        return new MysqlVideoCatalog.Compilation(id, title, added, description, "/api/collections/" + id + "/cover", MysqlVideoCatalog.customCompilationCover(cover));
     }
 
     @GetMapping("/me/collections/available-videos")

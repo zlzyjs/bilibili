@@ -682,7 +682,7 @@ async function joinManuscriptCollection() {
       if (!dialog.isConnected) return;
       const button = addChoice(created.id, created.title);
       creating = false; backToJoin(); choose(created.id, created.title, button);
-      const toast = group('studio-collection-toast', node('span', 'studio-collection-toast-icon', '✓'), node('span', '', '合集创建成功'));
+      const toast = group('studio-collection-toast', node('span', '', '合集创建成功'));
       toast.setAttribute('role', 'status'); toast.setAttribute('popover', 'manual');
       document.body.append(toast);
       if (toast.showPopover) toast.showPopover();

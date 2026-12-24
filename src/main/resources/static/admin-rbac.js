@@ -29,6 +29,7 @@ window.AdminRoles = async function(root, section, api, notice, isCurrent=()=>tru
         if(enabled)members.push(input);
         inputs.set(entry.id,input);
         label.append(input,el('span',entry.name));
+        if(entry.type==='action'&&entry.superOnly)label.append(el('small','仅超级管理员','rbac-muted'));
         host.append(label);
         return input;
       }

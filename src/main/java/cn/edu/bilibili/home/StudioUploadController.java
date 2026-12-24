@@ -122,6 +122,8 @@ class StudioUploadController {
                 || !("public".equals(visibility) || "private".equals(visibility)) || !token.matches("[a-f0-9]{32}")) {
             throw invalid("请检查标题、分区、创作声明和可见范围");
         }
+        String collection = selectedCollection(account.uid(), body.getParameter("collection"),
+                original == null ? null : original.collection());
         var video = body.getFile("video");
         var cover = body.getFile("cover");
         boolean ossVideo = "true".equals(field(body, "ossVideo"));
@@ -144,12 +146,22 @@ class StudioUploadController {
                 }
                 stage.accept("正在校验视频");
                 return submit(account.uid(), null, copiedCover, videoKey, coverKey, title, description,
-                        category, Integer.parseInt(statement), visibility, tags, editId, original, ossVideo, lock, stage).get("id");
+                        category, collection, Integer.parseInt(statement), visibility, tags, editId, original, ossVideo, lock, stage).get("id");
             });
             return Map.of("task", token);
         }
-        return submit(account.uid(), video, cover, videoKey, coverKey, title, description, category,
+        return submit(account.uid(), video, cover, videoKey, coverKey, title, description, category, collection,
                 Integer.parseInt(statement), visibility, tags, editId, original, ossVideo, lock, stage -> {});
+    }
+
+    String selectedCollection(String uid, String requested, String fallback) {
+        String collection = requested == null ? fallback : requested.strip();
+        if (collection == null || collection.isEmpty()) return null;
+        if (!AuthController.validUid(collection)) throw invalid("请选择有效的合集");
+        Integer owned = jdbc.queryForObject("SELECT COUNT(*) FROM compilationtable WHERE CompilationID=CAST(? AS UNSIGNED) AND UID=CAST(? AS UNSIGNED)",
+                Integer.class, collection, uid);
+        if (owned == null || owned == 0) throw invalid("合集不存在或不属于当前账号，请重新选择");
+        return collection;
     }
 
     @GetMapping("/upload/{token}/submission")
@@ -164,7 +176,7 @@ class StudioUploadController {
     }
 
     private Map<String, String> submit(String uid, MultipartFile video, MultipartFile cover, String videoKey,
-            String coverKey, String title, String description, String category, int statement,
+            String coverKey, String title, String description, String category, String collection, int statement,
             String visibility, String tags, String editId, StudioController.OwnedVideo original, boolean ossVideo, String lock,
             java.util.function.Consumer<String> stage) {
         return jdbc.execute((ConnectionCallback<Map<String, String>>) connection -> {
@@ -179,7 +191,7 @@ class StudioUploadController {
                 String existing = receipt(session, uid, oss.reference(videoKey), videoKey);
                 if (existing != null) return Map.of("id", existing);
                 return uploadAndSubmit(session, uid, video, cover, videoKey, coverKey,
-                        title, description, category, statement, visibility, tags, editId, original, ossVideo, stage);
+                        title, description, category, collection, statement, visibility, tags, editId, original, ossVideo, stage);
             } finally {
                 session.sql("SELECT RELEASE_LOCK(:lock)").param("lock", lock).query(Integer.class).optional();
             }
@@ -211,7 +223,7 @@ class StudioUploadController {
 
     private Map<String, String> uploadAndSubmit(JdbcClient session, String uid, MultipartFile video,
             MultipartFile cover, String videoKey, String coverKey, String title, String description,
-            String category, int statement, String visibility, String tags, String editId, StudioController.OwnedVideo original, boolean ossVideo,
+            String category, String collection, int statement, String visibility, String tags, String editId, StudioController.OwnedVideo original, boolean ossVideo,
             java.util.function.Consumer<String> stage) {
         Path directory = null;
         Path videoFile = null;
@@ -243,7 +255,7 @@ class StudioUploadController {
                 CALL sp_submit_video_audit_with_tags(:uid,:editId,:title,:description,:cover,:video,
                     :statement,:category,:collection,:duration,:visibility,:tags)
                 """).param("uid", uid).param("editId", editId.isEmpty() ? null : editId, java.sql.Types.VARCHAR)
-                    .param("collection", original == null ? null : original.collection(), java.sql.Types.VARCHAR)
+                    .param("collection", collection, java.sql.Types.VARCHAR)
                     .param("title", title).param("description", description)
                     .param("cover", coverPath).param("video", videoPath).param("statement", statement)
                     .param("category", category).param("duration", duration).param("visibility", visibility)
