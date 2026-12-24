@@ -296,16 +296,16 @@
           }
           close();
           if (!sent.size) {
-            status.textContent = '发送失败，请查看收件人列表';
-            renderThreads();
-            updateForwardControls();
+            centerToast('转发失败');
+            setTimeout(() => location.replace('/video/' + encodeURIComponent(videoToForward)), 1000);
             return;
           }
           if (selected.size) {
-            try { sessionStorage.setItem('mc-forward-result', '已转发给 ' + sent.size + ' 人，部分发送失败'); } catch {}
+            centerToast('部分转发成功');
+            setTimeout(() => { location.href = url('chat'); }, 1000);
+            return;
           }
-          const destination = sent.size === 1 ? { uid: sent.values().next().value } : {};
-          location.href = url('chat', destination);
+          location.href = url('chat');
         }, 'mc-dialog-ok');
         dialog.addEventListener('cancel', event => { if (confirm.disabled) event.preventDefault(); });
         actions.append(cancel, confirm);
