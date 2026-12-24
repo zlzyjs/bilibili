@@ -266,7 +266,7 @@
     try {
       const result = await apiRequest('/api/wallet', '/purchases', {
         method: 'POST',
-        body: { amount },
+        body: { amount, validated: true },
         fallback: '充值失败，请稍后重试'
       });
       msg.className = 'wallet-pay-msg';

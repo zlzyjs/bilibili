@@ -121,7 +121,10 @@ class WalletController {
         if (!"Lv2".equals(member.level())) {
             throw new ResponseStatusException(FORBIDDEN, "Lv2 账号才可购买B币");
         }
-        BigDecimal raw = input == null ? null : input.amount();
+        if (input == null || !Boolean.TRUE.equals(input.validated())) {
+            throw new ResponseStatusException(BAD_REQUEST, "页面版本已更新，请按 Ctrl+F5 刷新后重试");
+        }
+        BigDecimal raw = input.amount();
         if (raw == null || raw.stripTrailingZeros().scale() > 0
                 || raw.compareTo(BigDecimal.ONE) < 0 || raw.compareTo(MAX_PURCHASE) > 0) {
             throw new ResponseStatusException(BAD_REQUEST, "只能输入1到5000的整数");
@@ -185,7 +188,7 @@ class WalletController {
     record ConsumptionRow(String orderNo, String productName, BigDecimal paymentAmount,
                           BigDecimal bcoinAmount, Integer status, LocalDateTime consumptionTime) {}
 
-    record PurchaseInput(BigDecimal amount) {}
+    record PurchaseInput(BigDecimal amount, Boolean validated) {}
 
     record PurchaseResult(String orderNo, BigDecimal bcoins) {}
 }
