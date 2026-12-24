@@ -206,6 +206,7 @@ class AdminController {
                 // Classify the object after counting its complete history. A new report reopens it.
                 String statusFilter = switch(state) {
                     case "" -> "";
+                    case "overdue" -> "HAVING SUM(Overdue)>0";
                     case "0" -> "HAVING SUM(Pending)>0";
                     case "1" -> "HAVING SUM(Pending)=0";
                     default -> throw fail(HttpStatus.BAD_REQUEST,"无效的举报状态");
@@ -213,14 +214,15 @@ class AdminController {
                 sql="""
                         SELECT CAST(COALESCE(MAX(PendingID), MAX(LastID)) AS CHAR) ReportID,
                                CAST(r.TargetID AS CHAR) TargetID, r.TargetType, (%s) TargetContent, (%s) ContentUrl, (%s) TargetState,
-                               SUM(Amount) TotalCount, SUM(Pending) PendingCount,
+                               SUM(Amount) TotalCount, SUM(Pending) PendingCount, SUM(Overdue) OverdueCount,
                                CASE WHEN SUM(Pending)=0 THEN MAX(LastHandled) END HandleTime,
                                %s ReportCount,
-                               JSON_ARRAYAGG(JSON_OBJECT('name',ReportTypeName,'count',Amount,'pending',Pending)) TypeCounts,
+                               JSON_ARRAYAGG(JSON_OBJECT('name',ReportTypeName,'count',Amount,'pending',Pending,'overdue',Overdue)) TypeCounts,
                                MIN(FirstTime) ReportTime, MIN(FirstPending) PendingSubmitTime,
                                IF(SUM(Pending)>0,0,1) Status
                         FROM (
                             SELECT p.TargetID,p.TargetType,t.ReportTypeName,COUNT(*) Amount,
+                                   SUM(IF(p.Status=0 AND p.ReportTime < %s,1,0)) Overdue,
                                    SUM(p.Status=0) Pending, MAX(IF(p.Status=1,h.HandleTime,NULL)) LastHandled,
                                    MAX(IF(p.Status=0,p.ReportID,NULL)) PendingID, MAX(p.ReportID) LastID,
                                    MIN(p.ReportTime) FirstTime, MIN(CASE WHEN p.Status=0 THEN p.ReportTime END) FirstPending
@@ -231,7 +233,11 @@ class AdminController {
                         ) r
                         GROUP BY r.TargetType,r.TargetID %s
                         """.formatted(content,source,ReportModeration.target(target).selectState("r.TargetID"),
-                                state.equals("0")?"SUM(Pending)":"SUM(Amount)",target,
+                                switch (state) {
+                                    case "overdue" -> "SUM(Overdue)";
+                                    case "0" -> "SUM(Pending)";
+                                    default -> "SUM(Amount)";
+                                }, AdminStatisticsController.OVERDUE_CUTOFF, target,
                                 target==0?videoScope("p.TargetID",adminUid):"",statusFilter);
         }
         // Get trusted column names from the fixed query; bind all user search values.
@@ -258,7 +264,9 @@ class AdminController {
             filtered+=" AND records."+key+"=?";
             args.add(record);
         }
-        if(!state.isEmpty()&&!stateKey.isEmpty()){filtered+=" AND `"+stateKey+"`=?";args.add(state);}
+        if ("overdue".equals(state) && "AuditStatus".equals(stateKey)) {
+            filtered+=" AND records.AuditStatus=0 AND records.SubmitTime < "+AdminStatisticsController.OVERDUE_CUTOFF;
+        } else if(!state.isEmpty()&&!stateKey.isEmpty()){filtered+=" AND `"+stateKey+"`=?";args.add(state);}
         if(TARGETS.containsKey(section)){
             filtered+=switch(urgency){
                 case "" -> "";
@@ -450,11 +458,15 @@ class AdminController {
             @RequestParam(defaultValue="") String state, @RequestParam(defaultValue="1") int page,
             @RequestParam(defaultValue="") String reasonName, HttpServletRequest request) {
         Integer type = TARGETS.get(section);
-        if (type == null || !AuthController.validUid(targetId) || !Set.of("","0","1").contains(state))
+        if (type == null || !AuthController.validUid(targetId) || !Set.of("","0","1","overdue").contains(state))
             throw fail(HttpStatus.BAD_REQUEST,"无效的举报对象或状态");
         var admin=current(request);allowed(admin,section);
         if(section.equals("report-videos"))requireCategory(admin.get("UID"),scalar("SELECT CategoryID FROM videotable WHERE VideoID=?",targetId));
-        String filter = state.isEmpty() ? "" : " AND r.Status="+state;
+        String filter = switch (state) {
+            case "" -> "";
+            case "overdue" -> " AND r.Status=0 AND r.ReportTime < " + AdminStatisticsController.OVERDUE_CUTOFF;
+            default -> " AND r.Status="+state;
+        };
         var rows = db.queryForList("""
                 SELECT CAST(r.ReportID AS CHAR) ReportID,CAST(r.ReporterUID AS CHAR) ReporterUID,r.ReporterName,r.ReportTypeName,
                        r.DetailedDescription,r.ReportTime,r.Status

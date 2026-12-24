@@ -169,8 +169,9 @@
 .danmaku-input button:first-child { justify-content: flex-start; }
 .danmaku-input em { color: #00aeec; font-style: normal; }
 .danmaku-input .danmaku-login { min-inline-size: 0; overflow: hidden; }
-.danmaku-input #danmaku-quiz { flex: 1; justify-content: flex-start; }
-#danmaku-quiz span { overflow: hidden; text-overflow: ellipsis; }
+.danmaku-input :is(#danmaku-quiz, #danmaku-level-lock) { flex: 1; justify-content: flex-start; }
+:is(#danmaku-quiz, #danmaku-level-lock) span { overflow: hidden; text-overflow: ellipsis; }
+.danmaku-input #danmaku-level-lock { color: #9499a0; cursor: not-allowed; }
 #danmaku-quiz em { flex: none; }
 #danmaku-quiz:hover em { text-decoration: underline; }
 .danmaku-input #danmaku-guest-send:disabled {
@@ -679,6 +680,19 @@ body:has(.watch-layout:not([hidden])) .layout { max-width: 2440px; width: 84%; m
 .dm-like-count { align-self: flex-start; font-size: clamp(11px, 1.4cqw, 18px); line-height: 1; font-variant-numeric: tabular-nums; }
 .sender-tooltip { position: fixed; z-index: 1100; transform: translate(-50%, -100%); border-radius: 2px; padding: 8px 10px; background: #000; color: #fff; font-size: 13px; line-height: 1.4; pointer-events: none; white-space: nowrap; }
 .danmaku-panel { position: relative; }
+#dm-list-delete:not([hidden]) {
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px;
+  width:calc((100% - 30px)/4); height:52px; padding:0; background:none;
+  border:0; border-bottom:1px solid #e3e5e7; font-size:12px; line-height:16px; color:#61666d;
+}
+#dm-list-delete svg { width:16px; height:16px; }
+#dm-list-delete:is(:hover,:focus-visible), #dm-list-delete[aria-disabled=false] { color:#00aeec; }
+body:has(#dm-list-delete:is(:hover,:focus-visible)) #sender-tooltip { font-size:12px; padding:6px 8px; line-height:18px; }
+#danmaku-list .danmaku-row.dm-picked { background:#e3f6ff; }
+#danmaku-list .danmaku-row.dm-picked > span { color:#008dc5; }
+#danmaku-list .danmaku-row.dm-picked > button { visibility:hidden; }
+#danmaku-list .danmaku-row.dm-picked > .danmaku-date { visibility:visible; }
+#dm-delete-dialog .comment-moderation-confirm { background:#f25d84; border-color:#f25d84; }
 .danmaku-row { min-height: 24px; padding-block: 4px; }
 .danmaku-row > button {
   position: absolute;
@@ -699,6 +713,10 @@ body:has(.watch-layout:not([hidden])) .layout { max-width: 2440px; width: 84%; m
 .danmaku-row { line-height: 16px; user-select: none; }
 .danmaku-row > span:nth-child(2) { padding-left: 6px; }
 .danmaku-row:hover, .danmaku-row.selected { background: #f4f4f5; }
+#danmaku-list .danmaku-row.linked-danmaku:not(.selected) {
+  background: #e5f7ff;
+  box-shadow: inset 3px 0 #00aeec;
+}
 .danmaku-row.selected > button { visibility: hidden; }
 #danmaku-list .danmaku-row.selected > .danmaku-date { visibility: visible; }
 #danmaku-row-menu {

@@ -269,6 +269,10 @@ function personalCollectionActions(refresh) {
 
   return {
     create() {
+      if (!hasLevelTwoAccess()) {
+        accountNotice('达到 Lv2 后可新建合集', 'space');
+        return;
+      }
       open('新建合集', panel => {
         const draft = { title: '', description: '' };
         const selected = new Set();

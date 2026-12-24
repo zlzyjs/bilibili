@@ -108,7 +108,7 @@ async function verify() {
   check(!/举报|属性|高级筛选|全部视频|全部弹幕|查看评论/.test(bullets.textContent),'only manuscript controls');
   check(one('.dc-picker summary').textContent==='最近弹幕','recent');
   check(all('th').map(t=>t.textContent).join('|')==='|发送者|播放时间|弹幕内容|点赞|发送时间|操作','columns');
-  check(all('tbody td')[2].textContent==='00:18' && one('.dm-content').getAttribute('href')==='/video/123','time and video');
+  check(all('tbody td')[2].textContent==='00:18' && one('.dm-content').getAttribute('href')==='/video/123?danmaku=1&at=18','danmaku id and playback time');
   const target = one('.dm-content'), tip = one('.dm-tip');
   target.dispatchEvent(new MouseEvent('mouseenter'));
   check(!tip.hidden && tip.textContent==='为深深打call样式：25底端','hover style');

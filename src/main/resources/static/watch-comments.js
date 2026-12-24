@@ -152,7 +152,7 @@ async function setupWatchComments(videoId, getUploaderId) {
     }
   });
 
-  function commentMenu(entry, kind, own, refreshThread) {
+  function commentMenu(entry, kind, refreshThread) {
     const root = node('div', 'comment-menu');
     const toggle = node('button', 'comment-menu-toggle');
     const popup = node('div', 'comment-menu-popup');
@@ -167,6 +167,17 @@ async function setupWatchComments(videoId, getUploaderId) {
       closeMenu();
       if (!activate) return;
       mentionCards.hide();
+      // The video author may load after the first page of comments.
+      const viewer = currentAccount.uid;
+      const own = viewer === entry.userId;
+      popup.replaceChildren();
+      if (!own) {
+        if (!entry.authorDeleted) popup.append(option('加入黑名单', () => confirmCommentBlock(entry)));
+        popup.append(option('举报', () => reportComment(entry, kind)));
+      }
+      if (own || viewer === getUploaderId?.()) {
+        popup.append(option('删除', () => confirmCommentDeletion(entry, kind, root, refreshThread)));
+      }
       popup.hidden = false;
       toggle.setAttribute('aria-expanded', 'true');
       openMenu = { root, popup, toggle };
@@ -175,12 +186,6 @@ async function setupWatchComments(videoId, getUploaderId) {
       closeMenu(true);
       return callback();
     });
-    if (own) {
-      popup.append(option('删除', () => confirmCommentDeletion(entry, kind, root, refreshThread)));
-    } else {
-      if (!entry.authorDeleted) popup.append(option('加入黑名单', () => confirmCommentBlock(entry)));
-      popup.append(option('举报', () => reportComment(entry, kind)));
-    }
     root.append(toggle, popup);
     return root;
   }
@@ -211,7 +216,15 @@ async function setupWatchComments(videoId, getUploaderId) {
         confirm.disabled = cancel.disabled = closeButton.disabled = true;
         status.textContent = '';
         try {
-          await interaction('/' + (reply ? 'replies' : 'comments') + '/' + encodeURIComponent(entry.id), 'DELETE');
+          const id = encodeURIComponent(entry.id);
+          if (viewer === entry.userId) {
+            await interaction('/' + (reply ? 'replies' : 'comments') + '/' + id, 'DELETE');
+          } else {
+            if (viewer !== getUploaderId?.()) { close(); return; }
+            await apiRequest('/api/studio', '/discussion/' + kind + '/' + id, {
+              method: 'DELETE', fallback: '内容不存在或无权删除'
+            });
+          }
         } catch (error) {
           status.textContent = error.message;
           confirm.disabled = cancel.disabled = closeButton.disabled = false;
@@ -324,8 +337,7 @@ async function setupWatchComments(videoId, getUploaderId) {
       });
     }
     const replyButton = action('回复', '', () => openInlineReply(entry, kind, body, refreshThread));
-    const own = signedIn() && currentAccount.uid === entry.userId;
-    actions.append(like, replyButton, commentMenu(entry, kind, own, refreshThread));
+    actions.append(like, replyButton, commentMenu(entry, kind, refreshThread));
     content.hidden = !entry.content;
     body.append(byline, content);
     if (!reply && entry.hasImage) {
