@@ -791,6 +791,24 @@ async function init() {
   return loadCategories();
 }
 
+function observeHeaderPin(target, update) {
+  let frame = null;
+  const schedule = () => {
+    if (frame !== null) return;
+    frame = requestAnimationFrame(() => {
+      frame = null;
+      update(target.getBoundingClientRect().bottom);
+    });
+  };
+  window.addEventListener('scroll', schedule, { passive: true });
+  window.addEventListener('resize', schedule);
+  window.addEventListener('pageshow', schedule);
+  window.addEventListener('popstate', schedule);
+  document.addEventListener('channelchange', schedule);
+  new ResizeObserver(schedule).observe(target);
+  update(target.getBoundingClientRect().bottom);
+}
+
 function setupChannelNavigation({ alwaysPinned = false } = {}) {
   const bar = document.querySelector('.navbar');
   const banner = document.querySelector('.banner');
@@ -850,9 +868,7 @@ function setupChannelNavigation({ alwaysPinned = false } = {}) {
     pin(true);
     return;
   }
-  pin(banner.getBoundingClientRect().bottom <= 0);
-  const observer = new IntersectionObserver(([entry]) => pin(entry.boundingClientRect.bottom <= 0));
-  observer.observe(banner);
+  observeHeaderPin(banner, bottom => pin(bottom <= 0));
 }
 
 function syncChannelHeader() {
@@ -878,6 +894,7 @@ function setupChannelSwitching() {
     if (!match && !['/', '/index.html'].includes(location.pathname)) return;
     category = match ? match[1] : null;
     home = !category;
+    document.dispatchEvent(new Event('channelchange'));
     document.querySelector('base').target = home ? '_blank' : '_self';
     document.body.classList.toggle('channel-page', !home);
     el('feed-toolbar').hidden = home;
@@ -916,6 +933,7 @@ function setupChannelSwitching() {
 
 function setupHomeChannelBar(categories) {
   const channels = document.querySelector('.channels');
+  const header = document.querySelector('.navbar');
   const nav = node('nav', 'home-channel-bar');
   nav.setAttribute('aria-label', '首页分区导航');
   nav.hidden = true;
@@ -940,7 +958,7 @@ function setupHomeChannelBar(categories) {
   toggle.append(icon('right'));
   row.append(shortcuts, toggle, viewport);
   nav.append(row);
-  document.querySelector('.navbar').after(nav);
+  header.after(nav);
 
   let expanded = false;
   const measure = () => {
@@ -978,15 +996,16 @@ function setupHomeChannelBar(categories) {
   });
 
   const pin = (stuck) => {
+    if (nav.hidden === !stuck) return;
     if (!stuck) setExpanded(false);
     nav.hidden = !stuck;
     measure();
   };
-  pin(home && channels.getBoundingClientRect().bottom <= 64);
-  const intersection = new IntersectionObserver(([entry]) => {
-    pin(home && entry.boundingClientRect.bottom <= entry.rootBounds.top);
-  }, { rootMargin: '-64px 0px 0px' });
-  intersection.observe(channels);
+  observeHeaderPin(channels, bottom => {
+    const headerHeight = header.offsetHeight;
+    nav.style.top = headerHeight + 'px';
+    pin(home && header.classList.contains('channel-nav-stuck') && bottom <= headerHeight);
+  });
   new ResizeObserver(measure).observe(options);
 }
 
