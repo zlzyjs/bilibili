@@ -17,7 +17,7 @@ public class ReportOutcomeNoticeCheck {
     }
 
     static class Fake implements JdbcClient {
-        int type = 5, result = 0;
+        int type = 5, result = 3;
         LocalDateTime read = TIME.minusDays(1), hidden;
         final List<String> queries = new ArrayList<>();
         public StatementSpec sql(String sql) {
@@ -30,18 +30,22 @@ public class ReportOutcomeNoticeCheck {
                 boolean owned = sql.contains("CAST(MIN(r.ReportID)");
                 if (owned) {
                     check(sql.contains("r.Status=1 AND h.HandleResult IS NOT NULL AND h.HandleTime IS NOT NULL"));
+                    check(sql.contains("r.TargetType=0 AND h.HandleResult=2")
+                            && sql.contains("r.TargetType IN (1,2,3) AND h.HandleResult=1")
+                            && sql.contains("r.TargetType=5 AND h.HandleResult=3"));
                     check(sql.contains("WHEN 5 THEN r.TargetID") && sql.contains("WHEN 0 THEN v.UID"));
                     check(sql.contains("GROUP BY r.TargetType,r.TargetID,h.HandleResult,h.HandleReason,h.HandleTime"));
                 }
                 boolean mine = params.get("uid").equals("123");
+                boolean sanction = result == (type == 0 ? 2 : type == 5 ? 3 : 1);
                 boolean recent = !params.containsKey("since") || TIME.isAfter((LocalDateTime) params.get("since"));
                 List<Object> rows = new ArrayList<>();
                 if (args[0] instanceof Class<?> scalar) {
-                    if (scalar == Boolean.class) rows.add(owned && mine && recent);
-                    else if (scalar == Integer.class) rows.add(owned && mine && recent ? 1 : 0);
-                    else if (scalar == LocalDateTime.class && mine) rows.add(TIME);
+                    if (scalar == Boolean.class) rows.add(owned && mine && sanction && recent);
+                    else if (scalar == Integer.class) rows.add(owned && mine && sanction && recent ? 1 : 0);
+                    else if (scalar == LocalDateTime.class && mine && sanction) rows.add(TIME);
                     else check(scalar == LocalDateTime.class);
-                } else if (owned && mine) {
+                } else if (owned && mine && sanction) {
                     Map<String, Object> values = Map.of("id", "91", "targetType", type, "targetId", "123",
                             "handleResult", result, "handleReason", "已核实", "handleTime", TIME);
                     ResultSet rs = proxy(ResultSet.class, (object, call, arguments) -> {
@@ -76,11 +80,18 @@ public class ReportOutcomeNoticeCheck {
             for (int result : new int[]{0, type == 0 ? 2 : type == 5 ? 3 : 1}) {
                 db.result = result;
                 var rows = center.notices("123");
+                if (result == 0) {
+                    check(rows.isEmpty());
+                    check(!center.communityVisible("123"));
+                    check(center.unread("123") == 0);
+                    check(center.latestActivity("123") == null);
+                    continue;
+                }
                 check(rows.size() == 1);
                 var notice = rows.get(0);
                 check(notice.type().equals("moderation") && notice.reportId() == null && notice.reason() == null);
                 check(notice.content().contains("已核实") && notice.content().contains("123"));
-                check(notice.content().contains(result == 0 ? "未违反社区规范" : "存在违规"));
+                check(notice.content().contains("存在违规"));
                 check(notice.sentAt().equals(TIME));
             }
         }

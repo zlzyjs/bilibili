@@ -13,7 +13,8 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
 
 @Service
 class ReportCenter {
-    // Group reports closed together into one notice for the reported object's owner.
+    // Only sanctions notify the reported object's owner; retained objects have no notice.
+    // Group reports closed together into one notice.
     private static final String OWNED_DECISIONS = """
             SELECT CAST(MIN(r.ReportID) AS CHAR) AS id,r.TargetType AS targetType,
                    CAST(r.TargetID AS CHAR) AS targetId,h.HandleResult AS handleResult,
@@ -24,6 +25,9 @@ class ReportCenter {
             LEFT JOIN commenttable c ON r.TargetType=2 AND c.CommentID=r.TargetID
             LEFT JOIN replytable p ON r.TargetType=3 AND p.ReplyID=r.TargetID
             WHERE r.Status=1 AND h.HandleResult IS NOT NULL AND h.HandleTime IS NOT NULL
+              AND ((r.TargetType=0 AND h.HandleResult=2)
+                OR (r.TargetType IN (1,2,3) AND h.HandleResult=1)
+                OR (r.TargetType=5 AND h.HandleResult=3))
               AND CASE r.TargetType
                     WHEN 0 THEN v.UID WHEN 1 THEN d.UID WHEN 2 THEN c.UID
                     WHEN 3 THEN p.UID WHEN 5 THEN r.TargetID
