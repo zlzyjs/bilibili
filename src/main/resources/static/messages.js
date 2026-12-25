@@ -531,7 +531,7 @@
       function noticeCard(item) {
         const block = node('div', 'mc-community-item');
         block.append(node('time', 'mc-community-time', chatTime(item.sentAt)));
-        if (item.type === 'audit') {
+        if (item.type === 'audit' || item.type === 'moderation') {
           const card = node('article', 'mc-community-card mc-audit-card');
           card.append(node('h3', '', item.title), node('p', 'mc-audit-text', item.content));
           block.append(card);

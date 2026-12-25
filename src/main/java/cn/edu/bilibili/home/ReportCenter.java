@@ -13,6 +13,23 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
 
 @Service
 class ReportCenter {
+    // Group reports closed together into one notice for the reported object's owner.
+    private static final String OWNED_DECISIONS = """
+            SELECT CAST(MIN(r.ReportID) AS CHAR) AS id,r.TargetType AS targetType,
+                   CAST(r.TargetID AS CHAR) AS targetId,h.HandleResult AS handleResult,
+                   h.HandleReason AS handleReason,h.HandleTime AS handleTime
+            FROM reporttable r JOIN reporthandletable h ON h.ReportID=r.ReportID
+            LEFT JOIN videotable v ON r.TargetType=0 AND v.VideoID=r.TargetID
+            LEFT JOIN danmakutable d ON r.TargetType=1 AND d.DanmakuID=r.TargetID
+            LEFT JOIN commenttable c ON r.TargetType=2 AND c.CommentID=r.TargetID
+            LEFT JOIN replytable p ON r.TargetType=3 AND p.ReplyID=r.TargetID
+            WHERE r.Status=1 AND h.HandleResult IS NOT NULL AND h.HandleTime IS NOT NULL
+              AND CASE r.TargetType
+                    WHEN 0 THEN v.UID WHEN 1 THEN d.UID WHEN 2 THEN c.UID
+                    WHEN 3 THEN p.UID WHEN 5 THEN r.TargetID
+                  END=CAST(:uid AS UNSIGNED)
+            GROUP BY r.TargetType,r.TargetID,h.HandleResult,h.HandleReason,h.HandleTime
+            """;
     private static final String QUERY = """
             SELECT CAST(r.ReportID AS CHAR) AS id,r.TargetType AS targetType,
                    CAST(r.TargetID AS CHAR) AS targetId,r.ReportTypeName AS reason,
@@ -86,8 +103,8 @@ class ReportCenter {
                   WHERE COALESCE(v.UID,up.UID)=CAST(:uid AS UNSIGNED)
                     AND a.AuditStatus IN (1,2) AND a.AuditTime IS NOT NULL
                     AND a.AuditTime > :since
-                )
-                """).param("uid", uid).param("since", since).query(Boolean.class).single();
+                ) OR EXISTS(SELECT 1 FROM (%s) own WHERE own.handleTime > :since)
+                """.formatted(OWNED_DECISIONS)).param("uid", uid).param("since", since).query(Boolean.class).single();
     }
 
     LocalDateTime latestActivity(String uid) {
@@ -103,8 +120,10 @@ class ReportCenter {
                   LEFT JOIN userprofileaudittable up ON a.TargetType=0 AND a.TargetID=up.UserProfileAuditID
                   WHERE COALESCE(v.UID,up.UID)=CAST(:uid AS UNSIGNED)
                     AND a.AuditStatus IN (1,2) AND a.AuditTime IS NOT NULL
+                  UNION ALL
+                  SELECT MAX(own.handleTime) FROM (%s) own
                 ) t
-                """).param("uid", uid).query(LocalDateTime.class).optional().orElse(null);
+                """.formatted(OWNED_DECISIONS)).param("uid", uid).query(LocalDateTime.class).optional().orElse(null);
     }
 
     void hideCommunity(String uid) {
@@ -125,6 +144,7 @@ class ReportCenter {
             }
         }
         notices.addAll(auditNotices(uid));
+        notices.addAll(moderationNotices(uid));
         notices.sort(Comparator.comparing(Notice::sentAt).thenComparing(Notice::id));
         return notices;
     }
@@ -168,6 +188,21 @@ class ReportCenter {
         return value == null ? "" : value.trim();
     }
 
+    private List<Notice> moderationNotices(String uid) {
+        return jdbc.sql(OWNED_DECISIONS + " ORDER BY handleTime,id")
+                .param("uid", uid).query((rs, row) -> {
+                    int type = rs.getInt("targetType");
+                    String targetId = rs.getString("targetId");
+                    String outcome = resultText(type, rs.getObject("handleResult", Integer.class), rs.getString("handleReason"))
+                            .replace("被举报用户", "您的账号")
+                            .replace("被举报视频", "您的视频")
+                            .replace("被举报内容", "您的" + kind(type));
+                    String content = "关于您的" + kind(type) + "（" + idLabel(type) + "：" + targetId + "）的举报已处理。" + outcome;
+                    return new Notice("moderation:" + rs.getString("id"), null, "已处理", null, null, null,
+                            rs.getObject("handleTime", LocalDateTime.class), "moderation", "举报处理结果通知", content);
+                }).list();
+    }
+
     int unread(String uid) {
         LocalDateTime since = state.readUntilOrRegistration(uid, "community");
         int reportUnread = jdbc.sql("""
@@ -183,7 +218,9 @@ class ReportCenter {
                 WHERE COALESCE(v.UID,up.UID)=CAST(:uid AS UNSIGNED)
                   AND a.AuditStatus IN (1,2) AND a.AuditTime IS NOT NULL AND a.AuditTime > :since
                 """).param("uid", uid).param("since", since).query(Integer.class).single();
-        return reportUnread + auditUnread;
+        int moderationUnread = jdbc.sql("SELECT COUNT(*) FROM (" + OWNED_DECISIONS + ") own WHERE own.handleTime > :since")
+                .param("uid", uid).param("since", since).query(Integer.class).single();
+        return reportUnread + auditUnread + moderationUnread;
     }
 
     void markRead(String uid) {
@@ -194,7 +231,7 @@ class ReportCenter {
         var notices = notices(uid);
         if (notices.isEmpty()) return "举报进展反馈";
         Notice latest = notices.get(notices.size() - 1);
-        return "audit".equals(latest.type()) ? latest.title() : "举报进展反馈";
+        return latest.title() != null ? latest.title() : "举报进展反馈";
     }
 
     private Item item(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
